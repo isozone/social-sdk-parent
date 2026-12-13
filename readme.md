@@ -395,9 +395,10 @@ mvn spring-boot:run
 #### 5. 访问
 
 - 管理后台：`http://localhost:8080`
-- 默认管理员 / 密码：`admin` / `admin123`
+- 默认管理员 / 密码：`admin` / `admin123`（可用 `ADMIN_INIT_PASSWORD` 环境变量指定首次密码）
 
-> ⚠️ 首次启动会自动执行 `db/schema.sql` 初始化 SQLite 表结构。
+> ⚠️ 首次启动会自动执行 `db/schema-<dialect>.sql` 建全库表结构；非首次启动只补建缺失的表/索引，
+> 列级变更由启动器内的 `ensure*` 与 `MigrationStep` 幂等处理。
 
 ### 方式二：Docker 部署（推荐生产）
 
@@ -670,6 +671,8 @@ docker run -e SPRING_PROFILES_ACTIVE=mysql ...
 |------|------|--------|
 | `XIANYU_JWT_SECRET` | JWT 签名密钥 | `defaultSecretKeyForDevelopmentOnlyChangeInProduction` |
 | `XIANYU_CRYPTO_SECRET` | Cookie / 敏感数据加密密钥 | `defaultCryptoSecretKeyForDevelopmentOnly` |
+| `ADMIN_INIT_PASSWORD` | 首次启动创建 admin 时使用的密码（已有账号不覆盖），**至少 8 位**，短于 8 位会在启动日志里打 ERROR | `admin123` |
+| `XIANYU_MESSAGE_RETENTION_DAYS` | 消息表保留天数，`0` = 不清理 | `0` |
 | `SPRING_PROFILES_ACTIVE` | 数据库 profile：`sqlite` / `mysql` / `postgres` | `sqlite` |
 | `DB_PATH` | SQLite 数据库文件路径 | `./data/xianyu-manager.db` |
 | `DB_MODE` | Docker 构建模式：`sqlite` / `mysql` / `postgres` | `sqlite` |
@@ -677,6 +680,40 @@ docker run -e SPRING_PROFILES_ACTIVE=mysql ...
 | `TZ` | 时区 | `Asia/Shanghai` |
 
 > **⚠️ 生产环境务必修改上述密钥。**
+
+### 敏感数据与启动安全体检
+
+- **登录凭据加密落库**：`xianyu_account` 的 `cookie_header` / `cookies_json` / `im_cookie_header` /
+  `im_access_token` 由 MyBatis TypeHandler 透明加解密（AES-256，密文带 `enc:v1:` 前缀）。
+  历史明文数据**无需迁移**：无前缀的值读出来原样可用，下次写回时自动加密。
+  换 `XIANYU_CRYPTO_SECRET` 会导致旧密文解不开，必须重新录入 Cookie。
+- **API 响应脱敏**：上述字段带 `@JsonIgnore`，不会出现在任何接口返回里（前端只上传、不回显）。
+- **启动安全体检**：应用就绪后检查 `jwt.secret` / `crypto.secret` 是否仍为源码默认值、admin 是否仍是
+  `admin123`，命中则在日志里打一段 `[安全体检]` 的 ERROR 提示与修复命令。只告警不阻断启动。
+- **出站限速**：同一账号两次闲鱼 MTOP 请求默认至少间隔 200ms（按账号串行，账号之间互不影响），
+  用于降低风控概率；可用 `-Dxianyu.request.min-interval-ms=0` 关闭，或调大更保守。
+- **通知投递真实性**：Bark / 企微 / 钉钉 / 飞书 失败时返回的仍是 **HTTP 200**，错误码藏在响应体里
+  （`{"errcode":40058}` / `{"code":19021}`）。适配器会解析业务码，非 0 一律抛异常走重试链路 ——
+  否则「机器人被移出群 / 密钥失效」会被记成发送成功，发货失败告警静默丢失。
+
+### 消息表体积控制
+
+`xianyu_message` 是全库增长最快的表（每次会话同步都在写）。默认**不清理**，需要控体积时：
+
+```bash
+export XIANYU_MESSAGE_RETENTION_DAYS=90   # 保留最近 90 天
+```
+
+清理每天 04:30 执行，按 2000 条一批提交、单轮最多 10 万条，不会长时间锁库；没清完的留给下一轮。
+它刻意没有并入 `log-cleanup`（日志保留 7 天）—— 消息是业务数据，不该跟着日志一起被默认删掉。
+
+```bash
+# 生产启动示例
+export XIANYU_JWT_SECRET=$(openssl rand -base64 48)
+export XIANYU_CRYPTO_SECRET=$(openssl rand -base64 32)
+export ADMIN_INIT_PASSWORD='你的强密码'
+java -jar social-sdk-xianyu-manager.jar --spring.profiles.active=mysql
+```
 
 ---
 

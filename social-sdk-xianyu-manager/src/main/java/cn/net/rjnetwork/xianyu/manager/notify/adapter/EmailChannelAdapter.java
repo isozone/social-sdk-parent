@@ -49,6 +49,12 @@ public class EmailChannelAdapter implements ChannelAdapter {
         props.put("mail.debug", "false");
 
         String from = text(cfg, "from");
+        // 发件人为空时回落到登录账号：SMTP 服务器会拒绝空 From，报 "Illegal arguments"，
+        // 这种错在日志里看不出是配置问题，容易误判成网络故障。
+        if (isBlank(from)) from = text(cfg, "username");
+        if (isBlank(from)) {
+            throw new IllegalStateException("邮件通道 " + channel.getName() + " 未配置发件人（from / username）");
+        }
         String defaultTo = text(cfg, "defaultTo");
 
         // 接收人：订阅里指定的 + 通道默认
@@ -79,7 +85,14 @@ public class EmailChannelAdapter implements ChannelAdapter {
         JsonNode v = n.get(k);
         // 兼容字符串形式的数字端口（如 "465"）：只认 number 会静默回退 25 端口致 SSL 发送必败
         if (v == null || v.isNull()) return dflt;
-        return v.isNumber() ? v.asInt() : dflt;
+        if (v.isNumber()) return v.asInt();
+        String s = v.asText("").trim();
+        if (s.isEmpty()) return dflt;
+        try {
+            return Integer.parseInt(s);
+        } catch (NumberFormatException e) {
+            return dflt;
+        }
     }
 
     private boolean boolOf(JsonNode n, String k, boolean dflt) {

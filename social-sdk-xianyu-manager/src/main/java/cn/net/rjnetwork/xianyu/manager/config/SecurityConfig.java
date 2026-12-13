@@ -51,8 +51,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/system/info").permitAll()
                 .requestMatchers("/api/system/health").permitAll()
                 .requestMatchers("/api/uploads/**", "/uploads/**").permitAll()
-                // AI 测试接口允许无 JWT 访问（内部功能需要）
-                .requestMatchers("/api/ai/chat/test").permitAll()
+                // 注意：/api/ai/chat/test 不再放行。它是「调外部大模型」的接口，
+                // 匿名可达等于把 API Key 额度开放给任何人（成本与滥用风险），
+                // 前端调用本身带 JWT，无需匿名白名单。
                 .requestMatchers("/swagger-ui/**", "/v3/api-docs/**").permitAll()
                 // 仅 /api/** 需要 JWT；其余（SPA 页面、静态资源、/ws 握手）全部放行
                 .requestMatchers("/api/**").authenticated()

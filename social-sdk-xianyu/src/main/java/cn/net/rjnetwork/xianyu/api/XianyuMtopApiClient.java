@@ -55,6 +55,24 @@ public class XianyuMtopApiClient {
     /** 连接超时（毫秒） */
     private static final long CONNECT_TIMEOUT_MS = 30_000L;
 
+    /**
+     * 同一账号两次出站请求之间的最小间隔（毫秒）。
+     * <p>闲鱼风控对「短时间内高频调用同一账号接口」非常敏感，多账号批量同步/擦亮时尤其容易踩线。
+     * 这里在唯一的出站收口处做按账号节流，把突发请求摊平：</p>
+     * <ul>
+     *   <li>默认 200ms（≈5 请求/秒/账号），可通过 {@code -Dxianyu.request.min-interval-ms=0} 关闭；</li>
+     *   <li>只按账号串行化，不影响不同账号之间的并发。</li>
+     * </ul>
+     */
+    private static final long MIN_INTERVAL_MS = Long.getLong("xianyu.request.min-interval-ms", 200L);
+
+    /** 单次等待上限：防止时钟回拨等异常导致线程被挂死 */
+    private static final long MAX_THROTTLE_WAIT_MS = 3_000L;
+
+    /** key = 账号 ID（无 ID 时退化为 cookie 哈希），value = 上一次请求发出的时间戳 */
+    private static final java.util.concurrent.ConcurrentHashMap<String, Long> LAST_REQUEST_AT =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
     /** 失败重试次数 */
     private static final int MAX_RETRY_ON_PROXY_FAILURE = 3;
 
@@ -164,6 +182,7 @@ public class XianyuMtopApiClient {
      * @return 闲鱼返回 JSON，含 object.url（CDN 地址）和 object.pix（"宽x高"，视频可能无）
      */
     public JsonNode uploadMultipart(String url, byte[] fileBytes, String filename, String contentType) {
+        throttle();
         try {
             // 拼 multipart body —— boundary + file part + end
             String boundary = "----xianyu-sdk-boundary-" + System.currentTimeMillis();
@@ -272,6 +291,42 @@ public class XianyuMtopApiClient {
     }
 
     /**
+     * 按账号节流：保证同一账号两次出站请求至少间隔 {@link #MIN_INTERVAL_MS}。
+     *
+     * <p>用 {@code ConcurrentHashMap#compute} 对该 key 加桶锁，等待发生在锁内，
+     * 因此同一账号天然串行、不同账号互不阻塞。等待上限 {@link #MAX_THROTTLE_WAIT_MS}。</p>
+     */
+    private void throttle() {
+        if (MIN_INTERVAL_MS <= 0) {
+            return;
+        }
+        String key = accountId != null
+                ? "acc:" + accountId
+                : "cookie:" + Integer.toHexString(String.valueOf(cookie).hashCode());
+        try {
+            LAST_REQUEST_AT.compute(key, (k, lastAt) -> {
+                long now = System.currentTimeMillis();
+                if (lastAt != null) {
+                    long wait = Math.min(MIN_INTERVAL_MS - (now - lastAt), MAX_THROTTLE_WAIT_MS);
+                    if (wait > 0) {
+                        try {
+                            Thread.sleep(wait);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            return System.currentTimeMillis();
+                        }
+                        now = System.currentTimeMillis();
+                    }
+                }
+                return now;
+            });
+        } catch (Exception e) {
+            // 节流本身失败绝不能影响请求发出
+            log.fine("[MTOP] throttle skipped: " + e.getMessage());
+        }
+    }
+
+    /**
      * 带代理失败重试的 send。
      *
      * <p>重试策略：</p>
@@ -282,6 +337,7 @@ public class XianyuMtopApiClient {
      * </ul>
      */
     private JsonNode sendWithRetry(String url, String method, String body, int remainRetry) {
+        throttle();
         try {
             HttpRequest.Builder builder = HttpRequest.newBuilder()
                     .uri(URI.create(url))

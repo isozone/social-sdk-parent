@@ -63,6 +63,20 @@ public class BarkChannelAdapter implements ChannelAdapter {
         if (code < 200 || code >= 300) {
             throw new IllegalStateException("Bark 返回 HTTP " + code + ": " + resp.body());
         }
+        // Bark 的失败也可能是 HTTP 200 + 响应体 code!=200（如 deviceKey 错误、证书失效）。
+        // 不校验就等于把「推送没送到」记成发送成功。
+        try {
+            JsonNode r = mapper.readTree(resp.body());
+            JsonNode bizCode = r == null ? null : r.get("code");
+            if (bizCode != null && bizCode.asInt(200) != 200) {
+                String msg = r.has("message") ? r.get("message").asText() : resp.body();
+                throw new IllegalStateException("Bark 发送失败 code=" + bizCode.asInt() + ": " + msg);
+            }
+        } catch (IllegalStateException e) {
+            throw e;
+        } catch (Exception ignore) {
+            // 响应体非 JSON（自建 Bark 服务端变体），不做业务码校验
+        }
     }
 
     private String text(JsonNode n, String k) { return text(n, k, null); }

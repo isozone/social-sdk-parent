@@ -1,26 +1,11 @@
 <template>
   <div class="legal-page">
-    <div class="bg-layer bg-aurora"></div>
-    <div class="bg-grid"></div>
+    <div class="bg-glow"></div>
 
     <div class="legal-card">
       <header class="legal-header">
         <div class="legal-brand">
-          <svg class="brand-mark" viewBox="0 0 64 64" width="34" height="34" aria-hidden="true">
-            <defs>
-              <linearGradient id="markGradLegal" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stop-color="#7c6cff" />
-                <stop offset="1" stop-color="#22d3ee" />
-              </linearGradient>
-            </defs>
-            <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#markGradLegal)" />
-            <g fill="#ffffff">
-              <ellipse cx="25" cy="34" rx="15" ry="9" />
-              <path d="M40 34 L54 23 L54 45 Z" />
-              <circle cx="19" cy="31" r="2.4" fill="#11163a" />
-              <path d="M44 13 l2 5.5 5.5 2 -5.5 2 -2 5.5 -2 -5.5 -5.5 -2 5.5 -2 z" fill="#fbbf24" />
-            </g>
-          </svg>
+          <span class="brand-mark">AI</span>
           <span class="brand-name">AI鱼多宝</span>
         </div>
         <router-link to="/login" class="back-link">
@@ -54,73 +39,70 @@ defineProps({
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  background: #070b1e;
+  background: var(--bg-canvas);
   overflow: hidden;
-  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB', Arial, sans-serif;
+  font-family: -apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif;
 }
-.bg-layer { position: absolute; inset: 0; pointer-events: none; }
-.bg-aurora {
-  background:
-    radial-gradient(55% 50% at 18% 22%, rgba(124, 108, 255, 0.35), transparent 60%),
-    radial-gradient(50% 50% at 84% 78%, rgba(34, 211, 238, 0.28), transparent 60%),
-    linear-gradient(160deg, #070b1e 0%, #0d1230 50%, #070b1e 100%);
+.bg-glow {
+  position: absolute;
+  top: -200px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 720px;
+  height: 420px;
+  border-radius: 50%;
+  background: rgba(0, 82, 217, 0.10);
+  filter: blur(100px);
+  pointer-events: none;
 }
-.bg-grid {
-  background-image:
-    linear-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
-    linear-gradient(90deg, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
-  background-size: 46px 46px;
-  -webkit-mask-image: radial-gradient(ellipse at center, #000 20%, transparent 80%);
-  mask-image: radial-gradient(ellipse at center, #000 20%, transparent 80%);
-}
+
 .legal-card {
   position: relative;
   z-index: 2;
   width: 100%;
   max-width: 880px;
-  border-radius: 22px;
-  background: rgba(13, 18, 48, 0.6);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 0 30px 80px rgba(0, 0, 0, 0.5);
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--border-hairline);
+  box-shadow: 0 8px 32px rgba(29, 33, 41, 0.08);
   overflow: hidden;
 }
+
 .legal-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 28px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-  background: linear-gradient(160deg, rgba(124, 108, 255, 0.16), rgba(34, 211, 238, 0.06));
+  padding: 16px 28px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: #ffffff;
 }
-.legal-brand { display: flex; align-items: center; gap: 12px; }
-.brand-mark { filter: drop-shadow(0 4px 12px rgba(124, 108, 255, 0.5)); }
+.legal-brand { display: flex; align-items: center; gap: 10px; }
+.brand-mark {
+  width: 30px; height: 30px;
+  border-radius: 7px;
+  background: linear-gradient(135deg, #0052d9, #3f7ce8);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  display: flex; align-items: center; justify-content: center;
+}
 .brand-name {
-  font-size: 20px;
-  font-weight: 800;
-  letter-spacing: 1px;
-  background: linear-gradient(90deg, #b3a4ff, #5ce0f0, #fbbf24, #b3a4ff);
-  background-size: 300% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: gradientFlow 5s linear infinite;
-}
-@keyframes gradientFlow {
-  0% { background-position: 0% 50%; }
-  100% { background-position: 300% 50%; }
+  font-size: 16px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--text-1);
 }
 .back-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: #9fb3ff;
-  font-size: 14px;
+  color: var(--brand);
+  font-size: 13px;
   text-decoration: none;
   transition: color 0.2s;
 }
-.back-link:hover { color: #5ce0f0; }
+.back-link:hover { color: var(--brand-hover); }
 
 .legal-body {
   max-height: calc(100vh - 160px);
@@ -128,29 +110,30 @@ defineProps({
   padding: 32px 40px 44px;
 }
 .legal-title {
-  color: #fff;
-  font-size: 26px;
+  color: var(--text-1);
+  font-size: 24px;
   font-weight: 700;
+  letter-spacing: -0.3px;
 }
 .legal-updated {
-  color: rgba(226, 232, 240, 0.5);
+  color: var(--text-3);
   font-size: 13px;
   margin: 8px 0 24px;
 }
-.legal-content { color: rgba(226, 232, 240, 0.82); line-height: 1.85; font-size: 14.5px; }
+.legal-content { color: var(--text-2); line-height: 1.85; font-size: 14px; }
 .legal-content :deep(h2) {
-  color: #fff;
-  font-size: 17px;
+  color: var(--text-1);
+  font-size: 16px;
   font-weight: 600;
   margin: 26px 0 10px;
-  padding-left: 12px;
-  border-left: 3px solid #22d3ee;
+  padding-left: 10px;
+  border-left: 3px solid var(--brand);
 }
 .legal-content :deep(p) { margin: 0 0 12px; }
 .legal-content :deep(ul) { margin: 0 0 14px; padding-left: 22px; }
 .legal-content :deep(li) { margin-bottom: 6px; }
-.legal-content :deep(strong) { color: #fff; }
-.legal-content :deep(a) { color: #5ce0f0; }
+.legal-content :deep(strong) { color: var(--text-1); }
+.legal-content :deep(a) { color: var(--brand); }
 
 @media (max-width: 640px) {
   .legal-body { padding: 24px 20px 32px; }

@@ -66,18 +66,50 @@ public class RefundMonitorService {
         initTable();
     }
 
-    /** 防重复处理记录表（启动时兜底建表，schema.sql 同步维护） */
+    /**
+     * 防重复处理记录表兜底建表。
+     * 表已由 db/schema-{dialect}.sql 全量脚本维护，这里只做「脚本没跑到」时的最后兜底，
+     * 因此 DDL 必须按方言生成 —— 原先写死 SQLite 语法（AUTOINCREMENT / datetime('now')）
+     * 在 MySQL/PG 上必抛错，导致退款幂等表根本没建出来。
+     */
     private void initTable() {
         try {
-            jdbcTemplate.execute("CREATE TABLE IF NOT EXISTS refund_handle_log ("
-                    + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-                    + "account_id INTEGER NOT NULL,"
-                    + "order_id TEXT NOT NULL,"
-                    + "refund_status TEXT,"
-                    + "action TEXT NOT NULL,"
-                    + "detail TEXT,"
-                    + "created_at TEXT DEFAULT (datetime('now')),"
-                    + "deleted INTEGER DEFAULT 0)");
+            String product = jdbcTemplate.execute((org.springframework.jdbc.core.ConnectionCallback<String>) conn ->
+                    conn.getMetaData().getDatabaseProductName().toLowerCase());
+            String ddl;
+            if (product != null && product.contains("postgres")) {
+                ddl = "CREATE TABLE IF NOT EXISTS refund_handle_log ("
+                        + "id BIGSERIAL PRIMARY KEY,"
+                        + "account_id BIGINT NOT NULL,"
+                        + "order_id VARCHAR(128) NOT NULL,"
+                        + "refund_status VARCHAR(32),"
+                        + "action VARCHAR(64) NOT NULL,"
+                        + "detail TEXT,"
+                        + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+                        + "deleted INTEGER DEFAULT 0)";
+            } else if (product != null && product.contains("mysql")) {
+                ddl = "CREATE TABLE IF NOT EXISTS refund_handle_log ("
+                        + "id BIGINT AUTO_INCREMENT PRIMARY KEY,"
+                        + "account_id BIGINT NOT NULL,"
+                        + "order_id VARCHAR(128) NOT NULL,"
+                        + "refund_status VARCHAR(32),"
+                        + "action VARCHAR(64) NOT NULL,"
+                        + "detail TEXT,"
+                        + "created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,"
+                        + "deleted INTEGER DEFAULT 0,"
+                        + "INDEX idx_refund_handle (account_id, order_id, deleted)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4";
+            } else {
+                ddl = "CREATE TABLE IF NOT EXISTS refund_handle_log ("
+                        + "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                        + "account_id INTEGER NOT NULL,"
+                        + "order_id TEXT NOT NULL,"
+                        + "refund_status TEXT,"
+                        + "action TEXT NOT NULL,"
+                        + "detail TEXT,"
+                        + "created_at TEXT DEFAULT (datetime('now')),"
+                        + "deleted INTEGER DEFAULT 0)";
+            }
+            jdbcTemplate.execute(ddl);
         } catch (Exception e) {
             log.warn("[REFUND] init refund_handle_log failed: {}", e.getMessage());
         }

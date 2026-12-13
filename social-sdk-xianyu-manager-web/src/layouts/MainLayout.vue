@@ -1,542 +1,433 @@
 <template>
-  <el-container class="layout">
-    <!-- 全屏遮罩菜单：悬浮按钮触发，一级分组 + 二级菜单层次呈现 -->
-    <transition name="menu-fade">
-      <el-aside v-show="menuOpen" width="100%" class="sidebar menu-overlay" @click.self="menuOpen = false">
-        <div class="overlay-inner" @click.self="menuOpen = false">
-          <div class="logo">
-            <div class="logo-icon"><span>AI</span></div>
-            <div class="logo-text">
-              <div class="logo-title">AI鱼多宝</div>
-              <div class="logo-tag">XIANVU MANAGER · 智能运营平台</div>
-            </div>
-            <button class="overlay-close" type="button" @click="menuOpen = false" title="关闭菜单">✕</button>
-          </div>
-
-      <el-menu
-        :default-active="route.path"
-        router
-        class="sidebar-menu"
-        background-color="transparent"
-        text-color="var(--text-2)"
-        active-text-color="#5e6ad2"
-      >
-        <el-menu-item index="/app/dashboard">
-          <span class="menu-icon-box"><el-icon><DataAnalysis /></el-icon></span>
-          <span>仪表盘</span>
-        </el-menu-item>
-
-        <el-menu-item-group title="店铺管理">
-          <el-menu-item index="/app/products">
-            <span class="menu-icon-box"><el-icon><Goods /></el-icon></span>
-            <span>商品管理</span>
-          </el-menu-item>
-          <el-menu-item index="/app/orders">
-            <span class="menu-icon-box"><el-icon><List /></el-icon></span>
-            <span>订单管理</span>
-          </el-menu-item>
-          <el-menu-item index="/app/messages">
-            <span class="menu-icon-box"><el-icon><ChatDotRound /></el-icon></span>
-            <span>消息管理</span>
-          </el-menu-item>
-          <el-menu-item index="/app/collect">
-            <span class="menu-icon-box"><el-icon><Star /></el-icon></span>
-            <span>收藏关注</span>
-          </el-menu-item>
-          <el-menu-item index="/app/reviews">
-            <span class="menu-icon-box"><el-icon><Medal /></el-icon></span>
-            <span>评价与信用</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="AI 智能">
-          <el-menu-item index="/app/ai">
-            <span class="menu-icon-box"><el-icon><Connection /></el-icon></span>
-            <span>AI 厂商</span>
-          </el-menu-item>
-          <el-menu-item index="/app/ai-cs">
-            <span class="menu-icon-box"><el-icon><Service /></el-icon></span>
-            <span>AI 客服</span>
-          </el-menu-item>
-          <el-menu-item index="/app/polish">
-            <span class="menu-icon-box"><el-icon><Sunrise /></el-icon></span>
-            <span>商品擦亮</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="发货仓储">
-          <el-menu-item index="/app/virtual-ship">
-            <span class="menu-icon-box"><el-icon><Switch /></el-icon></span>
-            <span>虚拟发货</span>
-          </el-menu-item>
-          <el-menu-item index="/app/cloud-storage">
-            <span class="menu-icon-box"><el-icon><UploadFilled /></el-icon></span>
-            <span>网盘存储</span>
-          </el-menu-item>
-          <el-menu-item index="/app/tasks">
-            <span class="menu-icon-box"><el-icon><Timer /></el-icon></span>
-            <span>监控任务</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="规则合规">
-          <el-menu-item index="/app/rules">
-            <span class="menu-icon-box"><el-icon><Setting /></el-icon></span>
-            <span>规则管理</span>
-          </el-menu-item>
-          <el-menu-item index="/app/notify">
-            <span class="menu-icon-box"><el-icon><Bell /></el-icon></span>
-            <span>消息通知</span>
-          </el-menu-item>
-          <el-menu-item index="/app/audit">
-            <span class="menu-icon-box"><el-icon><Document /></el-icon></span>
-            <span>审计日志</span>
-          </el-menu-item>
-          <el-menu-item index="/app/reply-logs">
-            <span class="menu-icon-box"><el-icon><ChatLineSquare /></el-icon></span>
-            <span>自动回复日志</span>
-          </el-menu-item>
-          <el-menu-item index="/app/logs/cookies-refresh">
-            <span class="menu-icon-box"><el-icon><Refresh /></el-icon></span>
-            <span>Cookie 刷新日志</span>
-          </el-menu-item>
-          <el-menu-item index="/app/logs/login-renew">
-            <span class="menu-icon-box"><el-icon><Avatar /></el-icon></span>
-            <span>登录续期日志</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item-group title="数据资产">
-          <el-menu-item index="/app/monitor">
-            <span class="menu-icon-box"><el-icon><Monitor /></el-icon></span>
-            <span>监控面板</span>
-          </el-menu-item>
-        </el-menu-item-group>
-
-        <el-menu-item index="/app/accounts">
-          <span class="menu-icon-box"><el-icon><UserFilled /></el-icon></span>
-          <span>账号管理</span>
-        </el-menu-item>
-        <el-menu-item index="/app/chrome">
-          <span class="menu-icon-box"><el-icon><Setting /></el-icon></span>
-          <span>浏览器配置</span>
-        </el-menu-item>
-        <el-menu-item index="/app/proxy">
-          <span class="menu-icon-box"><el-icon><Connection /></el-icon></span>
-          <span>代理管理</span>
-        </el-menu-item>
-        <el-menu-item index="/app/circuit-breaker">
-          <span class="menu-icon-box"><el-icon><Warning /></el-icon></span>
-          <span>熔断器管理</span>
-        </el-menu-item>
-        <el-menu-item index="/app/logs">
-          <span class="menu-icon-box"><el-icon><Delete /></el-icon></span>
-          <span>日志管理</span>
-        </el-menu-item>
-
-        <el-menu-item-group title="系统">
-          <el-menu-item index="/app/profile">
-            <span class="menu-icon-box"><el-icon><User /></el-icon></span>
-            <span>个人中心</span>
-          </el-menu-item>
-        </el-menu-item-group>
-      </el-menu>
+  <div class="console-shell" :class="{ 'is-collapsed': collapsed }">
+    <!-- ==================== 顶部 Header ==================== -->
+    <header class="console-header">
+      <div class="header-brand">
+        <div class="brand-mark">AI</div>
+        <div class="brand-text" v-show="!collapsed">
+          <div class="brand-name">AI鱼多宝</div>
+          <div class="brand-sub">闲鱼智能运营控制台</div>
         </div>
-      </el-aside>
-    </transition>
+      </div>
 
-    <el-container>
-      <el-header class="header">
-        <div class="header-left">
-          <button class="menu-fab" type="button" title="菜单" @click="menuOpen = !menuOpen">
-            <span class="fab-line"></span>
-            <span class="fab-line"></span>
-            <span class="fab-line"></span>
+      <button class="collapse-btn" type="button" :title="collapsed ? '展开菜单' : '收起菜单'" @click="toggleCollapse">
+        <el-icon :size="16"><component :is="collapsed ? 'Expand' : 'Fold'" /></el-icon>
+      </button>
+
+      <div class="header-crumb">
+        <span class="crumb-group">{{ currentGroup }}</span>
+        <el-icon class="crumb-sep"><ArrowRight /></el-icon>
+        <span class="crumb-page">{{ currentTitle }}</span>
+      </div>
+
+      <div class="header-right">
+        <el-tooltip content="浏览器配置" placement="bottom">
+          <button class="icon-btn" type="button" @click="openBrowserConfig">
+            <el-icon :size="17"><Setting /></el-icon>
           </button>
-          <span class="page-icon-box">
-            <el-icon :size="15"><component :is="headerIconComponent" /></el-icon>
+        </el-tooltip>
+        <el-tooltip content="实时大屏（新窗口）" placement="bottom">
+          <button class="icon-btn" type="button" @click="openDataBoard">
+            <el-icon :size="17"><FullScreen /></el-icon>
+          </button>
+        </el-tooltip>
+        <el-tooltip content="站内通知" placement="bottom">
+          <button class="icon-btn" type="button" @click="openInbox">
+            <el-icon :size="17"><Bell /></el-icon>
+            <span v-if="unread > 0" class="icon-dot">{{ unread > 99 ? '99+' : unread }}</span>
+          </button>
+        </el-tooltip>
+
+        <span class="header-divider"></span>
+
+        <el-dropdown trigger="click" @command="handleCommand">
+          <span class="user-info">
+            <span class="avatar">{{ (authStore.user?.displayName || '管').charAt(0) }}</span>
+            <span class="user-name">{{ authStore.user?.displayName || '管理员' }}</span>
+            <el-icon class="avatar-arrow"><ArrowDown /></el-icon>
           </span>
-          <div class="page-title-area">
-            <div class="page-title">{{ currentTitle }}</div>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="profile">
+                <el-icon><User /></el-icon> 个人中心
+              </el-dropdown-item>
+              <el-dropdown-item divided command="logout">
+                <el-icon><SwitchButton /></el-icon> 退出登录
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </div>
+    </header>
+
+    <div class="console-body">
+      <!-- ==================== 左侧菜单 ==================== -->
+      <aside class="console-sidebar">
+        <nav class="sidebar-nav">
+          <div v-for="group in menuGroups" :key="group.title" class="nav-group">
+            <div class="nav-group-title" v-show="!collapsed">{{ group.title }}</div>
+            <button
+              v-for="item in group.items"
+              :key="item.path"
+              type="button"
+              class="nav-item"
+              :class="{ active: isActive(item.path) }"
+              :title="collapsed ? item.title : ''"
+              @click="go(item.path)"
+            >
+              <el-icon class="nav-icon" :size="16"><component :is="item.icon" /></el-icon>
+              <span class="nav-text" v-show="!collapsed">{{ item.title }}</span>
+            </button>
           </div>
-        </div>
-        <div class="header-center">
-          <div class="brand-title">AI鱼多宝</div>
-          <div class="brand-sub">XIANVU · 智能运营平台</div>
-        </div>
-        <div class="header-right">
-          <el-button text circle @click="openBrowserConfig" title="浏览器配置">
-            <el-icon :size="18"><Setting /></el-icon>
-          </el-button>
-          <el-button text circle @click="openDataBoard" title="实时大屏（新窗口）">
-            <el-icon :size="18"><FullScreen /></el-icon>
-          </el-button>
-          <el-badge :value="unread" :hidden="unread === 0" :max="99" class="bell-badge">
-            <el-button text circle @click="openInbox" title="站内通知">
-              <el-icon :size="18"><Bell /></el-icon>
-            </el-button>
-          </el-badge>
-          <el-dropdown @command="handleCommand">
-            <span class="user-info">
-              <span class="avatar">{{ (authStore.user?.displayName || '管').charAt(0) }}</span>
-              <span class="user-name">{{ authStore.user?.displayName || '管理员' }}</span>
-              <el-icon class="avatar-arrow"><ArrowDown /></el-icon>
-            </span>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item command="profile">
-                  <el-icon><User /></el-icon> 个人中心
-                </el-dropdown-item>
-                <el-dropdown-item divided command="logout">
-                  <el-icon><SwitchButton /></el-icon> 退出登录
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </div>
-      </el-header>
+        </nav>
+      </aside>
 
-      <el-main class="main-content">
-        <router-view v-slot="{ Component }">
-          <transition name="fade-slide" mode="out-in">
-            <component :is="Component" />
-          </transition>
-        </router-view>
-      </el-main>
-
-      <el-footer class="app-footer">
-        <span class="coop-label">商务合作</span>
-        <button class="coop-item" type="button" @click="openWechatQr" title="点击查看二维码">
-          <svg class="coop-ico wechat" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-            <path d="M8.5 3C4.9 3 2 5.6 2 8.8c0 1.8 1 3.4 2.6 4.4L4 15.5l2.7-1.4c.8.2 1.6.3 2.5.3h.4c-.2-.7-.3-1.4-.3-2.1 0-3.1 2.9-5.5 6.5-5.5h.5C15.6 4.9 12.4 3 8.5 3z" />
-            <path d="M21.5 13.2c0-2.5-2.5-4.5-5.6-4.5S10.3 10.7 10.3 13.2s2.5 4.5 5.6 4.5c.7 0 1.4-.1 2-.3l2.4 1.2-.5-1.9c1.2-.7 1.8-1.8 1.8-3z" />
-          </svg>
-          <span>worker_680</span>
-        </button>
-        <a class="coop-item" href="tel:18268185209">
-          <svg class="coop-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2 4.1 2 2 0 0 1 4 2h3a2 2 0 0 1 2 1.7c.1 1 .3 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7A2 2 0 0 1 22 16.9z" />
-          </svg>
-          <span>18268185209</span>
-        </a>
-        <span class="footer-divider">·</span>
-        <span class="copyright">© 2026 AI鱼多宝</span>
-      </el-footer>
-
-      <!-- 站内通知收件箱抽屉 -->
-      <el-drawer v-model="inboxVisible" title="站内通知" direction="rtl" size="380px">
-        <div class="inbox-head">
-          <span v-if="unread > 0">有 <strong>{{ unread }}</strong> 条未读</span>
-          <span v-else>全部已读</span>
-          <el-button text type="primary" :disabled="unread === 0" @click="readAll">全部已读</el-button>
+      <!-- ==================== 主内容 ==================== -->
+      <main class="console-main">
+        <div class="main-scroll">
+          <router-view v-slot="{ Component }">
+            <transition name="fade-slide" mode="out-in">
+              <component :is="Component" />
+            </transition>
+          </router-view>
         </div>
-        <el-empty v-if="!messages.length" description="暂无通知" />
-        <div
-          v-for="m in messages"
-          :key="m.id"
-          class="inbox-item"
-          :class="{ unread: !m.isRead }"
-          @click="readMsg(m)"
-        >
-          <div class="inbox-title">
-            <span class="inbox-dot" v-if="!m.isRead" />
-            {{ m.title }}
-          </div>
-          <div class="inbox-content">{{ m.content }}</div>
-          <div class="inbox-meta">{{ scenarioLabel(m.scenario) }} · {{ m.createdAt }}</div>
-        </div>
-      </el-drawer>
 
-      <!-- 浏览器配置抽屉 -->
-      <el-drawer
-        v-model="browserConfigVisible"
-        title="浏览器配置"
-        direction="rtl"
-        size="540px"
-        :before-close="handleBrowserConfigClose"
+        <footer class="app-footer">
+          <span class="coop-label">商务合作</span>
+          <button class="coop-item" type="button" @click="openWechatQr" title="点击查看二维码">
+            <svg class="coop-ico wechat" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+              <path d="M8.5 3C4.9 3 2 5.6 2 8.8c0 1.8 1 3.4 2.6 4.4L4 15.5l2.7-1.4c.8.2 1.6.3 2.5.3h.4c-.2-.7-.3-1.4-.3-2.1 0-3.1 2.9-5.5 6.5-5.5h.5C15.6 4.9 12.4 3 8.5 3z" />
+              <path d="M21.5 13.2c0-2.5-2.5-4.5-5.6-4.5S10.3 10.7 10.3 13.2s2.5 4.5 5.6 4.5c.7 0 1.4-.1 2-.3l2.4 1.2-.5-1.9c1.2-.7 1.8-1.8 1.8-3z" />
+            </svg>
+            <span>worker_680</span>
+          </button>
+          <a class="coop-item" href="tel:18268185209">
+            <svg class="coop-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2 4.1 2 2 0 0 1 4 2h3a2 2 0 0 1 2 1.7c.1 1 .3 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7A2 2 0 0 1 22 16.9z" />
+            </svg>
+            <span>18268185209</span>
+          </a>
+          <span class="footer-divider">·</span>
+          <span class="copyright">© 2026 AI鱼多宝</span>
+        </footer>
+      </main>
+    </div>
+
+    <!-- ==================== 站内通知抽屉 ==================== -->
+    <el-drawer v-model="inboxVisible" title="站内通知" direction="rtl" size="380px">
+      <div class="inbox-head">
+        <span v-if="unread > 0">有 <strong>{{ unread }}</strong> 条未读</span>
+        <span v-else>全部已读</span>
+        <el-button text type="primary" :disabled="unread === 0" @click="readAll">全部已读</el-button>
+      </div>
+      <el-empty v-if="!messages.length" description="暂无通知" />
+      <div
+        v-for="m in messages"
+        :key="m.id"
+        class="inbox-item"
+        :class="{ unread: !m.isRead }"
+        @click="readMsg(m)"
       >
-        <div class="browser-config-drawer">
-          <div class="bc-summary">
-            <div class="bc-summary-card" :class="browserSummary.status">
-              <div class="bc-summary-icon">
-                <el-icon :size="22"><Monitor /></el-icon>
-              </div>
-              <div class="bc-summary-info">
-                <div class="bc-summary-title">{{ browserSummary.title }}</div>
-                <div class="bc-summary-desc">{{ browserSummary.desc }}</div>
-              </div>
-            </div>
-            <el-button type="primary" :loading="bcDetecting" @click="handleBrowserDetect">
-              <el-icon><Search /></el-icon>
-              重新探测
-            </el-button>
-            <el-button :loading="bcDownloading" @click="handleBrowserDownload">
-              <el-icon><Download /></el-icon>
-              自动下载
-            </el-button>
-          </div>
-
-          <el-form ref="browserFormRef" :model="browserForm" label-position="top" class="bc-form">
-            <el-divider content-position="left">浏览器路径</el-divider>
-            <el-form-item>
-              <template #label>
-                <span>可执行文件路径</span>
-                <el-tooltip content="Chrome、Chromium、Edge、Brave 均可。留空则自动探测。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <div class="bc-input-row">
-                <el-input v-model="browserForm.executablePath" placeholder="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" clearable />
-                <el-button @click="handleBrowserValidate">校验</el-button>
-              </div>
-              <div class="bc-form-hint" v-if="browserForm.detected.path">
-                <el-icon><Check /></el-icon>
-                已探测到 {{ browserForm.detected.type }}：{{ browserForm.detected.path }}
-                <el-button type="primary" link size="small" @click="useDetected">使用</el-button>
-              </div>
-              <div class="bc-form-hint muted" v-else>未发现浏览器，请手动指定或下载</div>
-            </el-form-item>
-
-            <el-divider content-position="left">运行模式</el-divider>
-            <el-form-item>
-              <template #label>
-                <span>启动模式</span>
-                <el-tooltip content="有界面模式兼容性更好、滑块成功率更高；无头模式适合无显示器服务器。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <el-radio-group v-model="browserForm.headless">
-                <el-radio :value="false"><span>有界面模式</span><span class="bc-recommend">(推荐)</span></el-radio>
-                <el-radio :value="true">无头模式</el-radio>
-              </el-radio-group>
-            </el-form-item>
-
-            <el-form-item v-if="browserForm.headless">
-              <template #label>
-                <span>无头模式版本</span>
-                <el-tooltip content="Chrome 112+ 推荐新版 headless，旧版兼容性更好。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <el-radio-group v-model="browserForm.headlessMode">
-                <el-radio value="new">新版 headless（推荐）</el-radio>
-                <el-radio value="legacy">旧版 --headless</el-radio>
-              </el-radio-group>
-            </el-form-item>
-
-            <el-divider content-position="left">高级配置</el-divider>
-            <el-form-item>
-              <template #label>
-                <span>窗口尺寸</span>
-                <el-tooltip content="模拟屏幕分辨率，影响指纹采集。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <div class="bc-size-row">
-                <el-input-number v-model="browserForm.windowWidth" :min="800" :max="3840" />
-                <span class="bc-size-sep">×</span>
-                <el-input-number v-model="browserForm.windowHeight" :min="600" :max="2160" />
-                <span class="bc-form-hint muted">推荐 1366×768</span>
-              </div>
-            </el-form-item>
-            <el-form-item>
-              <template #label>
-                <span>CDP 端口范围</span>
-                <el-tooltip content="每个账号独占一个 CDP 端口，段宽需 ≥ 账号数量。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <div class="bc-range-row">
-                <el-input-number v-model="browserForm.portRangeStart" :min="1024" :max="65535" />
-                <span class="bc-size-sep">至</span>
-                <el-input-number v-model="browserForm.portRangeEnd" :min="1024" :max="65535" />
-              </div>
-            </el-form-item>
-            <el-form-item>
-              <template #label>
-                <span>用户数据目录</span>
-                <el-tooltip content="Chrome Profile 根目录，每个账号在此下创建独立子目录。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <el-input v-model="browserForm.userDataDirRoot" placeholder="./chrome-profiles" />
-            </el-form-item>
-            <el-form-item>
-              <template #label>
-                <span>多账号指纹噪声</span>
-                <el-tooltip content="按账号 seed 生成唯一 canvas/WebGL 噪声，避免账号间指纹关联被封。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <el-switch v-model="browserForm.perAccountSeedNoise" active-text="启用" inactive-text="关闭" />
-            </el-form-item>
-            <el-form-item>
-              <template #label>
-                <span>启动超时</span>
-                <el-tooltip content="Chrome 容器 IPC 启动最长等待时间，超时触发崩溃恢复。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <el-input-number v-model="browserForm.launchTimeoutSeconds" :min="5" :max="120" :step="5" />
-              <span class="bc-form-hint muted">　秒</span>
-            </el-form-item>
-            <el-form-item>
-              <template #label>
-                <span>崩溃恢复次数</span>
-                <el-tooltip content="Chrome 异常退出后自动重启的次数上限。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <el-input-number v-model="browserForm.maxCrashRecoveryAttempts" :min="0" :max="10" />
-            </el-form-item>
-            <el-form-item>
-              <template #label>
-                <span>自定义启动参数</span>
-                <el-tooltip content="每行一个参数，保存后将覆盖默认反检测参数。">
-                  <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
-                </el-tooltip>
-              </template>
-              <el-input
-                v-model="browserForm.customLaunchArgsText"
-                type="textarea"
-                :rows="4"
-                placeholder="--disable-gpu&#10;--no-sandbox&#10;--mute-audio"
-              />
-            </el-form-item>
-          </el-form>
-
-          <div class="bc-actions">
-            <el-button type="primary" :loading="bcSaving" @click="handleBrowserSave">保存配置</el-button>
-            <el-button @click="handleBrowserReset">重置</el-button>
-          </div>
+        <div class="inbox-title">
+          <span class="inbox-dot" v-if="!m.isRead" />
+          {{ m.title }}
         </div>
-      </el-drawer>
-    </el-container>
-  </el-container>
+        <div class="inbox-content">{{ m.content }}</div>
+        <div class="inbox-meta">{{ scenarioLabel(m.scenario) }} · {{ m.createdAt }}</div>
+      </div>
+    </el-drawer>
+
+    <!-- ==================== 商务合作二维码 ==================== -->
+    <el-dialog v-model="qrVisible" title="商务合作" width="300px" align-center>
+      <div class="qr-box">
+        <img :src="qrSrc" alt="微信二维码" class="qr-img" />
+        <div class="qr-id">
+          微信号：<span class="mono">{{ wechatId }}</span>
+          <el-button type="primary" link size="small" @click="copyWechat">复制</el-button>
+        </div>
+      </div>
+    </el-dialog>
+
+    <!-- ==================== 浏览器配置抽屉 ==================== -->
+    <el-drawer
+      v-model="browserConfigVisible"
+      title="浏览器配置"
+      direction="rtl"
+      size="540px"
+      :before-close="handleBrowserConfigClose"
+    >
+      <div class="browser-config-drawer">
+        <div class="bc-summary">
+          <div class="bc-summary-card" :class="browserSummary.status">
+            <div class="bc-summary-icon">
+              <el-icon :size="22"><Monitor /></el-icon>
+            </div>
+            <div class="bc-summary-info">
+              <div class="bc-summary-title">{{ browserSummary.title }}</div>
+              <div class="bc-summary-desc">{{ browserSummary.desc }}</div>
+            </div>
+          </div>
+          <el-button type="primary" :loading="bcDetecting" @click="handleBrowserDetect">
+            <el-icon><Search /></el-icon>
+            重新探测
+          </el-button>
+          <el-button :loading="bcDownloading" @click="handleBrowserDownload">
+            <el-icon><Download /></el-icon>
+            自动下载
+          </el-button>
+        </div>
+
+        <el-form ref="browserFormRef" :model="browserForm" label-position="top" class="bc-form">
+          <el-divider content-position="left">浏览器路径</el-divider>
+          <el-form-item>
+            <template #label>
+              <span>可执行文件路径</span>
+              <el-tooltip content="Chrome、Chromium、Edge、Brave 均可。留空则自动探测。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <div class="bc-input-row">
+              <el-input v-model="browserForm.executablePath" placeholder="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" clearable />
+              <el-button @click="handleBrowserValidate">校验</el-button>
+            </div>
+            <div class="bc-form-hint" v-if="browserForm.detected.path">
+              <el-icon><Check /></el-icon>
+              已探测到 {{ browserForm.detected.type }}：{{ browserForm.detected.path }}
+              <el-button type="primary" link size="small" @click="useDetected">使用</el-button>
+            </div>
+            <div class="bc-form-hint muted" v-else>未发现浏览器，请手动指定或下载</div>
+          </el-form-item>
+
+          <el-divider content-position="left">运行模式</el-divider>
+          <el-form-item>
+            <template #label>
+              <span>启动模式</span>
+              <el-tooltip content="有界面模式兼容性更好、滑块成功率更高；无头模式适合无显示器服务器。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <el-radio-group v-model="browserForm.headless">
+              <el-radio :value="false"><span>有界面模式</span><span class="bc-recommend">(推荐)</span></el-radio>
+              <el-radio :value="true">无头模式</el-radio>
+            </el-radio-group>
+          </el-form-item>
+
+          <el-form-item v-if="browserForm.headless">
+            <template #label>
+              <span>无头模式版本</span>
+              <el-tooltip content="Chrome 112+ 推荐新版 headless，旧版兼容性更好。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <el-radio-group v-model="browserForm.headlessMode">
+              <el-radio value="new">新版 headless（推荐）</el-radio>
+              <el-radio value="legacy">旧版 --headless</el-radio>
+            </el-radio-group>
+          </el-form-item>
+
+          <el-divider content-position="left">高级配置</el-divider>
+          <el-form-item>
+            <template #label>
+              <span>窗口尺寸</span>
+              <el-tooltip content="模拟屏幕分辨率，影响指纹采集。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <div class="bc-size-row">
+              <el-input-number v-model="browserForm.windowWidth" :min="800" :max="3840" />
+              <span class="bc-size-sep">×</span>
+              <el-input-number v-model="browserForm.windowHeight" :min="600" :max="2160" />
+              <span class="bc-form-hint muted">推荐 1366×768</span>
+            </div>
+          </el-form-item>
+          <el-form-item>
+            <template #label>
+              <span>CDP 端口范围</span>
+              <el-tooltip content="每个账号独占一个 CDP 端口，段宽需 ≥ 账号数量。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <div class="bc-range-row">
+              <el-input-number v-model="browserForm.portRangeStart" :min="1024" :max="65535" />
+              <span class="bc-size-sep">至</span>
+              <el-input-number v-model="browserForm.portRangeEnd" :min="1024" :max="65535" />
+            </div>
+          </el-form-item>
+          <el-form-item>
+            <template #label>
+              <span>用户数据目录</span>
+              <el-tooltip content="Chrome Profile 根目录，每个账号在此下创建独立子目录。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <el-input v-model="browserForm.userDataDirRoot" placeholder="./chrome-profiles" />
+          </el-form-item>
+          <el-form-item>
+            <template #label>
+              <span>多账号指纹噪声</span>
+              <el-tooltip content="按账号 seed 生成唯一 canvas/WebGL 噪声，避免账号间指纹关联被封。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <el-switch v-model="browserForm.perAccountSeedNoise" active-text="启用" inactive-text="关闭" />
+          </el-form-item>
+          <el-form-item>
+            <template #label>
+              <span>启动超时</span>
+              <el-tooltip content="Chrome 容器 IPC 启动最长等待时间，超时触发崩溃恢复。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <el-input-number v-model="browserForm.launchTimeoutSeconds" :min="5" :max="120" :step="5" />
+            <span class="bc-form-hint muted">　秒</span>
+          </el-form-item>
+          <el-form-item>
+            <template #label>
+              <span>崩溃恢复次数</span>
+              <el-tooltip content="Chrome 异常退出后自动重启的次数上限。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <el-input-number v-model="browserForm.maxCrashRecoveryAttempts" :min="0" :max="10" />
+          </el-form-item>
+          <el-form-item>
+            <template #label>
+              <span>自定义启动参数</span>
+              <el-tooltip content="每行一个参数，保存后将覆盖默认反检测参数。">
+                <el-icon class="bc-tip-icon"><InfoFilled /></el-icon>
+              </el-tooltip>
+            </template>
+            <el-input
+              v-model="browserForm.customLaunchArgsText"
+              type="textarea"
+              :rows="4"
+              placeholder="--disable-gpu&#10;--no-sandbox&#10;--mute-audio"
+            />
+          </el-form-item>
+        </el-form>
+
+        <div class="bc-actions">
+          <el-button type="primary" :loading="bcSaving" @click="handleBrowserSave">保存配置</el-button>
+          <el-button @click="handleBrowserReset">重置</el-button>
+        </div>
+      </div>
+    </el-drawer>
+  </div>
 </template>
 
 <script setup>
-import { computed, ref, onMounted, onUnmounted, watch } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/store/auth'
 import { ElMessageBox, ElMessage } from 'element-plus'
 import {
-  DataAnalysis, User, Goods, ChatDotRound, List, Money, Star,
-  Promotion, UploadFilled, Monitor, Document, Bell, UserFilled, ArrowDown, FullScreen,
-  Medal, Connection, Service, Sunrise, Switch, Timer, Setting, Compass,
+  DataAnalysis, User, Goods, ChatDotRound, List, Star,
+  UploadFilled, Monitor, Document, Bell, UserFilled, ArrowDown, ArrowRight, FullScreen,
+  Medal, Connection, Service, Sunrise, Switch, Timer, Setting, Comment,
   Search, Download, Check, InfoFilled, Warning, SwitchButton,
-  Refresh, Avatar, ChatLineSquare
+  Refresh, Avatar, ChatLineSquare, Fold, Expand
 } from '@element-plus/icons-vue'
 import * as notify from '@/api/notification'
 import { getChromeConfig, detectChrome, saveChromeConfig, downloadChrome, validateChromePath } from '@/api/chrome'
 
 const route = useRoute()
 const router = useRouter()
-// 全屏遮罩菜单开关：路由变化时自动收起
-const menuOpen = ref(false)
-watch(() => route.path, () => { menuOpen.value = false })
 const authStore = useAuthStore()
 
-const breadcrumbMap = {
-  '/app/dashboard': ['仪表盘'],
-  '/app/products': ['店铺管理', '商品管理'],
-  '/app/orders': ['店铺管理', '订单管理'],
-  '/app/messages': ['店铺管理', '消息管理'],
-  '/app/collect': ['店铺管理', '收藏关注'],
-  '/app/reviews': ['店铺管理', '评价与信用'],
-  '/app/ai': ['AI 智能', 'AI 厂商'],
-  '/app/ai-cs': ['AI 智能', 'AI 客服'],
-  '/app/polish': ['AI 智能', '商品擦亮'],
-  '/app/virtual-ship': ['发货仓储', '虚拟发货'],
-  '/app/cloud-storage': ['发货仓储', '网盘存储'],
-  '/app/tasks': ['发货仓储', '监控任务'],
-  '/app/rules': ['规则合规', '规则管理'],
-  '/app/notify': ['规则合规', '消息通知'],
-  '/app/audit': ['规则合规', '审计日志'],
-  '/app/reply-logs': ['规则合规', '自动回复日志'],
-  '/app/monitor': ['数据资产', '监控面板'],
-  '/app/accounts': ['账号管理'],
-  '/app/circuit-breaker': ['数据资产', '熔断器管理'],
-  '/app/chrome': ['浏览器配置'],
-  '/app/proxy': ['代理管理'],
-  '/app/logs': ['日志管理'],
-  '/app/logs/cookies-refresh': ['规则合规', 'Cookie 刷新日志'],
-  '/app/logs/login-renew': ['规则合规', '登录续期日志'],
-  '/app/delivery-rules': ['发货仓储', '发货匹配规则'],
-  '/app/comment-templates': ['店铺管理', '评价模板'],
-  '/app/item-reply': ['店铺管理', '商品专属回复'],
-  '/app/close-notice': ['规则合规', '关闭平台通知'],
-  '/app/profile': ['系统', '个人中心']
+// ==================== 菜单结构（分组 → 二级菜单） ====================
+// 侧边栏数据源：改这里即改菜单，面包屑 / 页面标题自动同步，无需再维护三张 map。
+const menuGroups = [
+  {
+    title: '概览',
+    items: [
+      { path: '/app/dashboard', title: '仪表盘', icon: 'DataAnalysis' }
+    ]
+  },
+  {
+    title: '店铺管理',
+    items: [
+      { path: '/app/products', title: '商品管理', icon: 'Goods' },
+      { path: '/app/orders', title: '订单管理', icon: 'List' },
+      { path: '/app/messages', title: '消息管理', icon: 'ChatDotRound' },
+      { path: '/app/collect', title: '收藏关注', icon: 'Star' },
+      { path: '/app/reviews', title: '评价与信用', icon: 'Medal' },
+      { path: '/app/comment-templates', title: '评价模板', icon: 'ChatLineSquare' },
+      { path: '/app/item-reply', title: '商品专属回复', icon: 'Comment' }
+    ]
+  },
+  {
+    title: 'AI 智能',
+    items: [
+      { path: '/app/ai', title: 'AI 厂商', icon: 'Connection' },
+      { path: '/app/ai-cs', title: 'AI 客服', icon: 'Service' },
+      { path: '/app/polish', title: '商品擦亮', icon: 'Sunrise' }
+    ]
+  },
+  {
+    title: '发货仓储',
+    items: [
+      { path: '/app/virtual-ship', title: '虚拟发货', icon: 'Switch' },
+      { path: '/app/cloud-storage', title: '网盘存储', icon: 'UploadFilled' },
+      { path: '/app/tasks', title: '监控任务', icon: 'Timer' },
+      { path: '/app/delivery-rules', title: '发货匹配规则', icon: 'Switch' }
+    ]
+  },
+  {
+    title: '自动化规则',
+    items: [
+      { path: '/app/rules', title: '规则管理', icon: 'Setting' },
+      { path: '/app/notify', title: '消息通知', icon: 'Bell' },
+      { path: '/app/reply-logs', title: '自动回复日志', icon: 'ChatLineSquare' },
+      { path: '/app/close-notice', title: '关闭平台通知', icon: 'Bell' }
+    ]
+  },
+  {
+    title: '账号与环境',
+    items: [
+      { path: '/app/accounts', title: '账号管理', icon: 'UserFilled' },
+      { path: '/app/chrome', title: '浏览器配置', icon: 'Monitor' },
+      { path: '/app/proxy', title: '代理管理', icon: 'Connection' },
+      { path: '/app/circuit-breaker', title: '熔断器管理', icon: 'Warning' }
+    ]
+  },
+  {
+    title: '监控与日志',
+    items: [
+      { path: '/app/monitor', title: '监控面板', icon: 'Monitor' },
+      { path: '/app/audit', title: '审计日志', icon: 'Document' },
+      { path: '/app/logs/cookies-refresh', title: 'Cookie 刷新日志', icon: 'Refresh' },
+      { path: '/app/logs/login-renew', title: '登录续期日志', icon: 'Avatar' },
+      { path: '/app/logs', title: '日志管理', icon: 'Document' }
+    ]
+  },
+  {
+    title: '系统',
+    items: [
+      { path: '/app/profile', title: '个人中心', icon: 'User' }
+    ]
+  }
+]
+
+// 扁平索引：path → { group, title }，供面包屑与标题复用
+const menuIndex = {}
+menuGroups.forEach(g => g.items.forEach(it => { menuIndex[it.path] = { group: g.title, title: it.title } }))
+
+const currentTitle = computed(() => menuIndex[route.path]?.title || '控制台')
+const currentGroup = computed(() => menuIndex[route.path]?.group || '首页')
+
+function isActive(path) {
+  return route.path === path
+}
+function go(path) {
+  if (route.path !== path) router.push(path)
 }
 
-const headerIconMap = {
-  '/app/dashboard': 'DataAnalysis',
-  '/app/products': 'Goods',
-  '/app/orders': 'List',
-  '/app/messages': 'ChatDotRound',
-  '/app/collect': 'Star',
-  '/app/reviews': 'Medal',
-  '/app/ai': 'Connection',
-  '/app/ai-cs': 'Service',
-  '/app/polish': 'Sunrise',
-  '/app/virtual-ship': 'Switch',
-  '/app/cloud-storage': 'UploadFilled',
-  '/app/tasks': 'Timer',
-  '/app/rules': 'Setting',
-  '/app/notify': 'Bell',
-  '/app/audit': 'Document',
-  '/app/monitor': 'Monitor',
-  '/app/circuit-breaker': 'Warning',
-  '/app/accounts': 'UserFilled',
-  '/app/chrome': 'Setting',
-  '/app/proxy': 'Connection',
-  '/app/logs': 'Delete',
-  '/app/logs/cookies-refresh': 'Refresh',
-  '/app/logs/login-renew': 'Avatar',
-  '/app/reply-logs': 'ChatLineSquare',
-  '/app/delivery-rules': 'Switch',
-  '/app/comment-templates': 'ChatLineSquare',
-  '/app/item-reply': 'Comment',
-  '/app/close-notice': 'Bell',
-  '/app/profile': 'User'
+// ==================== 侧边栏收起 ====================
+const collapsed = ref(localStorage.getItem('sidebar-collapsed') === '1')
+function toggleCollapse() {
+  collapsed.value = !collapsed.value
+  localStorage.setItem('sidebar-collapsed', collapsed.value ? '1' : '0')
 }
-
-const titleMap = {
-  '/app/dashboard': '仪表盘',
-  '/app/accounts': '账号管理',
-  '/app/products': '商品管理',
-  '/app/messages': '消息管理',
-  '/app/orders': '订单管理',
-  '/app/rules': '规则管理',
-  '/app/collect': '收藏关注',
-  '/app/ai': 'AI 厂商',
-  '/app/virtual-ship': '虚拟发货',
-  '/app/cloud-storage': '网盘存储',
-  '/app/monitor': '监控面板',
-  '/app/audit': '审计日志',
-  '/app/notify': '消息通知',
-  '/app/ai-cs': 'AI 客服',
-  '/app/tasks': '监控任务',
-  '/app/reviews': '评价与信用',
-  '/app/polish': '商品擦亮',
-  '/app/chrome': '谷歌浏览器配置',
-  '/app/proxy': '代理管理',
-  '/app/logs': '日志管理',
-  '/app/logs/cookies-refresh': 'Cookie 刷新日志',
-  '/app/logs/login-renew': '登录续期日志',
-  '/app/reply-logs': '自动回复日志',
-  '/app/circuit-breaker': '熔断器管理',
-  '/app/collect': '收藏关注',
-  '/app/delivery-rules': '发货匹配规则',
-  '/app/comment-templates': '评价模板',
-  '/app/item-reply': '商品专属回复',
-  '/app/close-notice': '关闭平台通知',
-  '/app/profile': '个人中心'
-}
-
-const currentBreadcrumb = computed(() => breadcrumbMap[route.path] || ['管理后台'])
-const headerIconComponent = computed(() => headerIconMap[route.path] || 'Document')
-const currentTitle = computed(() => titleMap[route.path] || '管理后台')
 
 function openDataBoard() { window.open('/data-board', '_blank') }
 
@@ -723,319 +614,279 @@ async function handleBrowserReset() {
 </script>
 
 <style scoped>
-/* ========== 全局布局 ========== */
-.layout { height: 100vh; }
-/* 全屏遮罩菜单：深空半透明 + 背景模糊 + 网格，层次呈现一级分组/二级菜单 */
-.sidebar.menu-overlay {
-  position: fixed;
-  inset: 0;
-  width: 100%;
-  z-index: 2000;
-  background: rgba(8, 9, 11, 0.92);
-  backdrop-filter: blur(14px);
-  overflow-y: auto;
-  border-right: none;
-}
-.overlay-inner {
-  min-height: 100%;
-  padding-bottom: 32px;
-  position: relative;
-}
-.overlay-close {
-  margin-left: auto;
-  width: 38px; height: 38px;
-  border-radius: 10px;
-  border: 1px solid var(--border-hairline-strong);
-  background: var(--bg-surface-2);
-  color: var(--text-2);
-  font-size: 16px;
-  cursor: pointer;
-  transition: all var(--transition-fast);
-}
-.overlay-close:hover { color: var(--text-1); border-color: var(--border-hairline-strong); background: var(--bg-surface-2); }
-
-/* 菜单展开/收起过渡 + 菜单项交错入场 */
-.menu-fade-enter-active, .menu-fade-leave-active { transition: opacity 0.25s ease, transform 0.25s ease; }
-.menu-fade-enter-from, .menu-fade-leave-to { opacity: 0; transform: translateY(-12px); }
-@keyframes menuItemIn {
-  from { opacity: 0; transform: translateY(14px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-.menu-overlay .sidebar-menu :deep(.el-menu-item),
-.menu-overlay .sidebar-menu :deep(.el-menu-item-group__title) {
-  opacity: 0;
-  animation: menuItemIn 0.45s cubic-bezier(0.22, 0.8, 0.3, 1) forwards;
-}
-.menu-overlay .sidebar-menu :deep(.el-menu-item):nth-child(1) { animation-delay: 0.04s; }
-.menu-overlay .sidebar-menu :deep(.el-menu-item):nth-child(2) { animation-delay: 0.08s; }
-.menu-overlay .sidebar-menu :deep(.el-menu-item):nth-child(3) { animation-delay: 0.12s; }
-.menu-overlay .sidebar-menu :deep(.el-menu-item):nth-child(4) { animation-delay: 0.16s; }
-.menu-overlay .sidebar-menu :deep(.el-menu-item):nth-child(5) { animation-delay: 0.20s; }
-.menu-overlay .sidebar-menu :deep(.el-menu-item):nth-child(6) { animation-delay: 0.24s; }
-.menu-overlay .sidebar-menu :deep(.el-menu-item):nth-child(n+7) { animation-delay: 0.28s; }
-
-/* ========== Logo ========== */
-.logo {
-  min-height: 64px;
-  display: flex;
-  align-items: center;
-  padding: 12px 24px;
-  border-bottom: 1px solid var(--border-hairline);
-  gap: 12px;
-  flex-shrink: 0;
-}
-.logo-icon {
-  width: 38px;
-  height: 38px;
-  background: var(--bg-surface-2);
-  border-radius: 10px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--text-2);
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.5px;
-  flex-shrink: 0;
-}
-.logo-text { display: flex; flex-direction: column; line-height: 1.3; min-width: 0; }
-.logo-title {
-  font-size: 17px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  color: var(--text-1);
-}
-.logo-tag { font-size: 10.5px; color: var(--text-3); letter-spacing: 2px; font-weight: 500; }
-
-/* ========== Header：左菜单钮 + 居中大标题 + 右工具 ========== */
-.header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  position: relative;
-  background: rgba(6, 10, 19, 0.85);
-  backdrop-filter: blur(10px);
-  border-bottom: 1px solid var(--border-hairline);
-  padding: 0 24px;
-  z-index: 10;
-}
-/* 底边 hairline（Linear：无扫描线无角框） */
-.header::after { content: none; }
-.header::before { content: none; }
-.header-left { display: flex; align-items: center; gap: 12px; min-width: 0; z-index: 1; }
-/* 悬浮菜单按钮：Linear 式图标按钮（hairline 边框，无发光） */
-.menu-fab {
-  width: 36px; height: 36px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-hairline);
-  background: var(--bg-surface-2);
-  cursor: pointer;
+/* ==================== 外壳 ==================== */
+.console-shell {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  transition: all var(--transition-fast);
-}
-.menu-fab:hover { background: var(--bg-surface-3); border-color: var(--border-hairline-strong); }
-.fab-line { width: 15px; height: 1.5px; background: var(--text-2); border-radius: 1px; }
-.page-icon-box {
-  width: 30px; height: 30px;
-  background: var(--bg-surface-2);
-  border: 1px solid var(--border-hairline);
-  border-radius: 7px;
-  display: flex; align-items: center; justify-content: center;
-  color: var(--text-3); font-size: 15px; flex-shrink: 0;
-}
-.page-title-area { display: flex; flex-direction: column; line-height: 1.3; }
-.page-title { font-size: 15px; font-weight: 600; color: var(--text-1); letter-spacing: 1px; }
-/* 居中标题：Linear 式精密排版（无发光无渐变） */
-.header-center {
-  position: absolute;
-  left: 50%; top: 50%;
-  transform: translate(-50%, -50%);
-  text-align: center;
-  pointer-events: none;
-}
-.brand-title {
-  font-size: 16px;
-  font-weight: 600;
-  letter-spacing: 1px;
-  color: var(--text-1);
-}
-.brand-sub {
-  font-size: 10px;
-  color: var(--text-3);
-  letter-spacing: 3px;
-  margin-top: 2px;
-}
-
-.header-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; z-index: 1; }
-.header-right .el-button { color: var(--text-2); }
-.header-right .el-button:hover { color: var(--brand); }
-.bell-badge { margin-right: 2px; }
-.bell-badge :deep(.el-button) { color: var(--text-2); }
-
-.header-right { display: flex; align-items: center; gap: 12px; flex-shrink: 0; }
-.header-right .el-button { color: var(--text-2); }
-.header-right .el-button:hover { color: var(--brand); }
-.bell-badge { margin-right: 2px; }
-.bell-badge :deep(.el-button) { color: var(--text-2); }
-
-/* 用户头像下拉 */
-.user-info {
-  display: flex; align-items: center; gap: 7px;
-  cursor: pointer; color: var(--text-2); font-size: 13px;
-  padding: 4px 8px; border-radius: 8px;
-  transition: background 0.15s ease;
-}
-.user-info:hover { background: var(--bg-soft); }
-.avatar {
-  width: 30px; height: 30px;
-  background: var(--bg-soft);
-  border-radius: 50%;
-  display: flex; align-items: center; justify-content: center;
-  color: var(--text-2); font-size: 12px; font-weight: 600;
-}
-.user-name { max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.avatar-arrow { font-size: 12px; }
-
-/* ========== 主内容区 ========== */
-.main-content {
+  height: 100vh;
   background: var(--bg-canvas);
-  padding: 16px !important;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  min-height: 0;
 }
 
-/* ========== 页面切换过渡 ========== */
-.fade-slide-enter-active, .fade-slide-leave-active { transition: opacity 0.25s ease, transform 0.25s ease; }
-.fade-slide-enter-from { opacity: 0; transform: translateY(12px); }
-.fade-slide-leave-to { opacity: 0; transform: translateY(-8px); }
-.fade-slide-enter-to, .fade-slide-leave-from { opacity: 1; transform: translateY(0); }
+/* ==================== 顶部 Header ==================== */
+.console-header {
+  height: var(--header-h);
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding-right: 20px;
+  background: var(--header-bg);
+  border-bottom: 1px solid var(--border-hairline);
+  box-shadow: 0 1px 2px rgba(29, 33, 41, 0.04);
+  position: relative;
+  z-index: 20;
+}
 
-/* ========== 遮罩菜单：一级分组 + 二级菜单网格，层次鲜明 ========== */
-.sidebar-menu { border-right: none !important; padding: 8px 24px 24px; background: transparent; }
-/* 一级分组标题：发光菱形编号条 */
-.sidebar-menu :deep(.el-menu-item-group__title) {
-  padding: 20px 6px 8px;
-  font-size: 11px;
-  color: var(--text-3);
-  font-weight: 700;
-  letter-spacing: 3px;
-  text-transform: uppercase;
+/* 品牌区：宽度与侧边栏对齐，形成控制台左轴 */
+.header-brand {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   gap: 10px;
+  padding-left: 18px;
+  transition: width var(--transition-base);
+  overflow: hidden;
 }
-.sidebar-menu :deep(.el-menu-item-group__title)::after {
-  content: "";
-  flex: 1;
-  height: 1px;
-  background: var(--border-hairline);
+.is-collapsed .header-brand { width: var(--sidebar-w-collapsed); padding-left: 14px; }
+.brand-mark {
+  width: 32px; height: 32px;
+  border-radius: 8px;
+  background: linear-gradient(135deg, #0052d9, #3f7ce8);
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.5px;
+  display: flex; align-items: center; justify-content: center;
+  flex-shrink: 0;
 }
-/* 二级菜单项：横向网格卡片，hover 提亮边框（Linear 式，无发光） */
-.sidebar-menu :deep(.el-menu-item) {
-  display: inline-flex;
-  width: calc(25% - 12px);
-  margin: 5px;
+.brand-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.brand-name { font-size: 15px; font-weight: 600; color: var(--text-1); white-space: nowrap; }
+.brand-sub { font-size: 11px; color: var(--text-3); white-space: nowrap; }
+
+.collapse-btn {
+  width: 28px; height: 28px;
   border-radius: var(--radius-md);
-  height: 48px; line-height: 48px;
-  color: var(--text-2);
-  font-size: 13.5px;
-  padding: 0 14px !important;
-  border: 1px solid transparent;
-  background: transparent;
-  transition: background var(--transition-fast), border-color var(--transition-fast), color var(--transition-fast);
-  box-sizing: border-box;
-}
-.sidebar-menu :deep(.el-menu-item:hover) {
-  background: var(--bg-surface-2) !important;
-  color: var(--text-1);
-  border-color: var(--border-hairline);
-}
-.sidebar-menu :deep(.el-menu-item.is-active) {
-  background: var(--bg-surface-2) !important;
-  color: var(--brand-hover) !important;
-  font-weight: 500;
-  border-color: var(--border-hairline-strong);
-}
-.menu-icon-box {
-  display: inline-flex;
-  align-items: center; justify-content: center;
-  width: 24px; height: 24px;
-  margin-right: 10px;
-  border-radius: 6px;
+  border: none;
   background: transparent;
   color: var(--text-3);
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: background var(--transition-fast), color var(--transition-fast);
   flex-shrink: 0;
-  transition: background 0.2s ease, color 0.2s ease;
 }
-.sidebar-menu :deep(.el-menu-item:hover) .menu-icon-box { background: var(--bg-surface-3); color: var(--text-1); }
-.sidebar-menu :deep(.el-menu-item.is-active) .menu-icon-box {
-.sidebar-menu :deep(.el-menu-item.is-active) .menu-icon-box { background: var(--bg-surface-2); color: var(--brand-hover); }
+.collapse-btn:hover { background: var(--bg-surface-2); color: var(--brand); }
+
+/* 面包屑 */
+.header-crumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  min-width: 0;
+  flex: 1;
+}
+.crumb-group { color: var(--text-3); white-space: nowrap; }
+.crumb-sep { color: #c3c8d0; font-size: 11px; }
+.crumb-page { color: var(--text-1); font-weight: 600; white-space: nowrap; }
+
+/* 右侧工具区（原有头部菜单：浏览器配置 / 大屏 / 通知 / 用户） */
+.header-right { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.icon-btn {
+  position: relative;
+  width: 34px; height: 34px;
+  border-radius: var(--radius-md);
+  border: none;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+.icon-btn:hover { background: var(--bg-surface-2); color: var(--brand); }
+.icon-dot {
+  position: absolute;
+  top: 3px; right: 2px;
+  min-width: 16px; height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 10px;
+  line-height: 16px;
+  text-align: center;
+  font-weight: 600;
+}
+.header-divider { width: 1px; height: 20px; background: var(--border-hairline); margin: 0 6px; }
+
+.user-info {
+  display: flex; align-items: center; gap: 7px;
+  cursor: pointer; color: var(--text-2); font-size: 13px;
+  padding: 4px 8px; border-radius: var(--radius-md);
+  transition: background 0.15s ease;
+}
+.user-info:hover { background: var(--bg-surface-2); }
+.avatar {
+  width: 28px; height: 28px;
+  background: var(--brand-soft);
+  color: var(--brand);
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 600;
+}
+.user-name { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.avatar-arrow { font-size: 12px; color: var(--text-3); }
+
+/* ==================== 主体：侧边栏 + 内容 ==================== */
+.console-body {
+  flex: 1;
+  display: flex;
+  min-height: 0;
 }
 
-/* ========== 页脚 ========== */
+/* 侧边栏 */
+.console-sidebar {
+  width: var(--sidebar-w);
+  flex-shrink: 0;
+  background: var(--sidebar-bg);
+  border-right: 1px solid var(--border-hairline);
+  overflow-y: auto;
+  overflow-x: hidden;
+  transition: width var(--transition-base);
+}
+.is-collapsed .console-sidebar { width: var(--sidebar-w-collapsed); }
+.sidebar-nav { padding: 10px 8px 24px; }
+
+.nav-group + .nav-group { margin-top: 4px; }
+.nav-group-title {
+  padding: 14px 10px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+
+.nav-item {
+  position: relative;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 38px;
+  padding: 0 10px;
+  margin-bottom: 2px;
+  border: none;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 13px;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
+  white-space: nowrap;
+}
+.nav-item:hover { background: var(--sidebar-item-hover); color: var(--text-1); }
+.nav-item.active {
+  background: var(--sidebar-item-active-bg);
+  color: var(--sidebar-item-active-text);
+  font-weight: 600;
+}
+/* 激活态左侧竖条（腾讯云控制台标志性细节） */
+.nav-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0; top: 9px; bottom: 9px;
+  width: 3px;
+  border-radius: 0 2px 2px 0;
+  background: var(--brand);
+}
+.nav-icon { flex-shrink: 0; color: inherit; }
+.nav-text { overflow: hidden; text-overflow: ellipsis; }
+.is-collapsed .nav-item { justify-content: center; padding: 0; }
+.is-collapsed .nav-group-title { height: 8px; padding: 0; overflow: hidden; }
+
+/* 内容区 */
+.console-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-canvas);
+}
+.main-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ==================== 页脚 ==================== */
 .app-footer {
-  height: auto; min-height: 42px;
+  flex-shrink: 0;
+  min-height: 38px;
   display: flex; align-items: center; justify-content: center;
   flex-wrap: wrap; gap: 6px 18px;
-  padding: 10px 16px;
-  background: var(--bg-soft);
-  border-top: 1px solid var(--border);
-  color: var(--text-3); font-size: 12.5px;
+  padding: 8px 16px;
+  background: transparent;
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-3); font-size: 12px;
 }
-.coop-label { color: var(--text-2); font-weight: 600; letter-spacing: 1px; }
+.coop-label { color: var(--text-2); font-weight: 600; letter-spacing: 0.5px; }
 .coop-item {
   display: inline-flex; align-items: center; gap: 5px;
-  color: var(--text-2); font-size: 12.5px; text-decoration: none;
+  color: var(--text-3); font-size: 12px; text-decoration: none;
   background: none; border: none; cursor: pointer;
-  padding: 3px 9px; border-radius: 8px;
+  padding: 3px 8px; border-radius: var(--radius-md);
   transition: color 0.2s, background 0.2s;
 }
-.coop-item:hover { color: var(--brand); background: rgba(79, 70, 229, 0.08); }
+.coop-item:hover { color: var(--brand); background: var(--brand-soft); }
 .coop-ico { width: 14px; height: 14px; }
 .coop-ico.wechat { color: #07c160; }
-.footer-divider { color: var(--text-3); }
-.copyright { color: var(--text-3); }
+.footer-divider { color: var(--border-hairline-strong); }
 
-/* ========== 通知抽屉 ========== */
+/* ==================== 页面切换过渡 ==================== */
+.fade-slide-enter-active, .fade-slide-leave-active { transition: opacity 0.2s ease, transform 0.2s ease; }
+.fade-slide-enter-from { opacity: 0; transform: translateY(8px); }
+.fade-slide-leave-to { opacity: 0; transform: translateY(-6px); }
+.fade-slide-enter-to, .fade-slide-leave-from { opacity: 1; transform: translateY(0); }
+
+/* ==================== 通知抽屉 ==================== */
 .inbox-head {
   display: flex; align-items: center; justify-content: space-between;
   margin-bottom: 12px; color: var(--text-2); font-size: 13px;
 }
 .inbox-item {
-  padding: 12px; border-radius: 8px;
-  border: 1px solid var(--border); margin-bottom: 10px;
+  padding: 12px; border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline); margin-bottom: 10px;
   cursor: pointer; transition: background 0.2s, border-color 0.2s;
 }
-.inbox-item:hover { background: var(--bg-soft); }
-.inbox-item.unread { border-color: var(--el-color-primary-light-5); background: var(--el-color-primary-light-9); }
+.inbox-item:hover { background: var(--bg-surface-2); }
+.inbox-item.unread { border-color: #b3d0ff; background: var(--brand-soft); }
 .inbox-title { font-weight: 600; font-size: 14px; color: var(--text-1); display: flex; align-items: center; gap: 6px; }
 .inbox-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--brand); flex: 0 0 auto; }
 .inbox-content { margin-top: 6px; color: var(--text-2); font-size: 13px; line-height: 1.5; white-space: pre-wrap; word-break: break-all; }
 .inbox-meta { margin-top: 6px; color: var(--text-3); font-size: 12px; }
 
-/* ========== 浏览器配置抽屉 ========== */
+/* ==================== 浏览器配置抽屉 ==================== */
 .browser-config-drawer { display: flex; flex-direction: column; gap: 16px; padding-bottom: 16px; }
 .bc-summary { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .bc-summary-card {
   display: flex; align-items: center; gap: 10px;
-  padding: 10px 14px; border-radius: 8px;
-  background: var(--bg-soft); border: 1px solid var(--border);
+  padding: 10px 14px; border-radius: var(--radius-md);
+  background: var(--bg-surface-2); border: 1px solid var(--border-hairline);
   flex: 1; min-width: 200px;
 }
-.bc-summary-card.success { background: rgba(16, 185, 129, 0.08); border-color: rgba(16, 185, 129, 0.25); color: var(--color-success); }
-.bc-summary-card.warning { background: rgba(245, 158, 11, 0.08); border-color: rgba(245, 158, 11, 0.25); color: var(--color-warning); }
+.bc-summary-card.success { background: #e8f7f0; border-color: #b8e5d1; color: var(--color-success); }
+.bc-summary-card.warning { background: #fdf3e8; border-color: #f7d5b5; color: var(--color-warning); }
 .bc-summary-icon { display: flex; align-items: center; justify-content: center; }
 .bc-summary-info { flex: 1; }
 .bc-summary-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
 .bc-summary-desc { font-size: 12px; color: var(--text-3); margin-top: 2px; word-break: break-all; }
-.bc-form { background: var(--bg-soft); border-radius: 8px; padding: 16px 16px 4px; }
+.bc-form { background: var(--bg-surface-2); border-radius: var(--radius-md); padding: 16px 16px 4px; }
 .bc-form :deep(.el-form-item__label) { display: flex; align-items: center; gap: 6px; font-weight: 500; }
 .bc-tip-icon { color: var(--text-3); cursor: help; font-size: 14px; }
 .bc-form-hint { margin-top: 6px; font-size: 12px; color: var(--color-success); display: flex; align-items: center; gap: 4px; }
@@ -1045,5 +896,19 @@ async function handleBrowserReset() {
 .bc-recommend { font-size: 12px; color: var(--color-success); margin-left: 4px; }
 .bc-size-row, .bc-range-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .bc-size-sep { color: var(--text-3); }
-.bc-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--border); }
+.bc-actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--border-hairline); }
+
+/* ==================== 商务合作二维码 ==================== */
+.qr-box { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.qr-img { width: 200px; height: 200px; object-fit: contain; border-radius: var(--radius-md); border: 1px solid var(--border-hairline); }
+.qr-id { font-size: 13px; color: var(--text-2); display: flex; align-items: center; gap: 6px; }
+
+/* ==================== 窄屏：自动收起 ==================== */
+@media (max-width: 1200px) {
+  .console-sidebar { width: var(--sidebar-w-collapsed); }
+  .header-brand { width: var(--sidebar-w-collapsed); padding-left: 14px; }
+  .nav-text, .brand-text { display: none; }
+  .nav-item { justify-content: center; padding: 0; }
+  .nav-group-title { height: 8px; padding: 0; overflow: hidden; }
+}
 </style>

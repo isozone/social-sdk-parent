@@ -1,4 +1,12 @@
--- 闲鱼多账号管理平台 -- SQLite 数据库初始化脚本
+-- ============================================================================
+-- 闲鱼多账号管理平台 — 全量初始化脚本（MySQL 8 方言）
+-- ----------------------------------------------------------------------------
+-- 单一事实来源：本文件即全库结构，包含业务表 + 代理池表 + 索引，全部幂等
+-- （CREATE TABLE IF NOT EXISTS）。启动时由 DatabaseInitializer 调度：
+--   首次启动（空库）→ 逐条执行本文件全部语句
+--   非首次启动     → 只补建缺失的表/索引，再走列级 ensure* 与 MigrationStep
+-- 请勿再拆分子脚本；新增表/列一律改本文件（列级 ALTER 走 ensure* 或 MigrationStep）。
+-- ============================================================================
 
 -- 管理员用户表
 CREATE TABLE IF NOT EXISTS admin_user (
@@ -285,8 +293,17 @@ CREATE TABLE IF NOT EXISTS xianyu_collect (
 CREATE INDEX idx_xianyu_product_account ON xianyu_product(account_id);
 CREATE INDEX idx_xianyu_product_status ON xianyu_product(status);
 CREATE INDEX idx_xianyu_product_item_id ON xianyu_product(item_id);
-CREATE INDEX idx_xianyu_message_session ON xianyu_message(account_id, session_id);
-CREATE INDEX idx_xianyu_order_account ON xianyu_order(account_id);
+-- 会话内取最新一条 / 历史分页：ORDER BY message_time DESC, id DESC LIMIT n
+-- 把 message_time 放进索引，才能「反向索引扫描取前 n 条」，否则要按 session 取出全部消息再排序
+CREATE INDEX idx_xianyu_message_session_time ON xianyu_message(account_id, session_id, message_time);
+-- 按买家反查会话（sender_id 双形态 OR 匹配）与按订单号 LIKE 反查，都靠 account_id + message_time 倒序扫描
+CREATE INDEX idx_xianyu_message_sender ON xianyu_message(account_id, sender_id, message_time);
+CREATE INDEX idx_xianyu_message_time ON xianyu_message(account_id, message_time);
+-- 消息去重：每条入库前都要按 msg_id 查重（WSS 推送 + 轮询同步双路径），
+-- 没有索引时这张表越大越慢，属于最热路径上的全表扫
+CREATE INDEX idx_xianyu_message_msg_id ON xianyu_message(msg_id);
+-- 订单同步每 2 分钟按 account_id + order_id 逐条 upsert；account_id 单列索引是它的前缀，故合并为复合索引
+CREATE INDEX idx_xianyu_order_account_order ON xianyu_order(account_id, order_id);
 CREATE INDEX idx_xianyu_keyword_rule_account ON xianyu_keyword_rule(account_id);
 CREATE INDEX idx_audit_log_action ON audit_log(action);
 CREATE INDEX idx_xianyu_wallet_account ON xianyu_wallet(account_id);
@@ -1584,3 +1601,33 @@ CREATE TABLE IF NOT EXISTS item_reply (
     deleted             INTEGER DEFAULT 0,
     INDEX idx_item_reply_match (account_id, item_id, trigger_scene, enabled, deleted)
 );
+
+-- ============================================================================
+-- 代理池配置（合并自 db/schema-proxy-mysql.sql）
+-- proxy_account_binding / proxy_cool_down / proxy_audit_log 已在本文档上方定义
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS proxy_config (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    provider_type VARCHAR(32) NOT NULL,              -- 'global' / 'abuyun' / 'qg_tunnel' / 'qg_short_lived' / 'kuaidaili_tunnel' / 'kuaidaili_private' / 'smartproxy'
+    config_json TEXT NOT NULL,                       -- JSON 序列化的该供应商配置
+    enabled INTEGER DEFAULT 1,                       -- 0=禁用 1=启用
+    sort_order INTEGER DEFAULT 0,                    -- 数字越小优先级越高
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    UNIQUE KEY uk_proxy_config_type (provider_type)  -- 每个供应商类型只允许一条配置
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- ============================================================================
+-- 退款分级处理防重复记录（RefundMonitorService 幂等处理依据）
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS refund_handle_log (
+    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id      BIGINT NOT NULL,
+    order_id        VARCHAR(128) NOT NULL,
+    refund_status   VARCHAR(32),
+    action          VARCHAR(64) NOT NULL,
+    detail          TEXT,
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted         INTEGER DEFAULT 0,
+    INDEX idx_refund_handle (account_id, order_id, deleted)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

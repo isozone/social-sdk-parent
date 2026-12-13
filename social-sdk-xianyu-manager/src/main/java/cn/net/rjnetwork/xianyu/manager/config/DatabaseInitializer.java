@@ -133,24 +133,38 @@ public class DatabaseInitializer {
             if (!dbDir.exists()) {
                 dbDir.mkdirs();
             }
-
-            ClassPathResource resource = new ClassPathResource(
-                    databaseProvider != null ? databaseProvider.schemaFile() : "db/schema-sqlite.sql");
-            if (resource.exists()) {
-                executeSchemaPerStatement();
-                logger.info("Database schema initialized successfully (dialect={})",
-                        databaseProvider != null ? databaseProvider.dialect() : "sqlite(fallback)");
-            } else {
-                // 兜底：profile 指定的 schema 文件不存在时退回默认 schema.sql（向后兼容）
-                logger.warn("Schema file not found, fallback to db/schema.sql");
-                new ClassPathResource("db/schema.sql");
-                executeSchemaPerStatement();
-            }
         } catch (Exception e) {
-            logger.warn("Database schema initialization skipped (may already exist): {}", e.getMessage());
+            logger.warn("Prepare data dir failed: {}", e.getMessage());
         }
 
-        // ===== 旧库列补齐链路 =====
+        // ===== 1) 表结构：全量脚本是唯一事实来源 =====
+        // db/schema-{dialect}.sql 一份文件即全库结构（业务表 + 代理池表 + 索引，全部幂等）。
+        //   首次启动（库里连 admin_user 都没有）→ 逐条执行全量脚本，一次建全；
+        //   非首次启动                        → 只补建脚本里有、库里缺的表/索引（新模块升级路径）。
+        // 列级演进不写进脚本（避免各方言 ALTER 分叉），统一交给下面的 ensure* 与 MigrationStep。
+        String schemaFile = databaseProvider != null
+                ? databaseProvider.schemaFile()
+                : "db/schema-sqlite.sql";
+        boolean firstRun = isFirstRun();
+        try {
+            if (firstRun) {
+                logger.info("首次启动：执行全量初始化脚本 {} (dialect={})", schemaFile, dialect());
+                executeSchemaFile(schemaFile, true);
+                recordInstall();
+            } else {
+                logger.info("已有数据库：按全量脚本增量补建缺失表/索引 {} (dialect={})", schemaFile, dialect());
+                executeSchemaFile(schemaFile, false);
+            }
+        } catch (Exception e) {
+            logger.warn("Database schema initialization failed (non-fatal): {}", e.getMessage());
+        }
+
+        // ===== 1.5) 冗余索引清理 =====
+        // 索引结构升级后，旧索引可能被新索引完全覆盖（前缀相同、列更多）。
+        // 留着只会白吃写入开销、还可能误导优化器，这里在新索引确认存在后把它摘掉。
+        pruneRedundantIndexes();
+
+        // ===== 2) 旧库列补齐链路 =====
         // 独立 try：executeSchemaFile 遇到硬错会冒泡，若与 ensure* 同处一个 try，
         // 整条兜底链会被跳过 → 老库缺列（如 xianyu_account.last_keepalive_at）永远补不上，
         // 运行期持续抛 "Unknown column 'xxx' in 'field list'"。
@@ -179,16 +193,6 @@ public class DatabaseInitializer {
             // ===== B9 批次日志框架：batch_job / batch_job_item 旧库补建 =====
             ensureBatchTables();
 
-            // ===== proxy 模块表初始化（proxy_account_binding / proxy_cool_down / proxy_audit_log）=====
-            // proxy 模块的 schema 文件在 social-sdk-proxys/db/proxy-bindings.sql，
-            // 但本类只加载 manager 自己的 schema，proxy 表不会被建 → 启动时 findAllActive 抛 no such table。
-            // 这里额外执行 proxy schema，保证删库重建时所有表都建好。
-            // 单独 try：proxy schema 抛错（方言/权限）不能连带跳过后面的账号列补齐。
-            try {
-                executeProxySchema();
-            } catch (Exception e) {
-                logger.warn("Proxy schema initialization skipped: {}", e.getMessage());
-            }
             // ===== 账号会话/资料字段 + Chrome 容器隔离字段补齐（旧库升级）=====
             // ensureColumn 内部已做 tableExists 兜底，主 schema 失败时空库不会对着不存在的表 ALTER。
             ensureAccountColumns();
@@ -199,20 +203,74 @@ public class DatabaseInitializer {
             logger.warn("Database column backfill skipped: {}", e.getMessage());
         }
 
+        // ===== 默认管理员 =====
+        // 密码优先级：环境变量 ADMIN_INIT_PASSWORD > 内置 admin123（仅首次建号时生效，已有账号不会被覆盖）。
+        // 生产部署务必设置 ADMIN_INIT_PASSWORD，或登录后立刻在「个人中心」改密。
         try {
-            authService.initDefaultAdmin("admin", "admin123");
-            logger.info("Default admin account initialized (username: admin, password: admin123)");
+            String initPassword = System.getenv("ADMIN_INIT_PASSWORD");
+            boolean fromEnv = initPassword != null && !initPassword.isBlank();
+            if (fromEnv && initPassword.length() < 8) {
+                // 只告警不改值：悄悄替换掉用户设的口令会让人登不进去，比弱口令更难排查。
+                // 但这行 ERROR 必须显眼 —— 8 位是最低门槛，1 位口令等于没有门锁。
+                logger.error("ADMIN_INIT_PASSWORD 仅 {} 位，低于最低要求 8 位。当前仍按该口令创建，"
+                        + "但请立即改用至少 8 位（建议 16 位以上随机串）并重启：", initPassword.length());
+            }
+            if (!fromEnv) {
+                initPassword = "admin123";
+            }
+            authService.initDefaultAdmin("admin", initPassword);
+            if (fromEnv) {
+                logger.info("Default admin account initialized (username: admin, password: 来自 ADMIN_INIT_PASSWORD)");
+            } else {
+                logger.info("Default admin account initialized (username: admin, password: admin123)");
+            }
         } catch (Exception e) {
             logger.warn("Admin initialization skipped: {}", e.getMessage());
         }
 
-        // ===== I7 数据迁移：启动时幂等执行所有 MigrationStep Bean =====
+        // ===== 3) I7 数据迁移：启动时幂等执行所有 MigrationStep Bean =====
         // 必须在主 schema + ensure* 补列之后跑，避免迁移对着不存在的表 ALTER 会炸。
         // 失败仅记录不中断启动，由 schema_migration.failure_reason 告警人工介入。
         try {
             migrationExecutor.startup();
         } catch (Exception e) {
             logger.warn("Schema migration startup hook failed (non-fatal): {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 是否首次启动（空库）。
+     * 判据：库里没有 admin_user —— 它是全量脚本的第一张表，任何完成过初始化的库都必然有；
+     * 反过来说，只要它不在，就说明这是全新库（或被人为清空），应当跑全量脚本。
+     */
+    private boolean isFirstRun() {
+        try (java.sql.Connection conn = dataSource.getConnection()) {
+            boolean first = !tableExists(conn, "admin_user");
+            if (first) {
+                logger.info("检测到空库，按首次启动处理");
+            }
+            return first;
+        } catch (Exception e) {
+            // 连不上库时按「非首次」处理，避免误删式全量执行；后续 ensure*/迁移会报出真实错误
+            logger.warn("检测首次启动失败，按已有数据库处理: {}", e.getMessage());
+            return false;
+        }
+    }
+
+    /** 全量安装完成后写一条 schema_migration 记录，便于运维确认库是「新装」还是「升级」。 */
+    private void recordInstall() {
+        try (java.sql.Connection conn = dataSource.getConnection()) {
+            if (!tableExists(conn, "schema_migration")) {
+                return;
+            }
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    "INSERT INTO schema_migration (namespace, version, description, duration_ms, status, executed_at) "
+                            + "VALUES ('install', 'full', '全量初始化脚本执行完成', 0, 'SUCCESS', CURRENT_TIMESTAMP)")) {
+                ps.executeUpdate();
+            }
+            logger.info("[Schema] 已写入安装标记 schema_migration(namespace=install)");
+        } catch (Exception e) {
+            logger.debug("[Schema] 写入安装标记失败（不影响启动）：{}", e.getMessage());
         }
     }
 
@@ -283,35 +341,22 @@ public class DatabaseInitializer {
         }
     }
 
-    private void executeSchemaPerStatement() throws Exception {
-        String schemaFile = databaseProvider != null ? databaseProvider.schemaFile() : "db/schema-sqlite.sql";
-        executeSchemaFile(schemaFile);
-    }
-
     /**
-     * 执行 proxy 模块的 schema 文件，建 proxy_config / proxy_account_binding / proxy_cool_down / proxy_audit_log。
-     * proxy 模块的 schema 在 social-sdk-proxys 里，本类只加载 manager 自己的 schema，proxy 表不会被建；
-     * 启动时 findAllActive 会抛 no such table: proxy_account_binding。这里额外执行一次，保证所有表都建好。
+     * 执行全量 schema 脚本（唯一事实来源）。
      *
-     * <p>按方言分发：sqlite 用原 schema-proxy.sql + proxy-bindings.sql（SQLite 方言），
-     * mysql/postgres 用 schema-proxy-{dialect}.sql（对应方言，含 proxy_config + proxy_account_binding 等全表）。
-     * 否则 MySQL 8 上 CREATE UNIQUE INDEX IF NOT EXISTS / INTEGER PRIMARY KEY / DATETIME 全炸。</p>
+     * @param schemaFile classpath 下的脚本路径，如 db/schema-mysql.sql
+     * @param full       true = 首次启动，逐条全跑；false = 已有库，只补库里缺失的表/索引
      */
-    private void executeProxySchema() throws Exception {
-        String dialect = databaseProvider != null ? databaseProvider.dialect() : "sqlite";
-        if ("mysql".equalsIgnoreCase(dialect) || "postgres".equalsIgnoreCase(dialect)) {
-            executeSchemaFile("db/schema-proxy-" + dialect.toLowerCase() + ".sql");
-        } else {
-            executeSchemaFile("db/schema-proxy.sql");
-            executeSchemaFile("db/proxy-bindings.sql");
+    private void executeSchemaFile(String schemaFile, boolean full) throws Exception {
+        ClassPathResource resource = new ClassPathResource(schemaFile);
+        if (!resource.exists()) {
+            logger.error("Schema file NOT FOUND on classpath: {} —— 检查 resources/db 下是否缺失该方言脚本", schemaFile);
+            return;
         }
-    }
-
-    private void executeSchemaFile(String schemaFile) throws Exception {
         try (java.sql.Connection conn = dataSource.getConnection();
              Statement st = conn.createStatement();
              BufferedReader br = new BufferedReader(new InputStreamReader(
-                     new ClassPathResource(schemaFile).getInputStream(), StandardCharsets.UTF_8))) {
+                     resource.getInputStream(), StandardCharsets.UTF_8))) {
 
             StringBuilder cur = new StringBuilder();
             List<String> stmts = new ArrayList<>();
@@ -335,6 +380,15 @@ public class DatabaseInitializer {
             int ok = 0, skip = 0;
             Exception firstHardError = null;
             for (String sql : stmts) {
+                // 非首次启动：脚本里已存在的表直接跳过，只补建新表（新增模块的升级路径）。
+                if (!full) {
+                    String table = createTableParts(sql);
+                    if (table != null && tableExists(conn, table)) {
+                        skip++;
+                        logger.debug("schema table skipped (already exists): {}", table);
+                        continue;
+                    }
+                }
                 String[] indexParts = createIndexParts(sql);
                 if (indexParts != null && indexExists(conn, indexParts[1], indexParts[0])) {
                     skip++;
@@ -388,6 +442,15 @@ public class DatabaseInitializer {
                 throw firstHardError;
             }
         }
+    }
+
+    /** 解析 CREATE TABLE 语句里的表名；非建表语句返回 null。 */
+    private String createTableParts(String sql) {
+        if (sql == null) return null;
+        java.util.regex.Matcher m = java.util.regex.Pattern
+                .compile("(?is)^\\s*CREATE\\s+TABLE(?:\\s+IF\\s+NOT\\s+EXISTS)?\\s+[`\\\"]?([a-zA-Z0-9_]+)[`\\\"]?\\s*\\(")
+                .matcher(sql);
+        return m.find() ? m.group(1) : null;
     }
 
     private String stripInlineComment(String line) {
@@ -527,7 +590,9 @@ public class DatabaseInitializer {
                     String userId = trim(rs.getString("user_id"));
                     String displayName = trim(rs.getString("display_name"));
                     String accountName = trim(rs.getString("account_name"));
-                    String cookie = rs.getString("cookie_header");
+                    // 裸 JDBC 不经过 MyBatis TypeHandler，密文需手动解密；历史明文无前缀会原样返回
+                    String cookie = cn.net.rjnetwork.xianyu.manager.common.EncryptedFieldTypeHandler
+                            .decryptValue(rs.getString("cookie_header"));
                     String cookieUserId = firstNotBlank(cookieValue(cookie, "unb"), cookieValue(cookie, "userId"));
                     String resolvedUserId = firstNotBlank(userId, stripGoofishSuffix(cookieUserId));
                     String resolvedDisplayName = firstNotBlank(displayName, accountName, cookieValue(cookie, "tracknick"));
@@ -935,6 +1000,44 @@ public class DatabaseInitializer {
     private void ensureIndex(java.sql.Connection conn, java.sql.Statement st, String table, String indexName, String ddl) throws Exception {
         if (!indexExists(conn, table, indexName)) {
             st.execute(ddl);
+        }
+    }
+
+    /**
+     * 摘掉被新索引完全覆盖的历史索引（幂等，失败不阻断启动）。
+     * <p>
+     * 目前只有一处：{@code idx_xianyu_message_session(account_id, session_id)} 被
+     * {@code idx_xianyu_message_session_time(account_id, session_id, message_time)} 覆盖。
+     * 前缀相同的旧索引对新查询毫无增益，只增加每次 INSERT 的维护成本。
+     */
+    private void pruneRedundantIndexes() {
+        try (java.sql.Connection conn = dataSource.getConnection()) {
+            dropIndexIfSuperseded(conn, "xianyu_message",
+                    "idx_xianyu_message_session", "idx_xianyu_message_session_time");
+            dropIndexIfSuperseded(conn, "xianyu_order",
+                    "idx_xianyu_order_account", "idx_xianyu_order_account_order");
+        } catch (Exception e) {
+            logger.debug("pruneRedundantIndexes: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 仅当「旧索引存在且新索引也存在」时才删旧索引。
+     * 这个前置条件很重要：若 schema 建新索引失败（如老库缺列），贸然删旧索引会让查询直接退化成全表扫描。
+     */
+    private void dropIndexIfSuperseded(java.sql.Connection conn, String table, String legacyIndex, String coveringIndex) {
+        if (!indexExists(conn, table, legacyIndex) || !indexExists(conn, table, coveringIndex)) {
+            return;
+        }
+        try (java.sql.Statement st = conn.createStatement()) {
+            // 语法差异：SQLite / PostgreSQL 用 DROP INDEX IF EXISTS，MySQL 必须带 ON table
+            String sql = (isSqlite() || "postgres".equals(dialect()))
+                    ? "DROP INDEX IF EXISTS " + legacyIndex
+                    : "DROP INDEX " + legacyIndex + " ON " + table;
+            st.execute(sql);
+            logger.info("已移除冗余索引 {}（被 {} 完全覆盖）", legacyIndex, coveringIndex);
+        } catch (Exception e) {
+            logger.debug("dropIndex {}: {}", legacyIndex, e.getMessage());
         }
     }
 

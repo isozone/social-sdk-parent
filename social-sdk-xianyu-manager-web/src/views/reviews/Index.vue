@@ -587,8 +587,7 @@ async function viewRefundDetail(orderId) {
 }
 .refund-header-amount {
   font-size: 28px; font-weight: 700;
-  background: var(--brand-gradient);
-  -webkit-background-clip: text; background-clip: text; color: transparent;
+  color: var(--brand);
   margin-top: 8px;
 }
 .refund-header-title { font-size: 14px; color: var(--text-2); margin-top: 4px; }

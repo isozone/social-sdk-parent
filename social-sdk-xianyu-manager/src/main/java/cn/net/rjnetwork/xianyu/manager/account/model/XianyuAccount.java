@@ -1,18 +1,25 @@
 package cn.net.rjnetwork.xianyu.manager.account.model;
 
+import com.baomidou.mybatisplus.annotation.TableField;
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
 import cn.net.rjnetwork.xianyu.manager.common.BaseEntity;
+import cn.net.rjnetwork.xianyu.manager.common.EncryptedFieldTypeHandler;
 
 import java.time.LocalDateTime;
 
 /**
  * 闲鱼账号实体
+ *
+ * <p>登录凭据类字段（Cookie / IM token）落库加密：字段上挂 {@link EncryptedFieldTypeHandler}，
+ * 写入自动加密、读取自动解密；历史明文数据无前缀，读出来原样可用，无需迁移脚本。
+ * 因此 {@code @TableName} 必须开启 {@code autoResultMap}，否则 SELECT 不会走类型处理器。</p>
  */
 @Data
 @EqualsAndHashCode(callSuper = true)
-@TableName("xianyu_account")
+@TableName(value = "xianyu_account", autoResultMap = true)
 public class XianyuAccount extends BaseEntity {
 
     private String accountName;
@@ -21,8 +28,14 @@ public class XianyuAccount extends BaseEntity {
 
     private String displayName;
 
+    /** 登录 Cookie 串（落库加密；永不出现在 API 响应里） */
+    @JsonIgnore
+    @TableField(typeHandler = EncryptedFieldTypeHandler.class)
     private String cookieHeader;
 
+    /** 结构化 Cookie JSON（落库加密；永不出现在 API 响应里） */
+    @JsonIgnore
+    @TableField(typeHandler = EncryptedFieldTypeHandler.class)
     private String cookiesJson;
 
     private String status; // ACTIVE, DISABLED, FROZEN, COOKIE_EXPIRED
@@ -39,13 +52,17 @@ public class XianyuAccount extends BaseEntity {
 
     // ===== IM / 滑块验证 cookie（与登录 cookie 分开存储） =====
 
-    /** IM 滑块验证后获取的 cookie（x5sec 等），不覆盖登录 cookie */
+    /** IM 滑块验证后获取的 cookie（x5sec 等），不覆盖登录 cookie（落库加密；不出现在 API 响应里） */
+    @JsonIgnore
+    @TableField(typeHandler = EncryptedFieldTypeHandler.class)
     private String imCookieHeader;
 
     /** IM 设备 ID */
     private String imDeviceId;
 
-    /** IM accessToken（缓存） */
+    /** IM accessToken（缓存，落库加密；不出现在 API 响应里） */
+    @JsonIgnore
+    @TableField(typeHandler = EncryptedFieldTypeHandler.class)
     private String imAccessToken;
 
     /** IM token 过期时间 */

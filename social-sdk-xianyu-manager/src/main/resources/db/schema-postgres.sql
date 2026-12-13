@@ -1,4 +1,12 @@
--- 闲鱼多账号管理平台 -- SQLite 数据库初始化脚本
+-- ============================================================================
+-- 闲鱼多账号管理平台 — 全量初始化脚本（PostgreSQL 16 方言）
+-- ----------------------------------------------------------------------------
+-- 单一事实来源：本文件即全库结构，包含业务表 + 代理池表 + 索引，全部幂等
+-- （CREATE TABLE/INDEX IF NOT EXISTS）。启动时由 DatabaseInitializer 调度：
+--   首次启动（空库）→ 逐条执行本文件全部语句
+--   非首次启动     → 只补建缺失的表/索引，再走列级 ensure* 与 MigrationStep
+-- 请勿再拆分子脚本；新增表/列一律改本文件（列级 ALTER 走 ensure* 或 MigrationStep）。
+-- ============================================================================
 
 -- 管理员用户表
 CREATE TABLE IF NOT EXISTS admin_user (
@@ -282,16 +290,25 @@ CREATE TABLE IF NOT EXISTS xianyu_collect (
 );
 
 -- 创建索引
-CREATE INDEX idx_xianyu_product_account ON xianyu_product(account_id);
-CREATE INDEX idx_xianyu_product_status ON xianyu_product(status);
-CREATE INDEX idx_xianyu_product_item_id ON xianyu_product(item_id);
-CREATE INDEX idx_xianyu_message_session ON xianyu_message(account_id, session_id);
-CREATE INDEX idx_xianyu_order_account ON xianyu_order(account_id);
-CREATE INDEX idx_xianyu_keyword_rule_account ON xianyu_keyword_rule(account_id);
-CREATE INDEX idx_audit_log_action ON audit_log(action);
-CREATE INDEX idx_xianyu_wallet_account ON xianyu_wallet(account_id);
-CREATE INDEX idx_xianyu_wallet_transaction_account ON xianyu_wallet_transaction(account_id);
-CREATE INDEX idx_xianyu_collect_account ON xianyu_collect(account_id);
+CREATE INDEX IF NOT EXISTS idx_xianyu_product_account ON xianyu_product(account_id);
+CREATE INDEX IF NOT EXISTS idx_xianyu_product_status ON xianyu_product(status);
+CREATE INDEX IF NOT EXISTS idx_xianyu_product_item_id ON xianyu_product(item_id);
+-- 会话内取最新一条 / 历史分页：ORDER BY message_time DESC, id DESC LIMIT n
+-- 把 message_time 放进索引，才能「反向索引扫描取前 n 条」，否则要按 session 取出全部消息再排序
+CREATE INDEX IF NOT EXISTS idx_xianyu_message_session_time ON xianyu_message(account_id, session_id, message_time);
+-- 按买家反查会话（sender_id 双形态 OR 匹配）与按订单号 LIKE 反查，都靠 account_id + message_time 倒序扫描
+CREATE INDEX IF NOT EXISTS idx_xianyu_message_sender ON xianyu_message(account_id, sender_id, message_time);
+CREATE INDEX IF NOT EXISTS idx_xianyu_message_time ON xianyu_message(account_id, message_time);
+-- 消息去重：每条入库前都要按 msg_id 查重（WSS 推送 + 轮询同步双路径），
+-- 没有索引时这张表越大越慢，属于最热路径上的全表扫
+CREATE INDEX IF NOT EXISTS idx_xianyu_message_msg_id ON xianyu_message(msg_id);
+-- 订单同步每 2 分钟按 account_id + order_id 逐条 upsert；account_id 单列索引是它的前缀，故合并为复合索引
+CREATE INDEX IF NOT EXISTS idx_xianyu_order_account_order ON xianyu_order(account_id, order_id);
+CREATE INDEX IF NOT EXISTS idx_xianyu_keyword_rule_account ON xianyu_keyword_rule(account_id);
+CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
+CREATE INDEX IF NOT EXISTS idx_xianyu_wallet_account ON xianyu_wallet(account_id);
+CREATE INDEX IF NOT EXISTS idx_xianyu_wallet_transaction_account ON xianyu_wallet_transaction(account_id);
+CREATE INDEX IF NOT EXISTS idx_xianyu_collect_account ON xianyu_collect(account_id);
 
 -- ======================== AI 模块 ========================
 
@@ -328,8 +345,8 @@ CREATE TABLE IF NOT EXISTS ai_model (
     UNIQUE (provider_id, model_name)
 );
 
-CREATE INDEX idx_ai_model_provider ON ai_model(provider_id);
-CREATE INDEX idx_ai_model_type ON ai_model(model_type);
+CREATE INDEX IF NOT EXISTS idx_ai_model_provider ON ai_model(provider_id);
+CREATE INDEX IF NOT EXISTS idx_ai_model_type ON ai_model(model_type);
 
 -- ======================== 通知模块 ========================
 -- 通知通道（邮件 SMTP / Webhook 机器人）。config_json 密文存储敏感配置。
@@ -396,10 +413,10 @@ CREATE TABLE IF NOT EXISTS notify_message (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE INDEX idx_notify_sub_scenario ON notify_subscription(scenario);
-CREATE INDEX idx_notify_log_scenario ON notify_log(scenario);
-CREATE INDEX idx_notify_msg_read ON notify_message(is_read);
-CREATE INDEX idx_notify_msg_created ON notify_message(created_at);
+CREATE INDEX IF NOT EXISTS idx_notify_sub_scenario ON notify_subscription(scenario);
+CREATE INDEX IF NOT EXISTS idx_notify_log_scenario ON notify_log(scenario);
+CREATE INDEX IF NOT EXISTS idx_notify_msg_read ON notify_message(is_read);
+CREATE INDEX IF NOT EXISTS idx_notify_msg_created ON notify_message(created_at);
 
 -- 发送重试队列（失败/限频后入队，按退避重发）
 CREATE TABLE IF NOT EXISTS notify_retry (
@@ -418,7 +435,7 @@ CREATE TABLE IF NOT EXISTS notify_retry (
     last_error TEXT,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
-CREATE INDEX idx_notify_retry_due ON notify_retry(status, next_retry_at);
+CREATE INDEX IF NOT EXISTS idx_notify_retry_due ON notify_retry(status, next_retry_at);
 
 -- 每日摘要配置（单例 id=1）
 CREATE TABLE IF NOT EXISTS notify_digest_config (
@@ -475,8 +492,8 @@ CREATE TABLE IF NOT EXISTS virtual_ship_config (
     FOREIGN KEY (account_id) REFERENCES xianyu_account(id)
 );
 
-CREATE INDEX idx_virtual_card_pool_product ON virtual_card_pool(product_id);
-CREATE INDEX idx_virtual_card_pool_status ON virtual_card_pool(status);
+CREATE INDEX IF NOT EXISTS idx_virtual_card_pool_product ON virtual_card_pool(product_id);
+CREATE INDEX IF NOT EXISTS idx_virtual_card_pool_status ON virtual_card_pool(status);
 CREATE TABLE IF NOT EXISTS virtual_ship_task (
     id BIGSERIAL PRIMARY KEY,
     account_id BIGINT,
@@ -494,10 +511,10 @@ CREATE TABLE IF NOT EXISTS virtual_ship_task (
     message_id VARCHAR(128),
     sent_at TIMESTAMP
 );
-CREATE INDEX idx_virtual_ship_task_status ON virtual_ship_task(status);
-CREATE INDEX idx_virtual_ship_task_message_id ON virtual_ship_task(message_id);
-CREATE INDEX idx_virtual_ship_task_sent_at ON virtual_ship_task(sent_at);
-CREATE INDEX idx_xianyu_order_require_virtual_ship ON xianyu_order(require_virtual_ship);
+CREATE INDEX IF NOT EXISTS idx_virtual_ship_task_status ON virtual_ship_task(status);
+CREATE INDEX IF NOT EXISTS idx_virtual_ship_task_message_id ON virtual_ship_task(message_id);
+CREATE INDEX IF NOT EXISTS idx_virtual_ship_task_sent_at ON virtual_ship_task(sent_at);
+CREATE INDEX IF NOT EXISTS idx_xianyu_order_require_virtual_ship ON xianyu_order(require_virtual_ship);
 
 -- ======================== AI 客服 ========================
 
@@ -591,11 +608,11 @@ CREATE TABLE IF NOT EXISTS ai_cs_daily_stats (
     FOREIGN KEY (account_id) REFERENCES xianyu_account(id)
 );
 
-CREATE INDEX idx_ai_cs_session_account ON ai_cs_session(account_id);
-CREATE INDEX idx_ai_cs_session_buyer ON ai_cs_session(account_id, buyer_id);
-CREATE INDEX idx_ai_cs_message_session ON ai_cs_message(session_id);
-CREATE INDEX idx_ai_cs_knowledge_account ON ai_cs_knowledge(account_id);
-CREATE INDEX idx_ai_cs_daily_stats_account ON ai_cs_daily_stats(account_id);
+CREATE INDEX IF NOT EXISTS idx_ai_cs_session_account ON ai_cs_session(account_id);
+CREATE INDEX IF NOT EXISTS idx_ai_cs_session_buyer ON ai_cs_session(account_id, buyer_id);
+CREATE INDEX IF NOT EXISTS idx_ai_cs_message_session ON ai_cs_message(session_id);
+CREATE INDEX IF NOT EXISTS idx_ai_cs_knowledge_account ON ai_cs_knowledge(account_id);
+CREATE INDEX IF NOT EXISTS idx_ai_cs_daily_stats_account ON ai_cs_daily_stats(account_id);
 
 -- ======================== AI 运营 ========================
 
@@ -645,8 +662,8 @@ CREATE TABLE IF NOT EXISTS ai_ops_knowledge (
     deleted INTEGER DEFAULT 0
 );
 
-CREATE INDEX idx_ai_ops_task_account ON ai_ops_task(account_id);
-CREATE INDEX idx_ai_ops_suggestion_account ON ai_ops_suggestion(account_id);
+CREATE INDEX IF NOT EXISTS idx_ai_ops_task_account ON ai_ops_task(account_id);
+CREATE INDEX IF NOT EXISTS idx_ai_ops_suggestion_account ON ai_ops_suggestion(account_id);
 
 -- ======================== 网盘存储（虚拟发货扩展） ========================
 
@@ -689,8 +706,8 @@ CREATE TABLE IF NOT EXISTS cloud_storage_file (
     FOREIGN KEY (storage_account_id) REFERENCES cloud_storage_account(id)
 );
 
-CREATE INDEX idx_cloud_storage_account_account ON cloud_storage_account(account_id);
-CREATE INDEX idx_cloud_storage_file_account ON cloud_storage_file(storage_account_id);
+CREATE INDEX IF NOT EXISTS idx_cloud_storage_account_account ON cloud_storage_account(account_id);
+CREATE INDEX IF NOT EXISTS idx_cloud_storage_file_account ON cloud_storage_file(storage_account_id);
 
 -- ======================== 对外 OpenAPI ========================
 
@@ -710,7 +727,7 @@ CREATE TABLE IF NOT EXISTS open_app (
     deleted INTEGER DEFAULT 0
 );
 
-CREATE INDEX idx_open_app_key ON open_app(app_key);
+CREATE INDEX IF NOT EXISTS idx_open_app_key ON open_app(app_key);
 
 -- ======================== 价格历史 & 市场情报 ========================
 
@@ -727,9 +744,9 @@ CREATE TABLE IF NOT EXISTS market_snapshot (
     FOREIGN KEY (account_id) REFERENCES xianyu_account(id)
 );
 
-CREATE INDEX idx_market_snapshot_task ON market_snapshot(task_id);
-CREATE INDEX idx_market_snapshot_keyword ON market_snapshot(keyword);
-CREATE INDEX idx_market_snapshot_time ON market_snapshot(snapshot_time);
+CREATE INDEX IF NOT EXISTS idx_market_snapshot_task ON market_snapshot(task_id);
+CREATE INDEX IF NOT EXISTS idx_market_snapshot_keyword ON market_snapshot(keyword);
+CREATE INDEX IF NOT EXISTS idx_market_snapshot_time ON market_snapshot(snapshot_time);
 
 -- 价格历史记录（每个抓取到的商品一条价格记录）
 CREATE TABLE IF NOT EXISTS price_history (
@@ -751,10 +768,10 @@ CREATE TABLE IF NOT EXISTS price_history (
     FOREIGN KEY (snapshot_id) REFERENCES market_snapshot(id)
 );
 
-CREATE INDEX idx_price_history_keyword ON price_history(keyword);
-CREATE INDEX idx_price_history_item ON price_history(item_id);
-CREATE INDEX idx_price_history_time ON price_history(snapshot_time);
-CREATE INDEX idx_price_history_price ON price_history(price);
+CREATE INDEX IF NOT EXISTS idx_price_history_keyword ON price_history(keyword);
+CREATE INDEX IF NOT EXISTS idx_price_history_item ON price_history(item_id);
+CREATE INDEX IF NOT EXISTS idx_price_history_time ON price_history(snapshot_time);
+CREATE INDEX IF NOT EXISTS idx_price_history_price ON price_history(price);
 
 -- 市场每日聚合统计（按 keyword + date 预聚合，加速仪表盘查询）
 CREATE TABLE IF NOT EXISTS market_daily_stat (
@@ -775,8 +792,8 @@ CREATE TABLE IF NOT EXISTS market_daily_stat (
     UNIQUE(keyword, stat_date)
 );
 
-CREATE INDEX idx_market_daily_stat_keyword ON market_daily_stat(keyword);
-CREATE INDEX idx_market_daily_stat_date ON market_daily_stat(stat_date);
+CREATE INDEX IF NOT EXISTS idx_market_daily_stat_keyword ON market_daily_stat(keyword);
+CREATE INDEX IF NOT EXISTS idx_market_daily_stat_date ON market_daily_stat(stat_date);
 
 -- ======================== 监控爬虫调度引擎 ========================
 
@@ -827,9 +844,9 @@ CREATE TABLE IF NOT EXISTS monitor_task (
     FOREIGN KEY (notify_channel_id) REFERENCES notify_channel(id)
 );
 
-CREATE INDEX idx_monitor_task_account ON monitor_task(account_id);
-CREATE INDEX idx_monitor_task_status ON monitor_task(status);
-CREATE INDEX idx_monitor_task_next_run ON monitor_task(next_run_at);
+CREATE INDEX IF NOT EXISTS idx_monitor_task_account ON monitor_task(account_id);
+CREATE INDEX IF NOT EXISTS idx_monitor_task_status ON monitor_task(status);
+CREATE INDEX IF NOT EXISTS idx_monitor_task_next_run ON monitor_task(next_run_at);
 
 -- 监控结果（AI 推荐的商品）
 CREATE TABLE IF NOT EXISTS monitor_result (
@@ -852,9 +869,9 @@ CREATE TABLE IF NOT EXISTS monitor_result (
     FOREIGN KEY (snapshot_id) REFERENCES market_snapshot(id)
 );
 
-CREATE INDEX idx_monitor_result_task ON monitor_result(task_id);
-CREATE INDEX idx_monitor_result_item ON monitor_result(item_id);
-CREATE INDEX idx_monitor_result_created ON monitor_result(created_at);
+CREATE INDEX IF NOT EXISTS idx_monitor_result_task ON monitor_result(task_id);
+CREATE INDEX IF NOT EXISTS idx_monitor_result_item ON monitor_result(item_id);
+CREATE INDEX IF NOT EXISTS idx_monitor_result_created ON monitor_result(created_at);
 
 -- 卖家情报（抓取的非自有卖家信息）
 CREATE TABLE IF NOT EXISTS seller_profile (
@@ -877,7 +894,7 @@ CREATE TABLE IF NOT EXISTS seller_profile (
     deleted INTEGER DEFAULT 0
 );
 
-CREATE INDEX idx_seller_profile_nickname ON seller_profile(nickname);
+CREATE INDEX IF NOT EXISTS idx_seller_profile_nickname ON seller_profile(nickname);
 
 -- ======================== 买家画像 & 会话智能 ========================
 
@@ -905,7 +922,7 @@ CREATE TABLE IF NOT EXISTS buyer_profile (
     UNIQUE(buyer_id)
 );
 
-CREATE INDEX idx_buyer_profile_last_contact ON buyer_profile(last_contact_at);
+CREATE INDEX IF NOT EXISTS idx_buyer_profile_last_contact ON buyer_profile(last_contact_at);
 
 -- AI 客服会话扩展字段（议价计数等状态）
 CREATE TABLE IF NOT EXISTS ai_cs_session_state (
@@ -924,7 +941,7 @@ CREATE TABLE IF NOT EXISTS ai_cs_session_state (
     FOREIGN KEY (session_id) REFERENCES ai_cs_session(id)
 );
 
-CREATE INDEX idx_ai_cs_session_state_deal ON ai_cs_session_state(deal_closed);
+CREATE INDEX IF NOT EXISTS idx_ai_cs_session_state_deal ON ai_cs_session_state(deal_closed);
 
 -- ======================== 故障保护 ========================
 
@@ -949,8 +966,8 @@ CREATE TABLE IF NOT EXISTS circuit_breaker (
     UNIQUE(account_id, service_name)
 );
 
-CREATE INDEX idx_circuit_breaker_account ON circuit_breaker(account_id);
-CREATE INDEX idx_circuit_breaker_state ON circuit_breaker(state);
+CREATE INDEX IF NOT EXISTS idx_circuit_breaker_account ON circuit_breaker(account_id);
+CREATE INDEX IF NOT EXISTS idx_circuit_breaker_state ON circuit_breaker(state);
 
 -- 故障保护事件日志
 CREATE TABLE IF NOT EXISTS circuit_breaker_event (
@@ -964,8 +981,8 @@ CREATE TABLE IF NOT EXISTS circuit_breaker_event (
     FOREIGN KEY (breaker_id) REFERENCES circuit_breaker(id)
 );
 
-CREATE INDEX idx_circuit_event_breaker ON circuit_breaker_event(breaker_id);
-CREATE INDEX idx_circuit_event_time ON circuit_breaker_event(created_at);
+CREATE INDEX IF NOT EXISTS idx_circuit_event_breaker ON circuit_breaker_event(breaker_id);
+CREATE INDEX IF NOT EXISTS idx_circuit_event_time ON circuit_breaker_event(created_at);
 
 
 -- ===== local_product：本地商品草稿（发布成功后保留记录，标记 PUBLISHED，不物理删除） =====
@@ -1583,3 +1600,33 @@ CREATE TABLE IF NOT EXISTS item_reply (
     deleted             INTEGER DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_item_reply_match ON item_reply(account_id, item_id, trigger_scene, enabled, deleted);
+
+-- ============================================================================
+-- 代理池配置（合并自 db/schema-proxy-postgres.sql）
+-- proxy_account_binding / proxy_cool_down / proxy_audit_log 已在本文档上方定义
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS proxy_config (
+    id BIGSERIAL PRIMARY KEY,
+    provider_type VARCHAR(32) NOT NULL,              -- 'global' / 'abuyun' / 'qg_tunnel' / 'qg_short_lived' / 'kuaidaili_tunnel' / 'kuaidaili_private' / 'smartproxy'
+    config_json TEXT NOT NULL,                       -- JSON 序列化的该供应商配置
+    enabled INTEGER DEFAULT 1,                       -- 0=禁用 1=启用
+    sort_order INTEGER DEFAULT 0,                    -- 数字越小优先级越高
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    UNIQUE (provider_type)                           -- 每个供应商类型只允许一条配置
+);
+
+-- ============================================================================
+-- 退款分级处理防重复记录（RefundMonitorService 幂等处理依据）
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS refund_handle_log (
+    id              BIGSERIAL PRIMARY KEY,
+    account_id      BIGINT NOT NULL,
+    order_id        VARCHAR(128) NOT NULL,
+    refund_status   VARCHAR(32),
+    action          VARCHAR(64) NOT NULL,
+    detail          TEXT,
+    created_at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted         INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_refund_handle ON refund_handle_log(account_id, order_id, deleted);

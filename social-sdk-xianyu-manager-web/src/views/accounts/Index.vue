@@ -804,7 +804,7 @@ onMounted(loadAccounts)
 /* ===== 详情抽屉 ===== */
 .drawer-body { padding: 24px; }
 .detail-header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; padding-bottom: 20px; border-bottom: 1px solid var(--border); }
-.detail-avatar { background: var(--brand-gradient); color: #fff; font-size: 28px; }
+.detail-avatar { background: var(--brand); color: #fff; font-size: 28px; }
 .detail-name { margin: 0 0 2px; font-size: 18px; font-weight: 700; color: var(--text-1); }
 .detail-account { margin: 0 0 8px; font-size: 13px; color: var(--text-3); }
 .stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 24px; }

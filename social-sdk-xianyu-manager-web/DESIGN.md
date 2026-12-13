@@ -1,40 +1,41 @@
 # DESIGN.md — AI鱼多宝 · 闲鱼多账号智能运营平台
 
-> Design system for the Xianyu Manager admin UI. Built on the **Linear dark system**
-> (VoltAgent/awesome-design-md) — near-black canvas, four-step surface ladder,
-> hairline borders, a single chromatic accent. Data-dense, technical, quietly luxurious.
+> Design system for the Xianyu Manager admin UI. Built on the **腾讯云控制台亮色体系** —
+> 浅灰画布、白色卡片、1px 发丝边框、单一品牌蓝强调、固定左侧菜单 + 顶部 Header。
+> 数据密集、克制、可长时间盯盘。
 >
 > Agent rule: read this file before touching any `.vue` file. All colors/shadows/radii
 > MUST come from the CSS custom properties defined in `src/styles/theme.css`.
 
 ## 1. Visual Theme & Atmosphere
 
-- **Dark-first operations console.** Near-black canvas with a faint blue tint, dense data surfaces, hairline separators. No decorative gradients; color is information, not ornament.
-- The accent (`#5e6ad2` lavender-blue) appears on: primary actions, active navigation, focus rings, links, and brand marks — **never decoratively**.
-- Typography is the loudest design element: 500–600 weight headings with negative tracking, muted gray body, mono for all numbers/IDs/emails/tokens.
-- Density over airiness: tables and toolbars stay compact (12–16px padding). Whitespace is used to separate *sections*, not rows.
+- **Light-first operations console.** `#f3f5f9` 画布 + 纯白卡片，层次靠边框和间距，不靠重投影。
+- 主色 `#0052d9`（腾讯云蓝）只出现在：主操作按钮、激活导航、聚焦环、链接、品牌标记 —— **绝不做装饰**。
+- 侧边栏固定 220px（可收起 64px），顶栏 56px；页面自带滚动区（`.page-root`），外壳不滚动。
+- 密度优先：表格/工具栏紧凑（12–16px 内边距），字号 12–14px；数字用 mono + tabular-nums。
 
 ## 2. Color Palette & Roles
 
 | Token | Hex | Role |
 |---|---|---|
-| `--bg-canvas` | `#0b0c0e` | App canvas (body), menus, dialogs backdrop base |
-| `--bg-surface-1` | `#141518` | Cards, panels, table container |
-| `--bg-surface-2` | `#1a1c20` | Lifted tiles, table header, hover fill, input background |
-| `--bg-surface-3` | `#212328` | Popovers, dropdowns, tooltips |
-| `--border-hairline` | `#26282e` | Card/table/divider borders (1px) |
-| `--border-hairline-strong` | `#34363c` | Hovered borders, scrollbar thumb |
-| `--text-1` | `#f7f8f8` | Headings, primary data |
-| `--text-2` | `#d0d6e0` | Body, secondary data |
-| `--text-3` | `#8a8f98` | Captions, placeholders, muted labels |
-| `--brand` | `#5e6ad2` | Primary action, active nav, focus ring |
-| `--brand-hover` | `#828fff` | Primary hover |
-| `--color-success` | `#27a644` | Shipped / completed / ACTIVE |
-| `--color-warning` | `#d97706` | Pending / expiring / cooldown |
-| `--color-danger` | `#e5484d` | Failed / expired / destructive |
-| `--color-info` | `#8a8f98` | Neutral status |
+| `--bg-canvas` | `#f3f5f9` | 页面画布（body、内容区底色） |
+| `--bg-surface-1` | `#ffffff` | 卡片、面板、表格容器、侧边栏、顶栏 |
+| `--bg-surface-2` | `#f7f8fa` | 表头、hover 填充、输入框内嵌区、分组底 |
+| `--bg-surface-3` | `#ffffff` | 弹层、下拉、抽屉 |
+| `--border-hairline` | `#e7e9ec` | 卡片/表格/分隔线（1px） |
+| `--border-hairline-strong` | `#d4d7db` | 输入框边框、hover 边框、滚动条 |
+| `--text-1` | `#1d2129` | 标题、主数据 |
+| `--text-2` | `#4e5969` | 正文、次级数据 |
+| `--text-3` | `#86909c` | 说明、占位、弱标签 |
+| `--brand` | `#0052d9` | 主操作、激活导航、聚焦环、链接 |
+| `--brand-hover` | `#266fe8` | 主色 hover |
+| `--brand-soft` | `#e6f0ff` | 主色浅底（激活菜单、tag、图标 chip） |
+| `--color-success` | `#2ba471` | 已发货 / 完成 / ACTIVE |
+| `--color-warning` | `#e37318` | 待处理 / 临期 / 冷却 |
+| `--color-danger` | `#d54941` | 失败 / 过期 / 危险操作 |
+| `--color-info` | `#86909c` | 中性状态 |
 
-Semantic rule: success/warning/danger are used **only** in status tags, metric deltas, and icon chips — never as card backgrounds.
+语义色规则：success/warning/danger **只**用于状态标签、指标增减、图标 chip，不做卡片大底。
 
 ## 3. Typography
 
@@ -42,45 +43,51 @@ Semantic rule: success/warning/danger are used **only** in status tags, metric d
 |---|---|---|---|
 | Page title | 20px / 600 | -0.4px | `.page-head__title` |
 | Card title | 16px / 600 | -0.2px | `.card-title` |
-| Body | 14px / 400 | 0 | Tables, forms, default |
-| Caption | 12px / 400 | 0 | `.card-sub`, labels, helper text |
-| Metric | 26px / 700 | -0.5px | `.metric-value`, dashboard KPIs |
-| Mono | 12.5px | 0 | IDs, cookies, emails, tokens, log lines |
+| Body | 14px / 400 | 0 | 表格、表单、默认正文 |
+| Caption | 12px / 400 | 0 | `.card-sub`、标签、辅助说明 |
+| Metric | 26px / 700 | -0.5px | `.metric-value`、仪表盘 KPI |
+| Mono | 12.5px | 0 | ID、Cookie、邮箱、Token、日志行 |
 
-Font stack: `-apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif`; mono: `"SF Mono", "JetBrains Mono", Menlo, Consolas, monospace`.
+Font stack: `-apple-system, "PingFang SC", "Segoe UI", "Microsoft YaHei", sans-serif`；mono：`"SF Mono", "JetBrains Mono", Menlo, Consolas, monospace`。
 
 ## 4. Component Stylings
 
-- **Card**: `--bg-surface-1`, 1px `--border-hairline`, radius 12px, no drop shadow by default; hover = border brightens to `--border-hairline-strong` (no translateY bounce).
-- **Table**: header row `--bg-surface-2` 12px captions uppercase-feel muted; row hover `#1c1e23`; row borders `--border-hairline`.
-- **Primary button**: `--brand` bg, white text, radius 8px, padding 8px 14px; hover `--brand-hover`. Secondary: `--bg-surface-2` bg, `--text-1`. Danger: `--color-danger`.
-- **Input/select**: `--bg-surface-2` bg, `--border-hairline` border, radius 8px; focus ring 2px `--brand` at 35% opacity, no glow.
-- **Sidebar**: canvas bg, 224px; item radius 8px; active item `--bg-surface-2` + `--brand` left text/icon; group captions 11px uppercase muted.
-- **Tag/status-badge**: pill radius, `--bg-surface-2` bg + semantic text color, 12px.
-- **Dialog/dropdown**: `--bg-surface-3`, radius 12px, hairline border, shadow `0 16px 48px rgba(0,0,0,.5)`.
+- **Card**：白底、1px `--border-hairline`、圆角 8px、`0 1px 2px rgba(29,33,41,.04)` 微影；hover 边框转 `--border-hairline-strong`，无位移动画。
+- **Table**：表头 `--bg-surface-2` + 12px 弱字色；行 hover `#f5f8ff`；行分隔 `--border-hairline`；容器白底。
+- **Primary button**：`--brand` 实底 + 白字，圆角 6px；hover `--brand-hover`。Secondary：白底 + `--border-hairline-strong`，hover 变浅蓝底。
+- **Input/select**：白底 + 1px `--border-hairline-strong`；聚焦 = 1px `--brand` + 3px `rgba(0,82,217,.12)` 外环。
+- **Sidebar**：白底、右侧 1px 分隔；分组标题 11px 弱字色；菜单项高 38px、圆角 6px；hover `#f3f5f9`；激活 `#e6f0ff` 底 + `#0052d9` 字 + 左侧 3px 竖条。
+- **Header**：白底 56px、底边 1px；左侧品牌区宽度与侧边栏对齐；中间面包屑；右侧图标按钮（浏览器配置/大屏/通知）+ 用户下拉。
+- **Tag/status-badge**：圆角 4px，tint 底 + 语义字色（如成功 `#e8f7f0` / `#1d8a5c`）。
+- **Dialog/dropdown**：白底、圆角 8px、发丝边框、`0 6px 24px rgba(29,33,41,.12)`。
 
 ## 5. Layout Principles
 
-- Fixed single-screen shell: sidebar 224px + topbar 56px; each page owns its scroll region (`.page-root`).
-- Spacing scale: 4/8/12/16/24/32. Page padding 16px; card padding 20px; toolbar gap 10px.
-- Toolbars: filters left, primary actions right. Tables fill remaining height and scroll internally.
+- 固定外壳：顶栏 56px + 左侧 220px（<1200px 自动收起为 64px 图标态）；内容区自带滚动。
+- 间距刻度：4/8/12/16/24/32。页面内边距 16px；卡片内边距 20px；工具栏间距 10px。
+- 工具栏：左筛选、右主操作；表格撑满剩余高度并内部滚动。
+- 菜单结构集中在 `layouts/MainLayout.vue` 的 `menuGroups`，面包屑/标题自动派生 —— 新增页面只改这一处。
 
 ## 6. Depth & Elevation
 
-Flat ladder, shadows only for floating layers: dropdown/dialog `0 16px 48px rgba(0,0,0,.5)`; popper `0 8px 24px rgba(0,0,0,.4)`. Cards rely on hairline borders, never shadows.
+扁平层级，阴影只给浮层：弹窗/抽屉 `0 6px 24px rgba(29,33,41,.12)`；气泡 `0 4px 16px rgba(29,33,41,.10)`。
+卡片靠 1px 边框 + 极轻投影，不叠加重阴影。
 
 ## 7. Do's and Don'ts
 
-- DO use semantic tokens; DO NOT hardcode hex in `.vue` files.
-- DO keep one accent; DO NOT introduce new hues (orange/red only as semantics).
-- DO NOT use light surfaces (`#fff`, `#f5f7fa`) anywhere in the admin shell.
-- DO NOT add rounded > 12px on cards or gradient buttons.
-- Empty states: icon + muted text, centered, no illustration dumps.
+- DO 使用语义 token；DO NOT 在 `.vue` 里硬编码 hex。
+- DO 只用一个强调色；DO NOT 引入新色相（橙/红仅作语义）。
+- DO NOT 在白卡上再套深色底或大面积渐变按钮。
+- DO NOT 卡片圆角 > 12px、DO NOT 用发光/扫描线/角框装饰。
+- 空状态：图标 + 弱字色文案居中，不堆插画。
 
 ## 8. Responsive Behavior
 
-Admin-first: min content width 1200px; sidebar collapses to icons <1440px (future). Tables scroll horizontally, never wrap cells.
+Console-first：内容最小宽度 1200px；<1200px 侧边栏自动收起为图标态；表格横向滚动，单元格不换行。
+登录页 <860px 隐藏品牌区，只留表单卡。
 
 ## 9. Agent Prompt Guide
 
-Palette quick ref: canvas `#0b0c0e`, surface `#141518/#1a1c20/#212328`, hairline `#26282e`, text `#f7f8f8/#d0d6e0/#8a8f98`, accent `#5e6ad2` (hover `#828fff`), success `#27a644`, warning `#d97706`, danger `#e5484d`. Prompt: "Build/adjust this page in the Linear dark admin style per DESIGN.md: near-black surfaces with hairline borders, single lavender accent, compact data density, mono for IDs."
+Palette quick ref：canvas `#f3f5f9`，surface `#ffffff / #f7f8fa`，border `#e7e9ec`，text `#1d2129 / #4e5969 / #86909c`，accent `#0052d9`（hover `#266fe8`，soft `#e6f0ff`），success `#2ba471`，warning `#e37318`，danger `#d54941`。
+
+Prompt: "Build/adjust this page in the Tencent Cloud console light style per DESIGN.md: light-gray canvas with white cards and hairline borders, single blue accent, fixed left sidebar + top header, compact data density, mono for IDs."

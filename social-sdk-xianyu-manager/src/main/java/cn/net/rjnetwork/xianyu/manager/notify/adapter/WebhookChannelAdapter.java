@@ -137,6 +137,45 @@ public class WebhookChannelAdapter implements ChannelAdapter {
         if (code < 200 || code >= 300) {
             throw new IllegalStateException("Webhook 返回 HTTP " + code + "： " + resp.body());
         }
+        // 关键：企微/钉钉/飞书失败时返回的仍是 HTTP 200，错误码藏在响应体里
+        // （企微/钉钉 {"errcode":40058,"errmsg":"..."}，飞书 {"code":19021,"msg":"..."}）。
+        // 只看 HTTP 状态会把「密钥失效 / 机器人被移出群 / 被限流」判成发送成功，
+        // 于是发货失败告警静默丢失，NotifyLog 还记一条成功 —— 这是最坏的一种失败。
+        checkBusinessResult(webhookType, resp.body());
+    }
+
+    /**
+     * 校验机器人返回的业务错误码。GENERIC 不校验（用户自定义接口没有统一契约，
+     * 强行按 errcode 判断会误报）。
+     */
+    private void checkBusinessResult(String webhookType, String respBody) throws Exception {
+        if (respBody == null || respBody.isBlank()) return;
+        JsonNode node;
+        try {
+            node = mapper.readTree(respBody);
+        } catch (Exception ignore) {
+            return; // 非 JSON 响应（如自建网关返回纯文本 ok），不做业务码校验
+        }
+        switch (webhookType) {
+            case "WECHAT_WORK", "DINGTALK" -> {
+                JsonNode errcode = node.get("errcode");
+                if (errcode != null && errcode.asInt(0) != 0) {
+                    String errmsg = node.has("errmsg") ? node.get("errmsg").asText() : respBody;
+                    throw new IllegalStateException(webhookType + " 发送失败 errcode=" + errcode.asInt() + "：" + errmsg);
+                }
+            }
+            case "FEISHU" -> {
+                JsonNode c = node.has("code") ? node.get("code") : node.get("StatusCode");
+                if (c != null && c.asInt(0) != 0) {
+                    String msg = node.has("msg") ? node.get("msg").asText()
+                            : node.has("StatusMessage") ? node.get("StatusMessage").asText() : respBody;
+                    throw new IllegalStateException("FEISHU 发送失败 code=" + c.asInt() + "：" + msg);
+                }
+            }
+            default -> {
+                // GENERIC：不解析业务码
+            }
+        }
     }
 
     /** HmacSHA256(base64) 签名，企微/钉钉/飞书通用算法 */

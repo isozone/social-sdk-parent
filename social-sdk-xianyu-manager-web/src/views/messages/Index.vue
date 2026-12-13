@@ -639,7 +639,7 @@ onUnmounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
-  background: var(--brand-gradient);
+  background: var(--brand);
   color: #fff;
   border: none;
   font-size: 13px;

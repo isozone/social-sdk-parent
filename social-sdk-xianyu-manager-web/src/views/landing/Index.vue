@@ -195,10 +195,10 @@ const stats = [
   scroll-behavior: smooth;
 }
 
-/* ===== 顶部导航：近黑玻璃 + hairline ===== */
+/* ===== 顶部导航：白玻璃 + hairline ===== */
 .nav {
   position: sticky; top: 0; z-index: 100;
-  background: rgba(11, 12, 14, 0.85);
+  background: rgba(255, 255, 255, 0.86);
   backdrop-filter: blur(12px);
   border-bottom: 1px solid var(--border-hairline);
 }

@@ -2,6 +2,7 @@ package cn.net.rjnetwork.xianyu.manager.message.mapper;
 
 import cn.net.rjnetwork.xianyu.manager.message.model.XianyuMessage;
 import com.baomidou.mybatisplus.core.mapper.BaseMapper;
+import org.apache.ibatis.annotations.Delete;
 import org.apache.ibatis.annotations.Mapper;
 import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Select;
@@ -61,4 +62,17 @@ public interface MessageMapper extends BaseMapper<XianyuMessage> {
             "AND content LIKE #{pattern} " +
             "ORDER BY message_time DESC, id DESC LIMIT 1")
     String selectSessionIdByOrderId(@Param("accountId") Long accountId, @Param("pattern") String pattern);
+
+    /**
+     * 物理删除早于 cutoff 的消息，单次最多 limit 条（保留策略分批用）。
+     * <p>
+     * 必须走「派生表 + IN」而不是 {@code DELETE ... LIMIT n}：
+     * MySQL 报 1093（不能在 DELETE 的子查询里直接引用同一张表），包一层派生表才合法；
+     * SQLite / PostgreSQL 两种写法都认，所以统一用派生表形式，三方言共用一条 SQL。
+     * 这里刻意用原生 DELETE 绕过 MyBatis-Plus 逻辑删除 —— 保留策略要的是真删，不是打个 deleted 标记。
+     */
+    @Delete("DELETE FROM xianyu_message WHERE id IN (" +
+            "SELECT id FROM (SELECT id FROM xianyu_message WHERE message_time < #{cutoff} " +
+            "ORDER BY message_time ASC LIMIT #{limit}) t)")
+    int deleteOlderThan(@Param("cutoff") java.time.LocalDateTime cutoff, @Param("limit") int limit);
 }
