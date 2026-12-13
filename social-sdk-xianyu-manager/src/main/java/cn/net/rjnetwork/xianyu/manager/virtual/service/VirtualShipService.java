@@ -1,5 +1,7 @@
 package cn.net.rjnetwork.xianyu.manager.virtual.service;
 
+import cn.net.rjnetwork.xianyu.manager.account.service.DeliveryRecovery;
+
 import cn.net.rjnetwork.xianyu.api.XianyuMtopApiClient;
 import cn.net.rjnetwork.xianyu.api.XianyuTradeAuxApiService;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
@@ -53,6 +55,8 @@ import java.util.regex.Pattern;
  */
 @Service
 public class VirtualShipService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private DeliveryRecovery recovery = DeliveryRecovery.disabled();
 
     private static final Logger log = LoggerFactory.getLogger(VirtualShipService.class);
     private static final Pattern CARD_PATTERN = Pattern.compile("^(.+?)(?:\\|(.+))?$");
@@ -160,7 +164,7 @@ public class VirtualShipService {
         task.setOrderId(orderId);
         task.setAccountId(order.getAccountId()); // 必须写 accountId，否则 AutoShipService 发货时查不到账号
         task.setProductId(product.getId());
-        task.setStatus("PENDING");
+        task.setStatus(recovery.scoped(order.getAccountId()) ? DeliveryRecovery.WAIT : "PENDING");
         task.setRetryCount(0);
         task.setExecuteAt(now.plusSeconds(delaySeconds));
         task.setCreatedAt(now);
@@ -244,8 +248,11 @@ public class VirtualShipService {
                 new LambdaQueryWrapper<VirtualShipTask>()
                         .eq(VirtualShipTask::getStatus, "FAILED")
                         .lt(VirtualShipTask::getRetryCount, 3)
+                        .and(!recovery.scope().isEmpty(), w -> w.isNull(VirtualShipTask::getAccountId)
+                                .or().notIn(VirtualShipTask::getAccountId,recovery.scope()))
                         .last("LIMIT 10"));
         for (VirtualShipTask task : failed) {
+            if (recovery.protectedTask(task)) continue;
             processShipTask(task);
         }
     }
@@ -266,6 +273,7 @@ public class VirtualShipService {
      */
     @Transactional
     public void processShipTaskLegacy(VirtualShipTask task) {
+        recovery.refuseReplay(task);
         task.setStatus("PROCESSING");
         shipTaskMapper.updateById(task);
 
@@ -759,6 +767,7 @@ public class VirtualShipService {
         if (task == null) {
             throw new IllegalArgumentException("Task not found: " + taskId);
         }
+        recovery.refuseReplay(task);
         // 以订单是否闭环为准：未闭环不限制任务状态（含 SUCCESS 可补发/重发）
         XianyuOrder order = task.getOrderId() == null ? null : orderMapper.selectById(task.getOrderId());
         if (order == null) {
@@ -782,6 +791,7 @@ public class VirtualShipService {
      */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void resetTaskForRetry(VirtualShipTask task) {
+        recovery.refuseReplay(task);
         task.setStatus("PENDING");
         task.setExecuteAt(null); // 立即执行，跳过延迟窗口
         task.setErrorMessage(null);

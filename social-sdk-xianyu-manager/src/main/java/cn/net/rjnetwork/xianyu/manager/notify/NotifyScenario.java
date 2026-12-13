@@ -10,15 +10,15 @@ public enum NotifyScenario {
 
     ACCOUNT_COOKIE_EXPIRED("账号Cookie过期",
             "闲鱼账号 {accountName} 登录已失效",
-            "账号 {accountName} 的登录状态已失效（Cookie 过期）。服务器已自动打开登录页等待扫码，请点开下方链接完成扫码恢复（约 1 分钟）：\n{controlUrl}",
+            "账号 {accountName} 的登录已失效，商品与订单定时同步已暂停。请本人通过闲鱼官方入口验证原账号，回到账号管理重新授权。",
             86400),
     ACCOUNT_COOKIE_RECOVERED("账号登录态已恢复",
             "闲鱼账号 {accountName} 登录态已恢复",
             "账号 {accountName} 的登录态已自动恢复（保活续期成功）。此前该账号曾处于过期状态，现已恢复正常。",
             0),
     ACCOUNT_OFFLINE("账号离线",
-            "闲鱼账号 {accountName} 已离线",
-            "账号 {accountName} 当前处于离线状态，可能影响消息/订单处理。",
+            "闲鱼账号 {accountName} 暂停同步",
+            "账号 {accountName} 的定时同步已暂停。{reason}。",
             3600),
     // 登录续期需要人工扫码（A3 链路 human-in-the-loop 交接点）
     ACCOUNT_QR_LOGIN_REQUIRED("账号需要扫码登录",

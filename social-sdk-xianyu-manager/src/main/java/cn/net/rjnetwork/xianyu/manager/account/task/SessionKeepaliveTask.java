@@ -34,7 +34,7 @@ import java.util.concurrent.ThreadLocalRandom;
  *
  * <p>链路：</p>
  * <ol>
- *   <li>扫启用账号（status != DISABLED）；</li>
+ *   <li>扫启用账号（status = ACTIVE）；</li>
  *   <li>对到期账号调 facade.getLoginUserInfo()；</li>
  *   <li>成功：写回 last_keepalive_at（记录最近探测时间，供下次按需判断）；</li>
  *   <li>失败：记 warn 日志，不触发风控暂停（由 BOT-A6 处理）。</li>
@@ -68,7 +68,7 @@ public class SessionKeepaliveTask {
      */
     public void runScheduled() {
         List<XianyuAccount> accounts = accountMapper.selectList(new LambdaQueryWrapper<XianyuAccount>()
-                .ne(XianyuAccount::getStatus, "DISABLED"));
+                .eq(XianyuAccount::getStatus, "ACTIVE"));
         int ok = 0, fail = 0, skipped = 0;
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(MIN_INTERVAL_MINUTES);
         for (XianyuAccount acc : accounts) {
@@ -96,7 +96,10 @@ public class SessionKeepaliveTask {
                 } else {
                     ok++;
                     acc.setLastKeepaliveAt(LocalDateTime.now());
-                    accountMapper.updateById(acc);
+                    accountMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<XianyuAccount>()
+                            .eq(XianyuAccount::getId, acc.getId())
+                            .eq(XianyuAccount::getStatus, "ACTIVE")
+                            .set(XianyuAccount::getLastKeepaliveAt, acc.getLastKeepaliveAt()));
                 }
             } catch (Exception e) {
                 fail++;

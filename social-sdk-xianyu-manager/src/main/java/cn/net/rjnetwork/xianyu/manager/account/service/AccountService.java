@@ -143,9 +143,6 @@ public class AccountService {
         if (sdkResult.sessionId != null && sdkResult.qrCodeDataUrl != null) {
             qrLoginServices.put(sdkResult.sessionId, loginService);
             qrLoginRequests.put(sdkResult.sessionId, request);
-            System.err.println("[ACCOUNT-SERVICE] Session stored in map: " + sdkResult.sessionId);
-        } else {
-            System.err.println("[ACCOUNT-SERVICE] Failed to store session: sessionId=" + sdkResult.sessionId + ", qrCodeDataUrl=" + sdkResult.qrCodeDataUrl);
         }
 
         return resp;
@@ -155,13 +152,18 @@ public class AccountService {
      * 轮询二维码登录状态
      */
     public QrLoginResponse pollQrLoginStatus(String sessionId) {
-        System.err.println("[ACCOUNT-SERVICE] pollQrLoginStatus called, sessionId=" + sessionId);
-        System.err.println("[ACCOUNT-SERVICE] Current sessions in map: " + qrLoginServices.keySet());
-        System.err.println("[ACCOUNT-SERVICE] Map size: " + qrLoginServices.size());
+        return pollOwnedQrLoginStatus(sessionId, null);
+    }
+
+    void forgetQrSession(String sessionId) {
+        qrLoginServices.remove(sessionId);
+        qrLoginRequests.remove(sessionId);
+    }
+
+    QrLoginResponse pollOwnedQrLoginStatus(String sessionId, OwnedQrAttempts.CommitCheck guard) {
 
         XianyuLoginApiService loginService = qrLoginServices.get(sessionId);
         if (loginService == null) {
-            System.err.println("[ACCOUNT-SERVICE] Session NOT FOUND for sessionId: " + sessionId);
             QrLoginResponse resp = new QrLoginResponse();
             resp.setSuccess(false);
             resp.setStatus("NOT_FOUND");
@@ -169,7 +171,6 @@ public class AccountService {
             return resp;
         }
 
-        System.err.println("[ACCOUNT-SERVICE] Session FOUND, calling SDK pollQrStatus...");
         XianyuLoginApiService.QrLoginResult sdkResult = loginService.pollQrStatus(sessionId);
 
         QrLoginResponse resp = new QrLoginResponse();
@@ -182,13 +183,16 @@ public class AccountService {
         // 登录成功：保存 Cookie 到数据库
         if ("SUCCESS".equals(sdkResult.status) && sdkResult.cookieHeader != null) {
             QrLoginRequest createReq = qrLoginRequests.get(sessionId);
+            if (guard != null && (createReq == null || !sdkResult.success || !sessionId.equals(sdkResult.sessionId))) {
+                throw new IllegalStateException("Unmatched attempt");
+            }
             XianyuAccount account;
             if (createReq != null && createReq.getAccountId() != null) {
                 // 重新登录场景：更新现有账号的 Cookie
-                account = updateAccountCookie(createReq.getAccountId(), sdkResult.cookieHeader, sdkResult.unb);
+                account = updateAccountCookie(createReq.getAccountId(), sdkResult.cookieHeader, sdkResult.unb, guard);
             } else {
                 // 新建账号场景
-                account = saveAccountFromCookie(sdkResult.cookieHeader, sdkResult.unb, createReq);
+                account = saveAccountFromCookie(sdkResult.cookieHeader, sdkResult.unb, createReq, guard);
             }
             if (account != null) {
                 resp.setAccount(convertToAccountInfo(account));
@@ -209,7 +213,7 @@ public class AccountService {
      * 重新登录场景：用新 Cookie 更新现有账号。
      * 重置登录时间、清错误、状态置回 ACTIVE，并尝试刷新 profile。
      */
-    private XianyuAccount updateAccountCookie(Long accountId, String cookieHeader, String unb) {
+    private XianyuAccount updateAccountCookie(Long accountId, String cookieHeader, String unb, OwnedQrAttempts.CommitCheck guard) {
         XianyuAccount account = accountMapper.selectById(accountId);
         if (account == null) {
             logger.warn("updateAccountCookie: account not found, id={}", accountId);
@@ -217,6 +221,8 @@ public class AccountService {
         }
 
         account.setCookieHeader(cookieHeader);
+        var condition = guard == null ? null : AccountSessionGuard.snapshotGuard(account);
+        String verifiedSubject = null;
         account.setStatus("ACTIVE");
         account.setLastError(null);
         account.setLastLoginAt(LocalDateTime.now());
@@ -228,6 +234,7 @@ public class AccountService {
             XianyuLoginApiService tempService = new XianyuLoginApiService(cookieHeader);
             XianyuLoginApiService.LoginStatusResult statusResult = tempService.checkLoginStatus(cookieHeader);
             if (statusResult != null) {
+                if (statusResult.loggedIn) verifiedSubject = statusResult.userId;
                 if (account.getDisplayName() == null && statusResult.nickname != null) {
                     account.setDisplayName(statusResult.nickname);
                 }
@@ -240,6 +247,13 @@ public class AccountService {
                     accountId, e.getMessage());
         }
 
+        if (guard != null) {
+            guard.claim(accountId, verifiedSubject);
+            if (accountMapper.update(account, condition.set(XianyuAccount::getLastError, null)) != 1) {
+                throw new IllegalStateException("Stale account state");
+            }
+            return account;
+        }
         accountMapper.updateById(account);
         // updateById 忽略 null 字段：扫码恢复后 last_error 需显式置空，否则页面持续显示旧的"Session过期"误报
         accountMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<XianyuAccount>()
@@ -257,7 +271,7 @@ public class AccountService {
     /**
      * 根据 Cookie 保存账号
      */
-    private XianyuAccount saveAccountFromCookie(String cookieHeader, String unb, QrLoginRequest createReq) {
+    private XianyuAccount saveAccountFromCookie(String cookieHeader, String unb, QrLoginRequest createReq, OwnedQrAttempts.CommitCheck guard) {
         // 通过 SDK 获取用户信息
         XianyuLoginApiService tempService = new XianyuLoginApiService(cookieHeader);
         XianyuLoginApiService.LoginStatusResult statusResult = tempService.checkLoginStatus(cookieHeader);
@@ -345,6 +359,11 @@ public class AccountService {
             System.err.println("[ACCOUNT-SERVICE] Failed to fetch profile after login: " + e.getMessage());
         }
 
+        if (guard != null) {
+            guard.claim(null, statusResult.loggedIn ? statusResult.userId : null);
+            if (accountMapper.insert(account) != 1) throw new IllegalStateException("Account not created");
+            return account;
+        }
         accountMapper.insert(account);
 
         // Chrome 容器：为账号启动独占 Chrome 容器

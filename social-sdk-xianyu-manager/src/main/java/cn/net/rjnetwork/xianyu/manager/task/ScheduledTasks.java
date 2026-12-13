@@ -1,6 +1,8 @@
 package cn.net.rjnetwork.xianyu.manager.task;
 
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
+import cn.net.rjnetwork.xianyu.manager.account.service.AccountSessionGuard;
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
 import cn.net.rjnetwork.xianyu.manager.account.task.AccountHealthTask;
 import cn.net.rjnetwork.xianyu.manager.account.task.SessionKeepaliveTask;
@@ -217,14 +219,26 @@ public class ScheduledTasks {
         closeNoticeTask.runScheduled();
     }
 
+    private LambdaQueryWrapper<XianyuAccount> scheduledIdentities() {
+        return new LambdaQueryWrapper<XianyuAccount>()
+                .select(XianyuAccount::getId, XianyuAccount::getStatus, XianyuAccount::getUserId,
+                        XianyuAccount::getLastLoginAt, XianyuAccount::getUpdatedAt)
+                .eq(XianyuAccount::getStatus, "ACTIVE");
+    }
+
+    private boolean readyAtDispatch(XianyuAccount queued) {
+        if (!AccountSessionGuard.allowsScheduledWork(queued) || queued.getId() == null) return false;
+        return AccountSessionGuard.stillCurrent(queued, accountMapper.selectOne(
+                scheduledIdentities().eq(XianyuAccount::getId, queued.getId())));
+    }
+
     @Scheduled(cron = "0 0/30 * * * *")
     public void autoSyncProducts() {
         log.info("[Schedule] auto-sync products start");
-        List<XianyuAccount> accounts = accountMapper.selectList(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<XianyuAccount>()
-                        .ne(cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount::getStatus, "DISABLED"));
+        List<XianyuAccount> accounts = accountMapper.selectList(scheduledIdentities());
         for (XianyuAccount acc : accounts) {
             try {
+                if (!readyAtDispatch(acc)) continue;
                 ProductService.SyncResult r = productService.syncFromXianyu(acc.getId());
                 log.info("[Schedule] sync account {}: synced={} ins={} upd={}",
                         acc.getId(), r.synced, r.inserted, r.updated);
@@ -317,11 +331,10 @@ public class ScheduledTasks {
     /** 每 2 分钟拉一次闲鱼订单（BOUGHT+SOLD），同步入库并触发 NEW_ORDER 通知 */
     @Scheduled(cron = "0 0/2 * * * *")
     public void autoSyncOrders() {
-        List<XianyuAccount> accounts = accountMapper.selectList(
-                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<XianyuAccount>()
-                        .ne(cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount::getStatus, "DISABLED"));
+        List<XianyuAccount> accounts = accountMapper.selectList(scheduledIdentities());
         for (XianyuAccount acc : accounts) {
             try {
+                if (!readyAtDispatch(acc)) continue;
                 OrderSyncService.SyncResult r = orderSyncService.syncOrders(acc.getId());
                 if (r.success) {
                     log.info("[Schedule] sync orders account {}: bought={}, sold={}",

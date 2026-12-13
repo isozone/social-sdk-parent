@@ -3,6 +3,7 @@ package cn.net.rjnetwork.xianyu.manager.account.renew.service;
 import cn.net.rjnetwork.xianyu.api.XianyuLoginApiService;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
+import cn.net.rjnetwork.xianyu.manager.account.service.AccountSessionGuard;
 import cn.net.rjnetwork.xianyu.manager.account.renew.mapper.LoginRenewScheduleMapper;
 import cn.net.rjnetwork.xianyu.manager.account.renew.mapper.ScheduledLoginRenewLogMapper;
 import cn.net.rjnetwork.xianyu.manager.account.renew.model.LoginRenewSchedule;
@@ -127,10 +128,12 @@ public class LoginRenewService {
         for (LoginRenewSchedule schedule : candidates) {
             long t0 = System.currentTimeMillis();
             XianyuAccount account = accountMapper.selectById(schedule.getAccountId());
-            if (account == null || "DISABLED".equals(account.getStatus())) {
+            // Do not turn a failed health check into a login attempt. Only let an
+            // active account reach the existing retry-counter reset below.
+            if (!AccountSessionGuard.allowsScheduledWork(account)) {
                 skipped++;
                 batchJobService.recordItem(job.getId(), String.valueOf(schedule.getAccountId()),
-                        null, "SKIPPED", System.currentTimeMillis() - t0, "account disabled/missing", null);
+                        null, "SKIPPED", System.currentTimeMillis() - t0, "account missing or paused; verification required", null);
                 continue;
             }
             if ("ACTIVE".equals(account.getStatus())) {

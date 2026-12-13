@@ -5,7 +5,8 @@ import cn.net.rjnetwork.xianyu.manager.account.dto.AccountEditRequest;
 import cn.net.rjnetwork.xianyu.manager.account.dto.AccountLoginRequest;
 import cn.net.rjnetwork.xianyu.manager.account.dto.AccountStatusUpdateRequest;
 import cn.net.rjnetwork.xianyu.manager.account.dto.QrLoginRequest;
-import cn.net.rjnetwork.xianyu.manager.account.dto.QrLoginResponse;
+import cn.net.rjnetwork.xianyu.manager.account.service.OwnedQrAttempts;
+import org.springframework.security.core.Authentication;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
 import cn.net.rjnetwork.xianyu.manager.account.service.AccountProfileService;
 import cn.net.rjnetwork.xianyu.manager.account.service.AccountService;
@@ -23,7 +24,10 @@ public class AccountController {
     private final AccountService accountService;
     private final AccountProfileService profileService;
 
-    public AccountController(AccountService accountService, AccountProfileService profileService) {
+    private final OwnedQrAttempts attempts;
+
+    public AccountController(AccountService accountService, AccountProfileService profileService, OwnedQrAttempts attempts) {
+        this.attempts = attempts;
         this.accountService = accountService;
         this.profileService = profileService;
     }
@@ -31,6 +35,11 @@ public class AccountController {
     @GetMapping
     public ApiResponse<List<XianyuAccount>> list() {
         return ApiResponse.ok(accountService.listAll());
+    }
+
+    @GetMapping("/recovery/status")
+    public ApiResponse<?> recoveryStatus(Authentication principal) {
+        return ApiResponse.ok(attempts.recoveryStatus(principal));
     }
 
     @GetMapping("/{id}")
@@ -48,14 +57,29 @@ public class AccountController {
         return ApiResponse.ok(account);
     }
 
+    private static final String GENERATION = "X-Sdk-Dialog-Generation";
+
     @PostMapping("/qr-login")
-    public ApiResponse<QrLoginResponse> qrLogin(@RequestBody QrLoginRequest request) {
+    public ApiResponse<?> qrLogin(Authentication principal,
+            @RequestHeader(value = GENERATION, required = false) String generation,
+            @RequestBody QrLoginRequest request) {
+        if (attempts.enabled()) return attempts.begin(principal, generation, request);
         return ApiResponse.ok(accountService.createQrLoginSession(request));
     }
 
     @GetMapping("/qr-login/status")
-    public ApiResponse<QrLoginResponse> qrLoginStatus(@RequestParam("sessionId") String sessionId) {
+    public ApiResponse<?> qrLoginStatus(Authentication principal,
+            @RequestHeader(value = GENERATION, required = false) String generation,
+            @RequestParam("sessionId") String sessionId) {
+        if (attempts.enabled()) return attempts.poll(principal, generation, sessionId, false);
         return ApiResponse.ok(accountService.pollQrLoginStatus(sessionId));
+    }
+
+    @DeleteMapping("/qr-login/attempt")
+    public ApiResponse<?> cancelQrAttempt(Authentication principal,
+            @RequestHeader(value = GENERATION, required = false) String generation,
+            @RequestParam("sessionId") String sessionId) {
+        return attempts.poll(principal, generation, sessionId, true);
     }
 
     @GetMapping("/{id}/profile")

@@ -1,5 +1,7 @@
 package cn.net.rjnetwork.xianyu.manager.virtual.service;
 
+import cn.net.rjnetwork.xianyu.manager.account.service.DeliveryRecovery;
+
 import cn.net.rjnetwork.xianyu.manager.batch.service.BatchJobService;
 import cn.net.rjnetwork.xianyu.manager.virtual.mapper.VirtualShipTaskMapper;
 import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualShipTask;
@@ -30,6 +32,8 @@ import java.util.Optional;
  */
 @Service
 public class RedeliveryService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private DeliveryRecovery recovery = DeliveryRecovery.disabled();
 
     private static final Logger log = LoggerFactory.getLogger(RedeliveryService.class);
     private static final String JOB_TYPE = "redelivery";
@@ -97,6 +101,7 @@ public class RedeliveryService {
     /** 对单个 task 执行补发重试。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RenewOutcome retryOne(VirtualShipTask task) {
+        recovery.refuseReplay(task);
         int retry = Optional.ofNullable(task.getRetryCount()).orElse(0);
         int maxRetry = Optional.ofNullable(task.getMaxRetry()).orElse(DEFAULT_MAX_RETRY);
         // 保留 MESSAGE_SENT 前缀：消息已发出时后续只补 dummyDelivery，禁止补发链路抹掉幂等标记。
@@ -167,6 +172,8 @@ public class RedeliveryService {
     private List<VirtualShipTask> collectCandidates() {
         return taskMapper.selectList(new LambdaQueryWrapper<VirtualShipTask>()
                 .in(VirtualShipTask::getStatus, "FAILED", "SKIPPED", "SENT_PENDING_ACK")
+                .and(!recovery.scope().isEmpty(), w -> w.isNull(VirtualShipTask::getAccountId)
+                        .or().notIn(VirtualShipTask::getAccountId, recovery.scope()))
                 .and(w -> w.isNull(VirtualShipTask::getExecuteAt)
                         .or().le(VirtualShipTask::getExecuteAt, LocalDateTime.now())));
     }

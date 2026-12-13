@@ -268,6 +268,9 @@ app.whenReady().then(() => {
   logToFile('INFO', `闲鱼管理器启动 | 平台: ${process.platform} | 模式: ${getBackendMode(store)} | 数据目录: ${DATA_DIR}`);
   createWindow();
   createTray();
+  // Only a separately verified main-process authority can enable this flow.
+  // Never connect the legacy QR identifier, renderer IPC or an external tab.
+  require('./src/window/official-login-host').installOfficialLogin(require('electron'), () => mainWindow);
   registerConfigIpc({ ipcMain, store, dataDir: DATA_DIR, shell, getBackendStatus, restartBackend, app });
   startBackend();
   loadBackendUi();

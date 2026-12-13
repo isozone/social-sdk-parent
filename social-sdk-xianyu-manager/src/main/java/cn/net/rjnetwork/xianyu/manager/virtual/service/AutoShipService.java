@@ -1,5 +1,7 @@
 package cn.net.rjnetwork.xianyu.manager.virtual.service;
 
+import cn.net.rjnetwork.xianyu.manager.account.service.DeliveryRecovery;
+
 import cn.net.rjnetwork.xianyu.api.XianyuMtopApiClient;
 import cn.net.rjnetwork.xianyu.api.XianyuTradeAuxApiService;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
@@ -70,6 +72,8 @@ import java.util.regex.Pattern;
  */
 @Service
 public class AutoShipService {
+    @org.springframework.beans.factory.annotation.Autowired
+    private DeliveryRecovery recovery = DeliveryRecovery.disabled();
 
     private static final Logger log = LoggerFactory.getLogger(AutoShipService.class);
     private static final String JOB_TYPE = "auto_ship";
@@ -131,8 +135,12 @@ public class AutoShipService {
      */
     public void processShipTask(VirtualShipTask task) {
         long t0 = System.currentTimeMillis();
-        task.setStatus("PROCESSING");
-        taskMapper.updateById(task);
+        if (recovery.protectedTask(task)) {
+            if (!recovery.claim(task)) throw new IllegalStateException("暂停发货：请核对授权和任务执行记录");
+        } else {
+            task.setStatus("PROCESSING");
+            taskMapper.updateById(task);
+        }
 
         DeliveryLog audit = new DeliveryLog();
         audit.setAccountId(task.getAccountId());
@@ -208,6 +216,7 @@ public class AutoShipService {
                         audit.setDeliverContent(deliverText);
                     } else {
                         String filePath = payload != null && !isBlank(payload.filePath) ? payload.filePath : template;
+                        recovery.checkBeforeDispatch(task);
                         deliverText = uploadFileDeliver(filePath, payload != null ? payload.message : null, product);
                         audit.setDeliverContent(deliverText);
                     }
@@ -280,6 +289,7 @@ public class AutoShipService {
                     req.setAutoReply(false);
                     // 拿到刚发出的帧 mid（MessageService.sendMessage 已把 sendFrameAsync 合成响应的 mid 落到返回值）。
                     // mid 存进 task.messageId，供 pushListener 收到服务端送达回执时按 mid 匹配回写 SUCCESS。
+                    recovery.checkBeforeDispatch(task);
                     XianyuMessage sentMsg = messageService.sendMessage(req);
                     task.setMessageId(sentMsg != null ? sentMsg.getMsgId() : null);
                     task.setSentAt(LocalDateTime.now());
@@ -312,6 +322,7 @@ public class AutoShipService {
                 return;
             }
             try {
+                recovery.checkBeforeDispatch(task);
                 confirmDummyDelivery(account, order);
             } catch (Exception e) {
                 log.warn("[A8] order {} dummyDelivery failed (降级为后台补，不阻塞发货): {}",
@@ -752,6 +763,9 @@ public class AutoShipService {
                 .eq(VirtualShipTask::getStatus, "SENT_PENDING_ACK")
                 .isNotNull(VirtualShipTask::getSentAt)
                 .lt(VirtualShipTask::getSentAt, cutoff));
+        // Missing receipt does not establish non-delivery. Keep the original
+        // state so a late transport receipt can still settle the same row.
+        stales = stales.stream().filter(t -> !recovery.protectedTask(t)).toList();
         if (stales.isEmpty()) return 0;
         for (VirtualShipTask task : stales) {
             task.setStatus("FAILED");
@@ -773,9 +787,11 @@ public class AutoShipService {
     /** 批次入口：扫所有 PENDING task 跑一遍，给 VirtualShipService.scanAndShip 调。 */
     public Long runBatch(String triggerSource) {
         List<VirtualShipTask> pendings = taskMapper.selectList(new LambdaQueryWrapper<VirtualShipTask>()
-                .eq(VirtualShipTask::getStatus, "PENDING")
+                .in(VirtualShipTask::getStatus, "PENDING", DeliveryRecovery.WAIT)
                 .and(w -> w.isNull(VirtualShipTask::getExecuteAt)
                         .or().le(VirtualShipTask::getExecuteAt, LocalDateTime.now())));
+        pendings = pendings.stream().filter(t -> !recovery.protectedTask(t)
+                || recovery.eligible(t)).toList();
         var job = batchJobService.startBatch(JOB_TYPE, triggerSource, triggerSource, pendings.size());
         int success = 0, failed = 0, skipped = 0;
         for (VirtualShipTask t : pendings) {
@@ -814,6 +830,9 @@ public class AutoShipService {
     /** 供消息同步链路在收到支付事件时直接触发：建 task → 入队 → 立即跑。 */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onPaySuccess(Long accountId, Long orderId, Long productId, String sessionId) {
+        // A provider event alone is not proof of a matching paid local order.
+        // Guarded accounts use the order sync / createShipTaskIfVirtual path.
+        if (recovery.scoped(accountId)) return;
         VirtualShipTask task = new VirtualShipTask();
         task.setAccountId(accountId);
         task.setOrderId(orderId);
@@ -833,6 +852,7 @@ public class AutoShipService {
                 .eq(XianyuOrder::getStatus, "PAID"));
         int enqueued = 0;
         for (XianyuOrder o : paid) {
+            if (recovery.scoped(o.getAccountId())) continue; // no hashed order IDs for guarded tasks
             // 已有同订单 PENDING/SUCCESS task 则跳过
             Long exists = taskMapper.selectCount(new LambdaQueryWrapper<VirtualShipTask>()
                     .eq(VirtualShipTask::getOrderId, parseLongOrderId(o.getOrderId()))

@@ -21,8 +21,30 @@
       <el-alert
         v-if="accounts.some(a => ['COOKIE_EXPIRED','OFFLINE'].includes(a.status))"
         type="info" show-icon :closable="true" class="relogin-guide"
-        title="登录态恢复引导：点击「Chrome 内扫码」打开控制页，服务器 Chrome 会自动导航到登录页；用闲鱼 App 扫码并确认后，点「检查并保存 Cookie」，系统自动回写登录态并恢复自动续期。"
-      />
+        title="离线不等于过期，请先检查网络。如需重新授权，请在闲鱼官方页面验证原账号。"
+      >
+        <a href="https://www.goofish.com/" target="_blank" rel="noopener noreferrer">打开闲鱼官网</a>
+      </el-alert>
+      <el-alert v-if="recoveryUnavailable" :closable="false" type="warning"
+        title="暂时无法核对发货队列，请勿重试发货。">
+        <el-button text @click="loadAccounts">重新核对</el-button>
+      </el-alert>
+      <section v-if="recoveries.length" aria-label="发货授权与核对" class="delivery-recovery">
+        <div class="recovery-heading">
+          <strong>发货授权与核对</strong>
+          <el-button text @click="loadAccounts" :loading="loading">刷新状态</el-button>
+        </div>
+        <div v-for="item in recoveries" :key="item.accountId" class="recovery-row">
+          <div>
+            <strong>{{ accountFor(item)?.accountName || ('账号 #' + item.accountId) }}</strong>
+            <span> · {{ recoveryLabel(item.state) }}</span>
+            <p>未提交 {{ item.waiting }} 笔 · 已发待回执 {{ item.awaitingAck }} 笔 · 需核对 {{ item.review }} 笔</p>
+            <p v-if="item.review || item.awaitingAck">请先核对原始订单和发货记录。待回执及结果不明的任务不会自动重发。</p>
+          </div>
+          <el-button v-if="item.state === 'REAUTH' && accountFor(item)" type="primary" plain
+            @click="reloginAccount(accountFor(item))">验证原账号</el-button>
+        </div>
+      </section>
       <el-table :data="accounts" stripe v-loading="loading" class="accounts-table">
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="accountName" label="账号名称" width="150">
@@ -77,6 +99,9 @@
       </el-tabs>
 
       <div v-if="loginMode === 'qr'" class="dialog-body">
+        <el-alert title="扫码前请确认设备是否可信" type="info" :closable="false" show-icon style="margin-bottom:12px">
+          扫码后若闲鱼官方页面询问是否保持登录，请在倒计时结束前自行选择。仅在本人可信设备上选「保持」，共享设备请选「不保持」。有效期由闲鱼决定。
+        </el-alert>
         <el-form :model="qrForm" label-width="90px">
           <el-form-item label="账号名称">
             <el-input v-model="qrForm.accountName" placeholder="如：账号A" clearable />
@@ -141,7 +166,7 @@
           @click="handleCookieLogin"
         >确定</el-button>
         <el-button
-          v-else type="primary" :loading="qrState.submitting" :disabled="!qrForm.accountName"
+          v-else type="primary" :loading="qrState.submitting" :disabled="!qrForm.accountName || !!qrState.qrCodeDataUrl"
           @click="handleQrLogin"
         >生成二维码</el-button>
       </template>
@@ -199,19 +224,22 @@
     <el-dialog v-model="showReloginDialog" title="重新登录" width="420px" center>
       <el-alert
         v-if="reloginForm.status === 'COOKIE_EXPIRED'"
-        title="该账号 Cookie 已过期，请用闲鱼 APP 扫码重新登录"
+        title="登录已失效，请本人使用原闲鱼账号重新授权"
         type="warning" :closable="false" show-icon
         style="margin-bottom:16px;"
       />
       <el-alert
         v-else
-        title="该账号处于离线状态，请扫码重新登录"
+        title="离线不一定是登录过期，请先检查网络。若平台要求验证，请本人完成验证。"
         type="info" :closable="false" show-icon
         style="margin-bottom:16px;"
       />
 
       <div style="margin-bottom:12px;font-weight:600;">账号：<span class="brand-gradient-text">{{ reloginForm.accountName }}</span></div>
 
+      <el-alert title="扫码后请留意闲鱼官方页面的倒计时" type="info" :closable="false" show-icon style="margin-bottom:12px">
+        若出现「保持登录状态」，仅在本人可信设备上自行选择「保持」；共享设备选「不保持」。登录有效期由闲鱼决定。
+      </el-alert>
       <div v-if="reloginState.loading" class="qr-wrap">
         <el-icon class="is-loading" :size="40"><Loading /></el-icon>
         <p>正在生成二维码...</p>
@@ -310,7 +338,7 @@
 </template>
 
 <script setup>
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, watch, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   User, Plus, Refresh, Avatar, ChatLineSquare,
@@ -337,15 +365,38 @@ function statusLabel(s) { return (statusMap[s] || statusMap.OFFLINE).label }
 // ==================== 列表 ====================
 const accounts = ref([])
 const loading = ref(false)
+const recoveries = ref([])
+const recoveryUnavailable = ref(false)
+let loadGeneration = 0
+const accountFor = item => accounts.value.find(row => row.id === item.accountId)
+const recoveryLabel = state => ({
+  READY: '原账号已核验，仅未提交且符合规则的任务进入正常调度',
+  REAUTH: '已暂停，请使用原账号扫码验证',
+  UNKNOWN: '暂时无法确认登录状态，等待下次检查',
+  LOCKED: '已暂停，请先处理账号限制'
+})[state] || '已暂停，待核对'
 
 async function loadAccounts() {
+  const current = ++loadGeneration
   loading.value = true
+  recoveries.value = []
+  recoveryUnavailable.value = false
   try {
     const res = await api.get('/accounts')
-    if (res.success) accounts.value = res.data
-    else ElMessage.error(res.message || '加载账号列表失败')
-  } catch (e) { /* 拦截器已提示 */ }
-  finally { loading.value = false }
+    if (current !== loadGeneration) return
+    if (!res.success) {
+      accounts.value = []
+      ElMessage.error(res.message || '加载账号列表失败')
+      return
+    }
+    accounts.value = res.data
+    const status = await api.get('/accounts/recovery/status')
+    if (current !== loadGeneration) return
+    if (status.success && Array.isArray(status.data)) recoveries.value = status.data.filter(accountFor)
+    else recoveryUnavailable.value = true
+  } catch (e) {
+    if (current === loadGeneration) recoveryUnavailable.value = true
+  } finally { if (current === loadGeneration) loading.value = false }
 }
 
 // ==================== 状态切换 ====================
@@ -430,6 +481,19 @@ async function handleEdit() {
 
 // ==================== 重新登录 ====================
 const showReloginDialog = ref(false)
+
+// This random generation belongs to a manager dialog, never a browser identity.
+function qrGeneration(attempt) {
+  return attempt.generation ? { headers: { 'X-Sdk-Dialog-Generation': attempt.generation } } : {}
+}
+function discardManaged(attempt, data = attempt) {
+  if (!attempt.generation || !data?.owned || !data.sessionId || attempt.discarded ||
+      ['SUCCESS', 'CANCELLED', 'ERROR', 'EXPIRED'].includes(data.status)) return
+  attempt.discarded = true
+  api.delete('/accounts/qr-login/attempt', {
+    ...qrGeneration(attempt), params: { sessionId: data.sessionId }
+  }).catch(() => {}) // The server also expires abandoned attempts.
+}
 const reloginForm = ref({ id: null, accountName: '', status: '' })
 const reloginState = ref({
   loading: false, sessionId: null, status: null,
@@ -438,6 +502,8 @@ const reloginState = ref({
 let reloginPollTimer = null
 
 function resetReloginState() {
+  discardManaged(reloginState.value)
+  stopReloginPolling()
   reloginState.value = {
     loading: false, sessionId: null, status: null,
     qrCodeDataUrl: null, message: null, error: false, submitting: false
@@ -456,6 +522,9 @@ function closeReloginDialog() {
 
 async function handleReloginQr() {
   if (!reloginForm.value.id) return
+  if (!(showReloginDialog.value) || reloginState.value.submitting || reloginState.value.qrCodeDataUrl) return
+  const attempt = reloginState.value
+  attempt.generation = globalThis.crypto?.randomUUID?.()
   reloginState.value.submitting = true
   reloginState.value.loading = true
   reloginState.value.error = false
@@ -464,15 +533,20 @@ async function handleReloginQr() {
     const res = await api.post('/accounts/qr-login', {
       accountName: reloginForm.value.accountName,
       accountId: reloginForm.value.id
-    })
+    }, qrGeneration(attempt))
+    if (attempt !== reloginState.value) {
+      discardManaged(attempt, res.data)
+      return
+    }
     if (res.success && res.data) {
+      attempt.owned = res.data.owned === true
       const data = res.data
       Object.assign(reloginState.value, {
         sessionId: data.sessionId, qrCodeDataUrl: data.qrCodeDataUrl,
         status: data.status, message: data.message, loading: false
       })
       if (data.status === 'SUCCESS') {
-        ElMessage.success('重新登录成功，Cookie 已更新')
+        ElMessage.success('原账号已重新登录，请核对发货状态')
         closeReloginDialog()
         await loadAccounts()
       } else {
@@ -484,28 +558,39 @@ async function handleReloginQr() {
       reloginState.value.loading = false
     }
   } catch (e) {
+    if (attempt !== reloginState.value) return
     reloginState.value.error = true
     reloginState.value.message = '生成二维码失败: ' + (e.message || '未知错误')
     reloginState.value.loading = false
   } finally {
-    reloginState.value.submitting = false
+    if (attempt === reloginState.value) attempt.submitting = false
   }
 }
 
 function startReloginPolling() {
   stopReloginPolling()
+  const attempt = reloginState.value
+  let pending = false
   reloginPollTimer = setInterval(async () => {
-    if (!reloginState.value.sessionId) return
+    if (pending || attempt !== reloginState.value || !attempt.sessionId) return
+    pending = true
     try {
-      const res = await api.get('/accounts/qr-login/status', { params: { sessionId: reloginState.value.sessionId } })
+      const res = await api.get('/accounts/qr-login/status', { ...qrGeneration(attempt), params: { sessionId: attempt.sessionId } })
+      if (attempt !== reloginState.value) return
+      if (res.code === 'ATTEMPT_UNAVAILABLE') {
+        stopReloginPolling()
+        Object.assign(attempt, { status: 'ERROR', message: '本次登录已不可用，请重新发起', error: true, qrCodeDataUrl: null })
+        return
+      }
       if (res.success && res.data) {
+        if (res.data.sessionId && res.data.sessionId !== attempt.sessionId) return
         const data = res.data
         reloginState.value.status = data.status
         reloginState.value.message = data.message
 
         if (data.status === 'SUCCESS') {
           stopReloginPolling()
-          ElMessage.success('重新登录成功，Cookie 已更新')
+          ElMessage.success('原账号已重新登录，请核对发货状态')
           closeReloginDialog()
           await loadAccounts()
         } else if (data.status === 'SCANNED') {
@@ -517,11 +602,13 @@ function startReloginPolling() {
             closeReloginDialog()
           } else {
             reloginState.value.error = true
+            if (data.status === 'ERROR') reloginState.value.qrCodeDataUrl = null
             reloginState.value.message = data.message || '登录失败或已过期'
           }
         }
       }
-    } catch (e) { /* polling error */ }
+    } catch (e) { /* transient: wait for the next scheduled check */ }
+    finally { pending = false }
   }, 3000)
 }
 
@@ -533,6 +620,7 @@ async function refreshReloginQr() {
 
 async function cancelRelogin() {
   stopReloginPolling()
+  discardManaged(reloginState.value)
   reloginState.value.status = 'CANCELLED'
   ElMessage.info('已取消登录')
   closeReloginDialog()
@@ -590,6 +678,8 @@ function closeDialog() {
 }
 
 function resetQrState() {
+  discardManaged(qrState.value)
+  stopQrPolling()
   qrState.value = {
     loading: false, sessionId: null, status: null,
     qrCodeDataUrl: null, message: null, error: false, submitting: false
@@ -605,13 +695,21 @@ async function handleQrLogin() {
     ElMessage.warning('请填写账号名称')
     return
   }
+  if (!(showLoginDialog.value && loginMode.value === 'qr') || qrState.value.submitting || qrState.value.qrCodeDataUrl) return
+  const attempt = qrState.value
+  attempt.generation = globalThis.crypto?.randomUUID?.()
   qrState.value.submitting = true
   qrState.value.loading = true
   qrState.value.error = false
 
   try {
-    const res = await api.post('/accounts/qr-login', qrForm.value)
+    const res = await api.post('/accounts/qr-login', qrForm.value, qrGeneration(attempt))
+    if (attempt !== qrState.value) {
+      discardManaged(attempt, res.data)
+      return
+    }
     if (res.success && res.data) {
+      attempt.owned = res.data.owned === true
       const data = res.data
       Object.assign(qrState.value, {
         sessionId: data.sessionId, qrCodeDataUrl: data.qrCodeDataUrl,
@@ -630,21 +728,32 @@ async function handleQrLogin() {
       qrState.value.loading = false
     }
   } catch (e) {
+    if (attempt !== qrState.value) return
     qrState.value.error = true
     qrState.value.message = '生成二维码失败: ' + (e.message || '未知错误')
     qrState.value.loading = false
   } finally {
-    qrState.value.submitting = false
+    if (attempt === qrState.value) attempt.submitting = false
   }
 }
 
 function startQrPolling() {
   stopQrPolling()
+  const attempt = qrState.value
+  let pending = false
   qrPollTimer = setInterval(async () => {
-    if (!qrState.value.sessionId) return
+    if (pending || attempt !== qrState.value || !attempt.sessionId) return
+    pending = true
     try {
-      const res = await api.get('/accounts/qr-login/status', { params: { sessionId: qrState.value.sessionId } })
+      const res = await api.get('/accounts/qr-login/status', { ...qrGeneration(attempt), params: { sessionId: attempt.sessionId } })
+      if (attempt !== qrState.value) return
+      if (res.code === 'ATTEMPT_UNAVAILABLE') {
+        stopQrPolling()
+        Object.assign(attempt, { status: 'ERROR', message: '本次登录已不可用，请重新发起', error: true, qrCodeDataUrl: null })
+        return
+      }
       if (res.success && res.data) {
+        if (res.data.sessionId && res.data.sessionId !== attempt.sessionId) return
         const data = res.data
         qrState.value.status = data.status
         qrState.value.message = data.message
@@ -662,11 +771,13 @@ function startQrPolling() {
             closeDialog()
           } else {
             qrState.value.error = true
+            if (data.status === 'ERROR') qrState.value.qrCodeDataUrl = null
             qrState.value.message = data.message || '登录失败或已过期'
           }
         }
       }
-    } catch (e) { /* polling error */ }
+    } catch (e) { /* transient: wait for the next scheduled check */ }
+    finally { pending = false }
   }, 3000)
 }
 
@@ -678,6 +789,7 @@ async function refreshQrCode() {
 
 async function cancelQrLogin() {
   stopQrPolling()
+  discardManaged(qrState.value)
   qrState.value.status = 'CANCELLED'
   ElMessage.info('已取消登录')
   closeDialog()
@@ -716,11 +828,12 @@ async function viewDetail(row) {  detailForm.value = { ...row }
         shopLevel: d.shopLevel || '', creditScore: d.creditScore || 0, reviewNum: d.reviewNum || 0
       })
     } else {
-      detailForm.value = { ...detailForm.value, status: 'COOKIE_EXPIRED' }
-      ElMessage.warning(res.message || '实时数据获取失败，请检查 Cookie 状态')
+      ElMessage.warning('未能确认最新状态，请查看账号列表。')
       await loadAccounts()
+      const current = accounts.value.find(a => a.id === row.id)
+      if (detailForm.value.id === row.id && current) detailForm.value.status = current.status
     }
-  } catch (e) { /* keep cached data */ }
+  } catch (e) { ElMessage.warning('连接失败，未确认是否需要重新登录。') }
   finally { detailLoading.value = false }
 }
 
@@ -771,9 +884,18 @@ async function copyCookie() {
   }
 }
 
+// Closing via the title bar, pressing Escape, changing tabs or replacing the
+// target account invalidates that dialog instance, including in-flight replies.
+watch([showLoginDialog, loginMode], ([open, mode]) => {
+  if (!open || mode !== 'qr') resetQrState()
+}, { flush: 'sync' })
+watch(showReloginDialog, open => {
+  if (!open) resetReloginState()
+}, { flush: 'sync' })
 onUnmounted(() => {
-  stopQrPolling()
-  stopReloginPolling()
+  ++loadGeneration
+  resetQrState()
+  resetReloginState()
 })
 
 onMounted(loadAccounts)
@@ -815,4 +937,11 @@ onMounted(loadAccounts)
 .detail-actions { display: flex; gap: 12px; }
 .full-btn { flex: 1; }
 .brand-gradient-text { font-weight: 600; }
+</style>
+
+<style scoped>
+.delivery-recovery { border: 1px solid var(--el-border-color); border-radius: 10px; padding: 12px 16px; margin-bottom: 16px; }
+.recovery-heading, .recovery-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.recovery-row { padding: 12px 0 6px; border-top: 1px solid var(--el-border-color-lighter); font-size: 14px; }
+.recovery-row p { color: var(--el-text-color-regular); margin: 6px 0; line-height: 1.55; }
 </style>
