@@ -35,6 +35,12 @@ public class RenewLoginController {
     public static final String LOGIN_URL =
             "https://login.goofish.com/?redirectUrl=https%3A%2F%2Fwww.goofish.com%2F";
 
+    /**
+     * 续期成功后 cookieExpiresAt 的重置窗口（小时），与 {@code CookieRenewService#RENEWED_COOKIE_HORIZON_HOURS} 一致。
+     * <p>保守值 20h（小于实测 ~24h 硬 TTL，留检测余量）；到期只作为「需要优先续期」信号，不直接判死。</p>
+     */
+    private static final int RENEWED_COOKIE_HORIZON_HOURS = 20;
+
     private final AccountMapper accountMapper;
     private final AccountService accountService;
     private final CookieRenewService cookieRenewService;
@@ -119,6 +125,9 @@ public class RenewLoginController {
         acc.setStatus("ACTIVE");
         acc.setLastError(null);
         acc.setLastLoginAt(LocalDateTime.now());
+        // 扫码登录成功 = session 从零续命：重置保守过期窗口（20h < 实测 ~24h 硬 TTL）。
+        // 此前该字段只在登录时拍 90 天假值，无法反映真实 TTL。
+        acc.setCookieExpiresAt(LocalDateTime.now().plusHours(RENEWED_COOKIE_HORIZON_HOURS));
         acc.setUpdatedAt(LocalDateTime.now());
         accountMapper.updateById(acc);
         sessions.remove(accountId);

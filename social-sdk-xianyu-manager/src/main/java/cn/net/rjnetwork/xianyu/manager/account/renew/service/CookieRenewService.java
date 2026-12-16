@@ -34,6 +34,8 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Cookie 浏览器刷新服务 —— A1。
@@ -44,8 +46,9 @@ import java.util.Optional;
  * <p>与 A2（API 续期）形成双通道：A2 优先（轻量），失败降级到 A1（浏览器刷新）。
  * 与 A3（登录续期）协作：Cookie 彻底失效时 A1 也失败 → 触发 A3 重新登录流程。</p>
  *
- * <p>刷新策略 onlyOnExpired=1（默认）：仅在健康检测判定 Cookie 失效时才刷新，
- * 避免无谓浏览器启动；onlyOnExpired=0 则定时强制刷新（用于长期保活场景）。</p>
+ * <p>刷新策略 onlyOnExpired（默认 0=保活模式）：闲鱼服务端登录 session 存在 ~24h 硬 TTL
+ * （实测 A2 只续 _m_h5_tk 不续 session），默认按计划间隔主动保活（浏览器真实会话活动续命），
+ * 而非等失效后补救；onlyOnExpired=1 则退回「仅失效才刷」的省资源模式。</p>
  */
 @Service
 public class CookieRenewService {
@@ -53,6 +56,24 @@ public class CookieRenewService {
     private static final Logger log = LoggerFactory.getLogger(CookieRenewService.class);
     private static final String JOB_TYPE = "cookies_refresh";
     private static final String IM_PAGE_URL = "https://www.goofish.com/";
+
+    /** 默认刷新间隔（分钟）。闲鱼 session TTL 约半天，90min 一轮保证 24h 窗口内至少 16 次保活信号。 */
+    private static final int DEFAULT_REFRESH_INTERVAL_MINUTES = 90;
+    /**
+     * 续期成功后 cookieExpiresAt 的重置窗口（小时）。
+     * <p>续命成功的 session 按保守值 20h 计（小于实测 ~24h 硬 TTL，留检测余量）；
+     * 到期只作为「该账号需要优先续期」的触发信号，不直接判死。</p>
+     */
+    static final int RENEWED_COOKIE_HORIZON_HOURS = 20;
+    /**
+     * A1 保活「真实续上」判定：关键 session cookie 集合（cookie2=真正 session token /
+     * unb=用户 id / sgcookie、_tb_token_=session 三件套）。导航后这些值全部未换新
+     * 说明服务端没有为本次访问重下 session —— 提取到的只是注入的旧值，判「未续上」防假阳性。
+     */
+    static final List<String> SESSION_COOKIE_NAMES =
+            List.of("cookie2", "unb", "sgcookie", "_tb_token_");
+    /** A1 连续失败升级阈值：连续 N 次 FAILED 后升级 A3 扫码流程（不再只退避干等）。 */
+    static final int MAX_A1_CONSECUTIVE_FAILURES = 3;
 
     /** goofish/taobao 生态相关域名（提取 cookie 时只保留这些，过滤掉无关站点的 cookie 噪声）。 */
     private static final List<String> RELATED_DOMAINS = List.of(
@@ -68,6 +89,18 @@ public class CookieRenewService {
     private final BatchJobService batchJobService;
     private final ApplicationEventPublisher eventPublisher;
     private final ApiCookieRenewService apiCookieRenewService;
+    /** A1 连续失败升级链（A3 扫码）。@Lazy 打破构造循环：LoginRenewService 与 A1 同包互调。 */
+    private final cn.net.rjnetwork.xianyu.manager.account.renew.service.LoginRenewService loginRenewService;
+
+    /**
+     * A1 连续失败计数（accountId → 次数），进程内存态（单实例部署，与 A3 QR 会话同生命周期假设）。
+     * <p>成功或触发升级后清零；超过 {@link #MAX_A1_CONSECUTIVE_FAILURES} 升级 A3 扫码，
+     * 升级后冷却 {@link #A1_ESCALATION_COOLDOWN_MINUTES} 分钟，防止每轮失败都重复推码轰炸。</p>
+     */
+    private final ConcurrentHashMap<Long, Integer> a1ConsecutiveFailures = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<Long, Long> a1EscalationCooldownUntil = new ConcurrentHashMap<>();
+    /** 升级 A3 后的冷却时长（分钟）：期间 A1 失败只计数不重复升级。 */
+    private static final int A1_ESCALATION_COOLDOWN_MINUTES = 120;
 
     public CookieRenewService(AccountMapper accountMapper,
                               CookieRefreshScheduleMapper scheduleMapper,
@@ -76,7 +109,9 @@ public class CookieRenewService {
                               CircuitBreakerService circuitBreaker,
                               BatchJobService batchJobService,
                               ApplicationEventPublisher eventPublisher,
-                              ApiCookieRenewService apiCookieRenewService) {
+                              ApiCookieRenewService apiCookieRenewService,
+                              @org.springframework.context.annotation.Lazy
+                              cn.net.rjnetwork.xianyu.manager.account.renew.service.LoginRenewService loginRenewService) {
         this.accountMapper = accountMapper;
         this.scheduleMapper = scheduleMapper;
         this.logMapper = logMapper;
@@ -85,11 +120,16 @@ public class CookieRenewService {
         this.batchJobService = batchJobService;
         this.eventPublisher = eventPublisher;
         this.apiCookieRenewService = apiCookieRenewService;
+        this.loginRenewService = loginRenewService;
     }
 
     // ==================== 计划管理 ====================
 
-    /** 为账号创建或更新刷新计划；intervalMinutes 默认 720（12 小时），onlyOnExpired 默认 1。 */
+    /**
+     * 为账号创建或更新刷新计划；intervalMinutes 默认 90（保活间隔），onlyOnExpired 默认 0（主动保活）。
+     * <p>默认保活而非「仅失效才刷」：闲鱼 session ~24h 硬 TTL 等失效再救已来不及（A1/A2 救不回死 session），
+     * 必须按计划间隔主动做浏览器会话活动续命。显式传参仍可切回 onlyOnExpired=1 省资源模式。</p>
+     */
     @Transactional
     public CookieRefreshSchedule upsertSchedule(Long accountId, Integer intervalMinutes, Integer onlyOnExpired) {
         CookieRefreshSchedule schedule = scheduleMapper.selectByAccountId(accountId);
@@ -100,9 +140,9 @@ public class CookieRenewService {
             schedule.setEnabled(1);
         }
         if (intervalMinutes != null && intervalMinutes > 0) schedule.setIntervalMinutes(intervalMinutes);
-        if (schedule.getIntervalMinutes() == null) schedule.setIntervalMinutes(720);
+        if (schedule.getIntervalMinutes() == null) schedule.setIntervalMinutes(DEFAULT_REFRESH_INTERVAL_MINUTES);
         if (onlyOnExpired != null) schedule.setOnlyOnExpired(onlyOnExpired);
-        if (schedule.getOnlyOnExpired() == null) schedule.setOnlyOnExpired(1);
+        if (schedule.getOnlyOnExpired() == null) schedule.setOnlyOnExpired(0);
         schedule.setNextRunAt(LocalDateTime.now().plusMinutes(schedule.getIntervalMinutes()));
         if (isNew) scheduleMapper.insert(schedule);
         else scheduleMapper.updateById(schedule);
@@ -128,10 +168,10 @@ public class CookieRenewService {
      * @return 批次日志主键
      */
     public Long runBatch(String triggerSource, boolean onlyExpiredOnly) {
-        // 0. 闭环兜底：为尚无刷新计划的账号自动补建默认计划（720 分钟 / onlyOnExpired=1）。
+        // 0. 闭环兜底：为尚无刷新计划的账号自动补建默认计划（90 分钟 / 主动保活）。
         //    否则 QR 登录的账号永远不进 collectCandidates，cookie 失效后无人续期。
         ensureSchedules();
-        // 1. 收集待刷新账号：enabled=1 且（nextRunAt 已到 或 onlyOnExpired=1 且已失效）
+        // 1. 收集待刷新账号：enabled=1 且（nextRunAt 已到 或 已失效/濒死）
         List<XianyuAccount> candidates = collectCandidates(onlyExpiredOnly);
         ScheduledCookiesRefreshLog batch = startLog(triggerSource, candidates.size());
         var job = batchJobService.startBatch(JOB_TYPE, triggerSource, triggerSource, candidates.size());
@@ -159,6 +199,8 @@ public class CookieRenewService {
                     failureSummary.append(account.getAccountName()).append(": ").append(reason);
                     batchJobService.recordItem(job.getId(), String.valueOf(account.getId()),
                             account.getAccountName(), "FAILED", System.currentTimeMillis() - t0, reason, null);
+                    // 连续失败升级链：达阈值后升级 A3 扫码（本轮内执行，冷却期内不重复升级）
+                    maybeEscalateToA3(account);
                 }
                 updateScheduleAfterRun(account.getId(), r);
             } catch (Exception e) {
@@ -168,6 +210,7 @@ public class CookieRenewService {
                 failureSummary.append(account.getAccountName()).append(": ").append(reason);
                 batchJobService.recordItem(job.getId(), String.valueOf(account.getId()),
                         account.getAccountName(), "FAILED", System.currentTimeMillis() - t0, reason, null);
+                maybeEscalateToA3(account);
                 updateScheduleAfterRun(account.getId(), RenewResult.FAILED);
                 log.warn("[A1] renew account {} failed: {}", account.getId(), reason);
             }
@@ -259,13 +302,24 @@ public class CookieRenewService {
             return RenewResult.FAILED;
         }
 
-        // 4. 通过 CDP Network.getCookies 提取新 Cookie（导航到 goofish.com 后）
+        // 4. 通过 CDP Network.getCookies 提取新 Cookie（导航到 goofish.com 后）。
+        //    先记录旧 cookie 的关键 session 值作基线：导航后这些值一个都没换新 =
+        //    服务端没有为本次访问重下 session（提取到的只是注入的旧值），判「未续上」防假阳性。
+        Map<String, String> oldSessionValues = extractCookieValues(account.getCookieHeader(), SESSION_COOKIE_NAMES);
         Optional<String> newCookieOpt = extractCookieViaCdp(account);
         if (newCookieOpt.isEmpty()) {
             circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "CDP 提取 Cookie 失败");
             return RenewResult.FAILED;
         }
         String newCookie = newCookieOpt.get();
+        if (isSessionNotRenewed(newCookie, oldSessionValues)) {
+            // 导航后关键 session cookie 全部未换新：会话未被服务端续命，写回旧值只会制造
+            // 「续期成功但 24h 后突然死亡」的假阳性。判 FAILED 走退避重试，连续失败由升级链兜底。
+            log.warn("[A1] account {} 导航后关键 session cookie 未换新（{}），判未续上，不写回旧值",
+                    account.getId(), String.join("/", SESSION_COOKIE_NAMES));
+            circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "session 未续上（cookie 未换新）");
+            return RenewResult.FAILED;
+        }
 
         // 5. 校验新 Cookie 有效性
         XianyuLoginApiService.LoginStatusResult verify = new XianyuLoginApiService(newCookie).checkLoginStatus(newCookie);
@@ -285,6 +339,9 @@ public class CookieRenewService {
         account.setStatus("ACTIVE");
         account.setLastError(null);
         account.setLastLoginAt(LocalDateTime.now());
+        // 续期成功 = session 已续命：重置保守过期窗口（20h < 实测 ~24h 硬 TTL，留检测余量）。
+        // 此前该字段只在登录时拍 90 天假值且续期成功从不刷新，无法反映真实 TTL。
+        account.setCookieExpiresAt(LocalDateTime.now().plusHours(RENEWED_COOKIE_HORIZON_HOURS));
         account.setUpdatedAt(LocalDateTime.now());
         accountMapper.updateById(account);
         // updateById 忽略 null 字段：last_error 需显式置空（否则恢复 ACTIVE 后仍显示旧误报）
@@ -299,6 +356,8 @@ public class CookieRenewService {
                     Map.of("accountName", name)));
         }
         circuitBreaker.recordSuccess(account.getId(), "COOKIE_RENEW");
+        // 续期成功：重置 A1 连续失败计数（升级链的计数基线）
+        resetA1ConsecutiveFailures(account.getId());
         return RenewResult.SUCCESS;
     }
 
@@ -388,6 +447,13 @@ public class CookieRenewService {
                 nav.put("url", IM_PAGE_URL);
                 session.send("Page.navigate", nav);
                 Thread.sleep(7000);
+                // 导航后登录页检测：被重定向到 login/passport 页 = 服务端已判 session 失效。
+                // 此时继续导航/提取只会拿回注入的旧 cookie（假阳性源），直接中止返回 empty，
+                // 上层按提取失败处理 → 退避重试，连续失败由升级链（A3 扫码）兜底。
+                if (isLoginPageRedirected(session)) {
+                    log.warn("[A1] 导航后被重定向到登录页，session 已失效，中止提取, account {}", account.getId());
+                    return Optional.empty();
+                }
                 ObjectNode nav2 = JSON.createObjectNode();
                 nav2.put("url", "https://www.goofish.com/personal");
                 session.send("Page.navigate", nav2);
@@ -422,6 +488,52 @@ public class CookieRenewService {
             log.warn("[A1] extractCookieViaCdp: CDP 提取异常, account {}, err={}",
                     account.getId(), e.getMessage());
             return Optional.empty();
+        }
+    }
+
+    /**
+     * 检测导航后页面是否被重定向到登录页（session 已失效的硬信号）。
+     * <p>判定逻辑与 {@code XianyuCaptchaSolver#isLoginPage} 一致：经 CDP {@code Runtime.evaluate}
+     * 读 {@code location.href} 及登录弹窗/iframe 特征，命中 login/passport/qrlogin 等关键字
+     * 即视为登录页。检测本身失败（CDP 异常/超时）返回 false 放行——宁可多试一次，
+     * 不因检测器故障误杀正常续期。</p>
+     *
+     * @return true 表示当前页面是登录页，账号登录态已失效
+     */
+    private boolean isLoginPageRedirected(CdpSession session) {
+        try {
+            ObjectNode script = JSON.createObjectNode();
+            script.put("expression", """
+                    (() => {
+                      const href = String(location.href || '').toLowerCase();
+                      const loginIframe = Array.from(document.querySelectorAll('iframe'))
+                        .map(i => String(i.src || '').toLowerCase())
+                        .find(src => src.includes('passport') || src.includes('mini_login') || src.includes('login')) || '';
+                      const hasLoginModal = !!document.querySelector(
+                        '#xy-login-iframe, #alibaba-login-box, .login-modal-wrap--Tb8DyHnb, [class*=login-modal], [class*=loginCon]'
+                      );
+                      const isLogin = href.includes('login')
+                        || href.includes('passport')
+                        || href.includes('/login.htm')
+                        || href.includes('qrlogin')
+                        || hasLoginModal
+                        || !!loginIframe;
+                      return JSON.stringify({ isLogin });
+                    })()
+                    """);
+            script.put("returnByValue", true);
+            // send 返回响应的 result 节点；Runtime.evaluate 的值在 result.result.value
+            JsonNode result = session.send("Runtime.evaluate", script);
+            String value = result == null ? null : result.path("result").path("value").asText(null);
+            if (value == null || value.isBlank()) return false;
+            boolean isLogin = value.toLowerCase().contains("\"islogin\":true");
+            if (isLogin) {
+                log.warn("[A1] 登录页检测结果: {}", value.length() > 300 ? value.substring(0, 300) : value);
+            }
+            return isLogin;
+        } catch (Exception e) {
+            log.warn("[A1] 登录页检测失败(放行继续提取): {}", e.getMessage());
+            return false;
         }
     }
 
@@ -557,9 +669,11 @@ public class CookieRenewService {
     // ==================== 批次日志辅助 ====================
 
     /**
-     * 为所有非 DISABLED 且尚无刷新计划的账号自动补建默认计划（12 小时 / 仅失效时刷新）。
+     * 为所有非 DISABLED 且尚无刷新计划的账号自动补建默认计划（90 分钟 / 主动保活）。
      * <p>此前计划只能通过管理端 /schedule 手工创建，QR 登录的账号没有任何计划，
      * A1 批次永远扫不到它们 —— cookie 失效后无人续期，这是「cookie 总是自己失效」的根因之一。</p>
+     * <p>默认计划取保活模式（onlyOnExpired=0）而非「仅失效才刷」：闲鱼 session ~24h 硬 TTL，
+     * 等健康检测判失效再续已来不及，必须按计划间隔主动做浏览器会话活动续命。</p>
      */
     private void ensureSchedules() {
         try {
@@ -575,8 +689,8 @@ public class CookieRenewService {
                 CookieRefreshSchedule s = new CookieRefreshSchedule();
                 s.setAccountId(a.getId());
                 s.setEnabled(1);
-                s.setIntervalMinutes(720);
-                s.setOnlyOnExpired(1);
+                s.setIntervalMinutes(DEFAULT_REFRESH_INTERVAL_MINUTES);
+                s.setOnlyOnExpired(0);
                 s.setNextRunAt(LocalDateTime.now());
                 scheduleMapper.insert(s);
                 created++;
@@ -594,10 +708,177 @@ public class CookieRenewService {
                 new LambdaQueryWrapper<CookieRefreshSchedule>().eq(CookieRefreshSchedule::getEnabled, 1));
         return schedules.stream()
                 .filter(s -> !onlyExpiredOnly || s.getOnlyOnExpired() == null || s.getOnlyOnExpired() == 1)
-                .filter(s -> s.getNextRunAt() == null || !s.getNextRunAt().isAfter(LocalDateTime.now()))
+                // 已失效/濒死账号无条件进候选，不等 nextRunAt：
+                // 24h 硬 TTL 到点时 session 已死，若等排程到点（最长一个 interval）才处理，
+                // 续命窗口整个错过（曾致 22h 无一次有效续期）。
+                // 判据：状态 COOKIE_EXPIRED / 无 cookie / 续期窗口已过（cookieExpiresAt 为续期成功时重置的保守信号）
+                .filter(s -> {
+                    XianyuAccount a = accountMapper.selectById(s.getAccountId());
+                    if (a != null && isRenewalUrgent(a)) return true;
+                    return s.getNextRunAt() == null || !s.getNextRunAt().isAfter(LocalDateTime.now());
+                })
                 .map(s -> accountMapper.selectById(s.getAccountId()))
                 .filter(a -> a != null && !"DISABLED".equals(a.getStatus()))
                 .toList();
+    }
+
+    /**
+     * 判断账号是否处于「需要立即续期」状态（绕过 nextRunAt 排程延迟）。
+     * <p>三信号任一命中即 urgent：</p>
+     * <ul>
+     *   <li>状态已是 COOKIE_EXPIRED（健康检测已判死）；</li>
+     *   <li>cookieHeader 缺失（无法续命，尽快走续期链）；</li>
+     *   <li>cookieExpiresAt 已过——该字段由续期成功路径按 {@link #RENEWED_COOKIE_HORIZON_HOURS}
+     *       保守窗口重置（20h &lt; 实测 ~24h 硬 TTL），到期只表示「该账号需要优先续期」，
+     *       不直接判死（真实失效由 renewOne 内校验确认）。</li>
+     * </ul>
+     * <p>存量库中该字段是登录时拍的 90 天假值（未过期，不会触发 urgent），
+     * 续期成功一次后即被重置为真实保守窗口，此后信号有效。</p>
+     */
+    boolean isRenewalUrgent(XianyuAccount account) {
+        if ("COOKIE_EXPIRED".equals(account.getStatus())) return true;
+        String cookie = account.getCookieHeader();
+        if (cookie == null || cookie.isBlank()) return true;
+        LocalDateTime expiresAt = account.getCookieExpiresAt();
+        return expiresAt != null && expiresAt.isBefore(LocalDateTime.now());
+    }
+
+    /**
+     * 从 {@code k1=v1; k2=v2} 形式的 cookie header 中抽取指定 name 的值。
+     * <p>仅用于基线对比（值不落日志），解析失败返回空 Map。</p>
+     */
+    Map<String, String> extractCookieValues(String header, java.util.Collection<String> names) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (header == null || header.isBlank()) return out;
+        java.util.Set<String> wanted = new java.util.HashSet<>(names);
+        for (String pair : header.split(";")) {
+            int eq = pair.indexOf('=');
+            if (eq <= 0) continue;
+            String name = pair.substring(0, eq).trim();
+            if (wanted.contains(name)) {
+                out.put(name, pair.substring(eq + 1).trim());
+            }
+        }
+        return out;
+    }
+
+    /**
+     * A1 假阳性判定：导航后关键 session cookie（cookie2/unb/sgcookie/_tb_token_）
+     * 与注入前基线<b>全部相同</b> → 服务端没有为本次访问重下 session，
+     * 提取到的只是注入的旧值，写回会制造「续期成功但 24h 后突然死亡」的假象。
+     * <p>基线为空（旧 cookie 缺关键值，无从对比）或新 cookie 连基线 key 都丢失时
+     * 返回 false（放行给后续 checkLoginStatus 校验，不在此误杀）。</p>
+     */
+    boolean isSessionNotRenewed(String newCookieHeader, Map<String, String> oldSessionValues) {
+        if (oldSessionValues == null || oldSessionValues.isEmpty()) return false;
+        if (newCookieHeader == null || newCookieHeader.isBlank()) return false;
+        Map<String, String> newValues = extractCookieValues(newCookieHeader, oldSessionValues.keySet());
+        boolean comparedAny = false;
+        for (Map.Entry<String, String> e : oldSessionValues.entrySet()) {
+            String newVal = newValues.get(e.getKey());
+            if (newVal == null) continue; // 新 cookie 里该值缺失，不参与对比
+            comparedAny = true;
+            if (!newVal.equals(e.getValue())) return false; // 至少一个换了新值 = 真实续上
+        }
+        // 有对比项且全部未变 = 未续上；一项都没对比上（新 cookie 全丢）交给校验链处理
+        return comparedAny;
+    }
+
+    /**
+     * A1 连续失败升级链：失败计数 +1，达 {@link #MAX_A1_CONSECUTIVE_FAILURES} 且不在冷却期
+     * 则升级 A3 扫码流程（本轮内执行，QR 会话等码 120s）。
+     * <p>升级成功 → 计数清零 + 冷却；升级失败/等待扫码 → 仅进冷却，
+     * 冷却（{@link #A1_ESCALATION_COOLDOWN_MINUTES} 分钟）内再失败只计数不重复推码，
+     * 防止「每轮 A1 失败都轰炸用户扫码」。升级本身异常不抛出（不阻断批次收尾）。</p>
+     * <p><b>计数权威在内存表</b>：失败是高频操作，不每轮写库；DB 列 {@code consecutive_failures}
+     * 仅在升级触发时同步、成功时清零，作为重启后的恢复基线（{@link #loadPersistedFailureCount}）。</p>
+     */
+    void maybeEscalateToA3(XianyuAccount account) {
+        if (account == null || account.getId() == null) return;
+        // 基线：内存空（重启后）时从 DB 恢复累计；内存有累计时以内存为准（基线 0，防双重计数）
+        int base = loadPersistedFailureCount(account.getId());
+        int failures = a1ConsecutiveFailures.merge(account.getId(), base + 1, Integer::sum);
+        // 仅在达升级阈值时同步 DB（失败高频，不每轮写库）；未达阈值时内存累计即权威
+        if (failures >= MAX_A1_CONSECUTIVE_FAILURES) {
+            persistA1FailureCount(account.getId(), failures);
+        }
+        if (failures < MAX_A1_CONSECUTIVE_FAILURES) {
+            log.debug("[A1] account {} consecutive failures {}/{}", account.getId(), failures, MAX_A1_CONSECUTIVE_FAILURES);
+            return;
+        }
+        Long cooldownUntil = a1EscalationCooldownUntil.get(account.getId());
+        long now = System.currentTimeMillis();
+        if (cooldownUntil != null && cooldownUntil > now) {
+            log.debug("[A1] account {} in A3 escalation cooldown, skip re-escalate", account.getId());
+            return;
+        }
+        // 进入冷却（无论升级成败）：避免本轮升级失败后下一轮（15min 退避）立即再升级
+        a1EscalationCooldownUntil.put(account.getId(), now + TimeUnit.MINUTES.toMillis(A1_ESCALATION_COOLDOWN_MINUTES));
+        log.info("[A1] account {} 连续失败 {} 次，升级 A3 扫码续期", account.getId(), failures);
+        try {
+            LoginRenewService.RenewResult escalated = loginRenewService.escalateFromA1(account);
+            if (escalated == LoginRenewService.RenewResult.SUCCESS) {
+                // A3 扫码成功：A1 计数与失败状态全部清零，cookieExpiresAt 已由 applyNewCookie 重置
+                resetA1ConsecutiveFailures(account.getId());
+                account.setStatus("ACTIVE");
+                account.setUpdatedAt(LocalDateTime.now());
+                accountMapper.updateById(account);
+                log.info("[A1->A3] account {} escalated renew SUCCESS", account.getId());
+            } else {
+                log.warn("[A1->A3] account {} escalated renew result={}, 冷却 {}min 后允许再升级",
+                        account.getId(), escalated, A1_ESCALATION_COOLDOWN_MINUTES);
+            }
+        } catch (Exception e) {
+            log.warn("[A1->A3] account {} escalation failed: {}", account.getId(), e.getMessage());
+        }
+    }
+
+    /** 重置 A1 连续失败计数与升级冷却（续期成功 / A3 升级成功时调用），内存 + DB 同步清零。 */
+    void resetA1ConsecutiveFailures(Long accountId) {
+        if (accountId == null) return;
+        a1ConsecutiveFailures.remove(accountId);
+        a1EscalationCooldownUntil.remove(accountId);
+        persistA1FailureCount(accountId, 0);
+    }
+
+    /**
+     * 把 A1 连续失败计数写入 {@code cookie_refresh_schedule.consecutive_failures}（持久化，重启不丢）。
+     * <p>计划不存在或写库异常时静默降级（内存计数仍生效），不阻断续期主链路。</p>
+     */
+    private void persistA1FailureCount(Long accountId, int count) {
+        try {
+            CookieRefreshSchedule schedule = scheduleMapper.selectByAccountId(accountId);
+            if (schedule == null) return;
+            schedule.setConsecutiveFailures(count);
+            scheduleMapper.updateById(schedule);
+        } catch (Exception e) {
+            log.debug("[A1] persist consecutive_failures for account {} failed: {}", accountId, e.getMessage());
+        }
+    }
+
+    /**
+     * 惰性读取某账号的持久化失败计数，作为内存累计的<b>基线</b>。
+     * <p>语义：内存表已有该账号累计 → 以内存为准，基线返回 0（merge 在内存值上 +1，
+     * 不会双重计数）；内存表无记录（重启后）→ 返回 DB 值作基线，首次失败从 DB 累计恢复。
+     * DB 无记录或读取异常返回 0。</p>
+     * <p><b>只读不回填内存</b>：内存与 DB 各自独立累计，回填会导致 merge 与 DB 值叠加。</p>
+     */
+    int loadPersistedFailureCount(Long accountId) {
+        if (a1ConsecutiveFailures.containsKey(accountId)) {
+            return 0; // 内存已有累计，merge 在其上 +1，无需 DB 基线（防双重计数）
+        }
+        Integer persisted = readPersistedFailureCount(accountId);
+        return persisted == null ? 0 : Math.max(persisted, 0);
+    }
+
+    private Integer readPersistedFailureCount(Long accountId) {
+        try {
+            CookieRefreshSchedule schedule = scheduleMapper.selectByAccountId(accountId);
+            return schedule == null ? null : schedule.getConsecutiveFailures();
+        } catch (Exception e) {
+            log.debug("[A1] read consecutive_failures for account {} failed: {}", accountId, e.getMessage());
+            return null;
+        }
     }
 
     private void updateScheduleAfterRun(Long accountId, RenewResult result) {

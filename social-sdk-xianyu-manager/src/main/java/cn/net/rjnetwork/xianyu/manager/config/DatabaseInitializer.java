@@ -199,6 +199,8 @@ public class DatabaseInitializer {
             ensureChromeColumns();
             // 本地商品运费偏好列（shipping_mode）旧库升级兜底
             ensureLocalProductShippingModeColumn();
+            // A1 连续失败计数持久化列（consecutive_failures）旧库升级兜底
+            ensureColumn("cookie_refresh_schedule", "consecutive_failures", "INTEGER DEFAULT 0");
         } catch (Exception e) {
             logger.warn("Database column backfill skipped: {}", e.getMessage());
         }
