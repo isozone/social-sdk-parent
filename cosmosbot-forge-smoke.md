@@ -1,0 +1,1 @@
+# CosmosBot Forge smoke test
