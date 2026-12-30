@@ -65,7 +65,7 @@
     </el-card>
 
     <!-- 供应商编辑 Tab -->
-    <el-card shadow-never>
+    <el-card shadow="never" class="proxy-tabs-card">
       <el-tabs v-model="activeTab">
         <el-tab-pane
           v-for="cfg in configs"
@@ -73,8 +73,8 @@
           :label="providerLabel(cfg.providerType)"
           :name="cfg.providerType"
         >
-          <div v-if="cfg.providerType === 'global'">
-            <el-form :model="cfg.config" label-width="180px" size="default" style="max-width: 600px;">
+          <div v-if="cfg.providerType === 'global'" class="proxy-provider-form">
+            <el-form :model="cfg.config" label-width="180px" size="default">
               <el-form-item label="复用已绑定 IP">
                 <el-switch v-model="cfg.config.reuseBoundIp" />
               </el-form-item>
@@ -98,8 +98,8 @@
             </el-form>
           </div>
 
-          <div v-else>
-            <el-form :model="cfg.config" label-width="140px" size="default" style="max-width: 700px;">
+          <div v-else class="proxy-provider-form">
+            <el-form :model="cfg.config" label-width="140px" size="default">
               <el-form-item label="启用">
                 <el-switch v-model="cfg.enabled" />
               </el-form-item>
@@ -446,4 +446,20 @@ onMounted(loadAll)
 .mini-panel { border-radius: 12px; }
 .balance-row, .binding-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--hover-1); }
 .balance-row:last-child, .binding-row:last-child { border-bottom: none; }
+
+/* ===== 代理管理版式统一：跟随主题 token，去掉内联魔法数 ===== */
+.proxy-tabs-card { margin-top: var(--space-3); }
+.proxy-tabs-card :deep(.el-tabs__header) { margin-bottom: var(--space-4); }
+.proxy-tabs-card :deep(.el-form-item) { margin-bottom: var(--space-4); }
+.proxy-tabs-card :deep(.el-form-item__label) { color: var(--text-2); }
+.proxy-tabs-card :deep(.el-tabs__item.is-active) { font-weight: 500; }
+
+/* 每个供应商 tab 内的表单收成一张浅面板 */
+.proxy-provider-form {
+  max-width: 680px;
+  padding: var(--space-5);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
 </style>
