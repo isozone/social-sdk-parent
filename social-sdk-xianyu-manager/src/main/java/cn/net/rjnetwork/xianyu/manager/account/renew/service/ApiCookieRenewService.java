@@ -37,6 +37,11 @@ public class ApiCookieRenewService {
     private static final Logger log = LoggerFactory.getLogger(ApiCookieRenewService.class);
     private static final String USER_INFO_API = "mtop.taobao.idlemessage.pc.loginuser.get";
     private static final String USER_INFO_VERSION = "1.0";
+    /**
+     * 续期成功后 cookieExpiresAt 的重置窗口（小时），与 {@code CookieRenewService#RENEWED_COOKIE_HORIZON_HOURS} 一致。
+     * <p>保守值 20h（小于实测 ~24h 硬 TTL，留检测余量）；到期只作为「需要优先续期」信号，不直接判死。</p>
+     */
+    private static final int RENEWED_COOKIE_HORIZON_HOURS = 20;
 
     private final AccountMapper accountMapper;
     private final CircuitBreakerService circuitBreaker;
@@ -108,6 +113,10 @@ public class ApiCookieRenewService {
             }
             account.setStatus("ACTIVE");
             account.setLastError(null);
+            // 续期成功 = session 已续命：重置保守过期窗口（20h < 实测 ~24h 硬 TTL）。
+            // A2 虽只换 _m_h5_tk 不延长 session TTL，但校验通过说明登录态仍健康，
+            // 重置窗口作为「需要优先续期」信号供排程参考（真实 TTL 由 A1 保活维持）。
+            account.setCookieExpiresAt(LocalDateTime.now().plusHours(RENEWED_COOKIE_HORIZON_HOURS));
             account.setUpdatedAt(LocalDateTime.now());
             accountMapper.updateById(account);
             // updateById 忽略 null 字段：last_error 必须用 UpdateWrapper 显式置空，

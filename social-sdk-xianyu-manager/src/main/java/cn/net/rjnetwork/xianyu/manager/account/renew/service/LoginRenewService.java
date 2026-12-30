@@ -46,6 +46,11 @@ public class LoginRenewService {
 
     private static final Logger log = LoggerFactory.getLogger(LoginRenewService.class);
     private static final String JOB_TYPE = "login_renew";
+    /**
+     * 续期成功后 cookieExpiresAt 的重置窗口（小时），与 {@code CookieRenewService#RENEWED_COOKIE_HORIZON_HOURS} 一致。
+     * <p>保守值 20h（小于实测 ~24h 硬 TTL，留检测余量）；到期只作为「需要优先续期」信号，不直接判死。</p>
+     */
+    private static final int RENEWED_COOKIE_HORIZON_HOURS = 20;
 
     private final AccountMapper accountMapper;
     private final LoginRenewScheduleMapper scheduleMapper;
@@ -199,6 +204,26 @@ public class LoginRenewService {
 
     // ==================== 单账号登录续期 ====================
 
+    /**
+     * A1 升级入口：A1 连续失败达阈值后由 {@code CookieRenewService} 调用，立即走一次扫码续期。
+     * <p>与定时 A3 批次的区别：不要求账号已标 COOKIE_EXPIRED、不受 nextRunAt/currentRetry 排程限制，
+     * 是「A1+A2 救不回」后的主动升级。QR 会话本轮等码 120s，未扫成返回 WAITING_QR/FAILED，
+     * 由调用方决定退避（避免每轮 A1 失败都重复推码轰炸用户）。</p>
+     */
+    public RenewResult escalateFromA1(XianyuAccount account) {
+        LoginRenewSchedule schedule = scheduleMapper.selectByAccountId(account.getId());
+        if (schedule == null) {
+            // 无 A3 计划：补建默认 QR 计划后立即续期（否则升级链断在「无计划」上）
+            schedule = upsertSchedule(account.getId(), "QR", null, null);
+        }
+        if (schedule.getEnabled() == null || schedule.getEnabled() == 0) {
+            log.info("[A3] account {} A3 schedule disabled, skip A1 escalation", account.getId());
+            return RenewResult.SKIPPED;
+        }
+        log.info("[A3] account {} escalated from A1 consecutive failures, start QR login renew", account.getId());
+        return renewOne(account, schedule);
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RenewResult renewOne(XianyuAccount account, LoginRenewSchedule schedule) {
         if (!circuitBreaker.allowRequest(account.getId(), "LOGIN_RENEW")) {
@@ -274,6 +299,9 @@ public class LoginRenewService {
         account.setStatus("ACTIVE");
         account.setLastError(null);
         account.setLastLoginAt(LocalDateTime.now());
+        // 全新登录 = session 从零续命：重置保守过期窗口（20h < 实测 ~24h 硬 TTL，留检测余量）。
+        // 此前该字段只在登录时拍 90 天假值，无法反映真实 TTL。
+        account.setCookieExpiresAt(LocalDateTime.now().plusHours(RENEWED_COOKIE_HORIZON_HOURS));
         account.setUpdatedAt(LocalDateTime.now());
         accountMapper.updateById(account);
         // 重置计划重试计数

@@ -35,29 +35,30 @@ class CookieRenewServiceTest {
                 mock(CircuitBreakerService.class),
                 mock(BatchJobService.class),
                 mock(ApplicationEventPublisher.class),
-                mock(ApiCookieRenewService.class));
+                mock(ApiCookieRenewService.class),
+                mock(LoginRenewService.class));
     }
 
     @Test
-    void newScheduleDefaultsToThreeHourForcedBrowserKeepalive() {
+    void newScheduleDefaultsToForcedBrowserKeepalive() {
         when(scheduleMapper.selectByAccountId(1L)).thenReturn(null);
 
         CookieRefreshSchedule saved = service.upsertSchedule(1L, null, null);
 
-        assertEquals(180, saved.getIntervalMinutes());
+        assertEquals(90, saved.getIntervalMinutes());
         assertEquals(0, saved.getOnlyOnExpired());
         assertNotNull(saved.getNextRunAt());
         verify(scheduleMapper).insert(saved);
     }
 
     @Test
-    void legacyDefaultScheduleMigratesToThreeHourForcedKeepalive() {
+    void legacyDefaultScheduleMigratesToForcedKeepalive() {
         CookieRefreshSchedule legacy = schedule(1L, 720, 1);
 
         int migrated = service.migrateLegacySchedules(List.of(legacy));
 
         assertEquals(1, migrated);
-        assertEquals(180, legacy.getIntervalMinutes());
+        assertEquals(90, legacy.getIntervalMinutes());
         assertEquals(0, legacy.getOnlyOnExpired());
         assertNotNull(legacy.getNextRunAt());
         verify(scheduleMapper).updateById(legacy);
