@@ -42,8 +42,8 @@
           </div>
         </div>
       </template>
-      <el-table :data="accounts" stripe>
-        <el-table-column prop="displayName" label="账号名称" width="180">
+      <el-table :data="accounts" stripe style="width: 100%">
+        <el-table-column prop="displayName" label="账号名称" min-width="180">
           <template #default="{ row }">
             <div style="display: flex; align-items: center; gap: 8px;">
               <el-avatar :size="28" :src="row.avatar" />
@@ -51,16 +51,16 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="120">
+        <el-table-column label="状态" min-width="120">
           <template #default="{ row }">
             <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="productCount" label="商品数" sortable width="100" />
-        <el-table-column prop="onSaleCount" label="在售" sortable width="100" />
-        <el-table-column prop="viewCount" label="浏览量" sortable width="100" />
-        <el-table-column prop="favoriteCount" label="收藏数" sortable width="100" />
-        <el-table-column prop="todayReplies" label="今日回复" sortable width="100" />
+        <el-table-column prop="productCount" label="商品数" sortable min-width="100" />
+        <el-table-column prop="onSaleCount" label="在售" sortable min-width="100" />
+        <el-table-column prop="viewCount" label="浏览量" sortable min-width="100" />
+        <el-table-column prop="favoriteCount" label="收藏数" sortable min-width="100" />
+        <el-table-column prop="todayReplies" label="今日回复" sortable min-width="100" />
         <template #empty><el-empty description="暂无账号" /></template>
       </el-table>
     </el-card>
