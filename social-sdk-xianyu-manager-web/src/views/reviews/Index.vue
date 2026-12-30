@@ -31,7 +31,12 @@
               </el-button>
             </div>
           </div>
-          <el-table :data="reviews" stripe v-loading="loading" height="360">
+          <PagedTable
+            :rows="reviews" :loading="loading" :total="reviewsTotal"
+            v-model:page="reviewsPage" v-model:pageSize="reviewsSize"
+            :page-sizes="[20, 50, 100]" height="360" empty-text="暂无评价数据"
+            @page-change="loadReviews" @size-change="onReviewsSize"
+          >
             <el-table-column label="订单号" width="180" show-overflow-tooltip>
               <template #default="{ row }">{{ reviewOrderId(row) }}</template>
             </el-table-column>
@@ -59,7 +64,7 @@
               <template #default="{ row }">{{ reviewCreateTime(row) }}</template>
             </el-table-column>
             <template #empty><el-empty description="暂无评价" /></template>
-          </el-table>
+          </PagedTable>
 
           <!-- 发表评价 -->
           <div class="form-section">
@@ -185,7 +190,12 @@
               </el-button>
             </div>
           </div>
-          <el-table :data="refunds" stripe v-loading="loading" height="360">
+          <PagedTable
+            :rows="refunds" :loading="loading" :total="refundsTotal"
+            v-model:page="refundsPage" v-model:pageSize="refundsSize"
+            :page-sizes="[20, 50, 100]" height="360" empty-text="暂无退款单"
+            @page-change="loadRefunds" @size-change="onRefundsSize"
+          >
             <el-table-column label="订单号" width="180" show-overflow-tooltip>
               <template #default="{ row }">{{ refundOrderId(row) }}</template>
             </el-table-column>
@@ -211,7 +221,7 @@
               </template>
             </el-table-column>
             <template #empty><el-empty description="暂无退款" /></template>
-          </el-table>
+          </PagedTable>
 
           <!-- 申请退款 -->
           <div class="form-section">
@@ -308,6 +318,7 @@
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import PagedTable from '@/components/PagedTable.vue'
 import { Location, StarFilled, Refresh, Search, Check, Promotion, DataAnalysis } from '@element-plus/icons-vue'
 import { reviewOrder, listReviews, getCredit, applyRefund, listRefunds, getRefundDetail } from '@/api/review'
 import { listAccounts } from '@/api/account'
@@ -317,6 +328,16 @@ const accountId = ref(null)
 const accounts = ref([])
 const accountsLoading = ref(false)
 const loading = ref(false)
+// 后端接口本就支持 page/pageSize，此前页面从未传参导致固定停在第 1 页且无法翻页
+const reviewsPage = ref(1)
+const reviewsSize = ref(20)
+const reviewsTotal = ref(0)
+const refundsPage = ref(1)
+const refundsSize = ref(20)
+const refundsTotal = ref(0)
+
+function onReviewsSize() { reviewsPage.value = 1 }
+function onRefundsSize() { refundsPage.value = 1 }
 
 // 评价
 const buyerId = ref('')
@@ -413,9 +434,10 @@ async function loadReviews() {
   if (!accountId.value) return ElMessage.warning('请选账号')
   loading.value = true
   try {
-    const res = await listReviews(accountId.value, buyerId.value)
+    const res = await listReviews(accountId.value, buyerId.value, reviewsPage.value, reviewsSize.value)
     const d = res.data
     reviews.value = extractReviewItems(d)
+    reviewsTotal.value = (d && d.total) ?? (d?.data && d.data.total) ?? reviews.value.length
     if (!reviews.value.length && isMtopFailed(d)) {
       ElMessage.warning(mtopErrorMessage(d))
     }
@@ -493,9 +515,10 @@ async function loadRefunds() {
   if (!accountId.value) return ElMessage.warning('请选账号')
   loading.value = true
   try {
-    const res = await listRefunds(accountId.value, refundStatus.value)
+    const res = await listRefunds(accountId.value, refundStatus.value, refundsPage.value, refundsSize.value)
     const d = res.data
     refunds.value = extractRefundItems(d)
+    refundsTotal.value = (d && d.total) ?? (d?.data && d.data.total) ?? refunds.value.length
     if (!refunds.value.length && isMtopFailed(d)) ElMessage.warning(mtopErrorMessage(d))
   } catch (e) { ElMessage.error('拉退款列表失败: ' + (e?.response?.data?.message || e.message)); refunds.value = [] }
   finally { loading.value = false }
