@@ -73,8 +73,9 @@
           :label="providerLabel(cfg.providerType)"
           :name="cfg.providerType"
         >
+          <!-- 全局策略 -->
           <div v-if="cfg.providerType === 'global'" class="proxy-provider-form">
-            <el-form :model="cfg.config" label-width="180px" size="default">
+            <el-form :model="cfg.config" label-width="140px" size="default">
               <el-form-item label="复用已绑定 IP">
                 <el-switch v-model="cfg.config.reuseBoundIp" />
               </el-form-item>
@@ -83,133 +84,67 @@
               </el-form-item>
               <el-form-item label="直连兜底">
                 <el-switch v-model="cfg.config.directModeAutoFallback" />
-                <el-text v-if="cfg.config.directModeAutoFallback" size="small" type="info" style="margin-left: 12px;">
-                  无代理时不报错，直接走本地网络
-                </el-text>
-                <el-text v-else size="small" type="warning" style="margin-left: 12px;">
-                  无代理时抛异常，必须走代理
+                <el-text size="small" :type="cfg.config.directModeAutoFallback ? 'info' : 'warning'" class="inline-hint">
+                  {{ cfg.config.directModeAutoFallback ? '无代理时不报错，直接走本地网络' : '无代理时抛异常，必须走代理' }}
                 </el-text>
               </el-form-item>
-              <el-form-item>
-                <el-button type="primary" :loading="saving" @click="saveConfig(cfg)">
-                  保存全局配置
-                </el-button>
-              </el-form-item>
+              <div class="proxy-form-actions">
+                <el-button type="primary" :loading="saving" @click="saveConfig(cfg)">保存全局配置</el-button>
+              </div>
             </el-form>
           </div>
 
-          <div v-else class="proxy-provider-form">
-            <el-form :model="cfg.config" label-width="140px" size="default">
+          <!-- 供应商配置：由 PROVIDER_FIELDS 驱动渲染 -->
+          <div v-else-if="fieldsOf(cfg.providerType).length" class="proxy-provider-form">
+            <el-form :model="cfg" label-width="140px" size="default">
               <el-form-item label="启用">
                 <el-switch v-model="cfg.enabled" />
               </el-form-item>
 
-              <template v-if="cfg.providerType === 'abuyun'">
-                <el-form-item label="用户名"><el-input v-model="cfg.config.username" /></el-form-item>
-                <el-form-item label="密码"><el-input v-model="cfg.config.password" show-password /></el-form-item>
-                <el-form-item label="Host"><el-input v-model="cfg.config.host" placeholder="http-dyn.abuyun.com" /></el-form-item>
-                <el-form-item label="Port"><el-input-number v-model="cfg.config.port" :min="1" :max="65535" /></el-form-item>
-              </template>
-
-              <template v-else-if="cfg.providerType === 'smartproxy'">
-                <el-form-item label="用户名"><el-input v-model="cfg.config.username" /></el-form-item>
-                <el-form-item label="密码"><el-input v-model="cfg.config.password" show-password /></el-form-item>
-                <el-form-item label="Host"><el-input v-model="cfg.config.host" placeholder="gate.smartproxy.com" /></el-form-item>
-                <el-form-item label="Port"><el-input-number v-model="cfg.config.port" :min="1" :max="65535" /></el-form-item>
-                <el-form-item label="城市"><el-input v-model="cfg.config.city" placeholder="Shanghai" /></el-form-item>
-              </template>
-
-              <template v-else-if="cfg.providerType === 'qg_tunnel'">
-                <el-form-item label="ApiKey"><el-input v-model="cfg.config.apiKey" show-password /></el-form-item>
-                <el-form-item label="用户名"><el-input v-model="cfg.config.authKey" /></el-form-item>
-                <el-form-item label="密码"><el-input v-model="cfg.config.authPwd" show-password /></el-form-item>
-                <el-form-item label="Host"><el-input v-model="cfg.config.host" /></el-form-item>
-                <el-form-item label="Port"><el-input-number v-model="cfg.config.port" /></el-form-item>
-                <el-form-item label="地区编码"><el-input v-model="cfg.config.areaCode" placeholder="110100" /></el-form-item>
-                <el-form-item label="协议">
-                  <el-radio-group v-model="cfg.config.protocol">
-                    <el-radio-button value="http">HTTP</el-radio-button>
-                    <el-radio-button value="socks5">SOCKS5</el-radio-button>
-                  </el-radio-group>
-                </el-form-item>
-              </template>
-
-              <template v-else-if="cfg.providerType === 'qg_short_lived'">
-                <el-form-item label="ApiKey"><el-input v-model="cfg.config.apiKey" show-password /></el-form-item>
-                <el-form-item label="提取模式">
-                  <el-select v-model="cfg.config.plan">
-                    <el-option value="extract_by_count" label="按量" />
-                    <el-option value="elastic" label="弹性" />
-                    <el-option value="uniform" label="均匀" />
-                    <el-option value="channel" label="渠道" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="地区编码"><el-input v-model="cfg.config.areaCode" /></el-form-item>
-                <el-form-item label="运营商">
-                  <el-select v-model="cfg.config.isp">
-                    <el-option :value="0" label="不筛选" />
-                    <el-option :value="1" label="电信" />
-                    <el-option :value="2" label="移动" />
-                    <el-option :value="3" label="联通" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="去重提取"><el-switch v-model="cfg.config.distinct" /></el-form-item>
-                <el-form-item label="存活秒数"><el-input-number v-model="cfg.config.keepAliveSec" :min="1" /></el-form-item>
-                <el-form-item label="最大延迟(ms)"><el-input-number v-model="cfg.config.maxLatencyMs" :min="0" /></el-form-item>
-              </template>
-
-              <template v-else-if="cfg.providerType === 'kuaidaili_tunnel'">
-                <el-form-item label="SecretId"><el-input v-model="cfg.config.secretId" show-password /></el-form-item>
-                <el-form-item label="SecretKey"><el-input v-model="cfg.config.secretKey" show-password /></el-form-item>
-                <el-form-item label="鉴权方式">
-                  <el-radio-group v-model="cfg.config.authType">
-                    <el-radio-button value="token">TOKEN</el-radio-button>
-                    <el-radio-button value="hmacsha1">HMAC-SHA1</el-radio-button>
-                  </el-radio-group>
-                </el-form-item>
-              </template>
-
-              <template v-else-if="cfg.providerType === 'kuaidaili_private'">
-                <el-form-item label="SecretId"><el-input v-model="cfg.config.secretId" show-password /></el-form-item>
-                <el-form-item label="SecretKey"><el-input v-model="cfg.config.secretKey" show-password /></el-form-item>
-                <el-form-item label="鉴权方式">
-                  <el-radio-group v-model="cfg.config.authType">
-                    <el-radio-button value="token">TOKEN</el-radio-button>
-                    <el-radio-button value="hmacsha1">HMAC-SHA1</el-radio-button>
-                  </el-radio-group>
-                </el-form-item>
-                <el-form-item label="地区编码"><el-input v-model="cfg.config.areaCode" /></el-form-item>
-                <el-form-item label="运营商">
-                  <el-select v-model="cfg.config.isp">
-                    <el-option :value="0" label="不筛选" />
-                    <el-option :value="1" label="电信" />
-                    <el-option :value="2" label="移动" />
-                    <el-option :value="3" label="联通" />
-                  </el-select>
-                </el-form-item>
-                <el-form-item label="去重"><el-switch v-model="cfg.config.distinct" /></el-form-item>
-                <el-form-item label="存活(秒)"><el-input-number v-model="cfg.config.keepAliveSec" :min="1" /></el-form-item>
-              </template>
-
-              <template v-else>
-                <el-text type="warning">未识别供应商类型：{{ cfg.providerType }}</el-text>
-              </template>
-
-              <el-form-item>
-                <el-button type="primary" :loading="saving" @click="saveConfig(cfg)">
-                  保存配置
-                </el-button>
-                <el-button text type="danger" :loading="deleting" @click="deleteConfig(cfg)">
-                  删除
-                </el-button>
+              <el-form-item v-for="f in fieldsOf(cfg.providerType)" :key="f.key" :label="f.label">
+                <el-input
+                  v-if="f.type === 'text'"
+                  v-model="cfg.config[f.key]"
+                  :placeholder="f.placeholder || ''"
+                />
+                <el-input
+                  v-else-if="f.type === 'secret'"
+                  v-model="cfg.config[f.key]"
+                  show-password
+                  :placeholder="f.placeholder || ''"
+                />
+                <el-input-number
+                  v-else-if="f.type === 'number'"
+                  v-model="cfg.config[f.key]"
+                  :min="f.min ?? 0"
+                  :max="f.max"
+                />
+                <el-switch v-else-if="f.type === 'switch'" v-model="cfg.config[f.key]" />
+                <el-select v-else-if="f.type === 'select'" v-model="cfg.config[f.key]">
+                  <el-option v-for="o in f.options" :key="String(o.value)" :value="o.value" :label="o.label" />
+                </el-select>
+                <el-radio-group v-else-if="f.type === 'radio'" v-model="cfg.config[f.key]">
+                  <el-radio-button v-for="o in f.options" :key="String(o.value)" :value="o.value">
+                    {{ o.label }}
+                  </el-radio-button>
+                </el-radio-group>
+                <div v-if="f.hint" class="field-hint">{{ f.hint }}</div>
               </el-form-item>
+
+              <div class="proxy-form-actions">
+                <el-button type="primary" :loading="saving" @click="saveConfig(cfg)">保存配置</el-button>
+                <span class="spacer" />
+                <el-button text type="danger" :loading="deleting" @click="deleteConfig(cfg)">删除</el-button>
+              </div>
             </el-form>
           </div>
+
+          <el-text v-else type="warning">未识别供应商类型：{{ cfg.providerType }}</el-text>
         </el-tab-pane>
       </el-tabs>
 
       <!-- 余额、绑定列表 -->
-      <el-row :gutter="16" style="margin-top: 16px;">
+      <el-row :gutter="16" class="proxy-panels">
         <el-col :span="12">
           <el-card shadow="hover" class="mini-panel">
             <div class="card-head">
@@ -285,6 +220,67 @@ import {
   FirstAidKit, Plus, Coin
 } from '@element-plus/icons-vue'
 import * as proxyApi from '@/api/proxy'
+
+/* ===== 供应商字段 schema：新增/调整供应商只改这里，模板不再逐字段复制 ===== */
+const ISP_OPTIONS = [
+  { value: 0, label: '不筛选' }, { value: 1, label: '电信' },
+  { value: 2, label: '移动' }, { value: 3, label: '联通' }
+]
+const AUTH_TYPE_OPTIONS = [{ value: 'token', label: 'TOKEN' }, { value: 'hmacsha1', label: 'HMAC-SHA1' }]
+
+const PROVIDER_FIELDS = {
+  abuyun: [
+    { key: 'username', label: '用户名', type: 'text' },
+    { key: 'password', label: '密码', type: 'secret' },
+    { key: 'host', label: 'Host', type: 'text', placeholder: 'http-dyn.abuyun.com' },
+    { key: 'port', label: 'Port', type: 'number', min: 1, max: 65535 }
+  ],
+  smartproxy: [
+    { key: 'username', label: '用户名', type: 'text' },
+    { key: 'password', label: '密码', type: 'secret' },
+    { key: 'host', label: 'Host', type: 'text', placeholder: 'gate.smartproxy.com' },
+    { key: 'port', label: 'Port', type: 'number', min: 1, max: 65535 },
+    { key: 'city', label: '城市', type: 'text', placeholder: 'Shanghai' }
+  ],
+  qg_tunnel: [
+    { key: 'apiKey', label: 'ApiKey', type: 'secret' },
+    { key: 'authKey', label: '用户名', type: 'text' },
+    { key: 'authPwd', label: '密码', type: 'secret' },
+    { key: 'host', label: 'Host', type: 'text' },
+    { key: 'port', label: 'Port', type: 'number', min: 1, max: 65535 },
+    { key: 'areaCode', label: '地区编码', type: 'text', placeholder: '110100' },
+    { key: 'protocol', label: '协议', type: 'radio',
+      options: [{ value: 'http', label: 'HTTP' }, { value: 'socks5', label: 'SOCKS5' }] }
+  ],
+  qg_short_lived: [
+    { key: 'apiKey', label: 'ApiKey', type: 'secret' },
+    { key: 'plan', label: '提取模式', type: 'select', options: [
+      { value: 'extract_by_count', label: '按量' }, { value: 'elastic', label: '弹性' },
+      { value: 'uniform', label: '均匀' }, { value: 'channel', label: '渠道' }
+    ] },
+    { key: 'areaCode', label: '地区编码', type: 'text' },
+    { key: 'isp', label: '运营商', type: 'select', options: ISP_OPTIONS },
+    { key: 'distinct', label: '去重提取', type: 'switch' },
+    { key: 'keepAliveSec', label: '存活秒数', type: 'number', min: 1 },
+    { key: 'maxLatencyMs', label: '最大延迟(ms)', type: 'number', min: 0 }
+  ],
+  kuaidaili_tunnel: [
+    { key: 'secretId', label: 'SecretId', type: 'secret' },
+    { key: 'secretKey', label: 'SecretKey', type: 'secret' },
+    { key: 'authType', label: '鉴权方式', type: 'radio', options: AUTH_TYPE_OPTIONS }
+  ],
+  kuaidaili_private: [
+    { key: 'secretId', label: 'SecretId', type: 'secret' },
+    { key: 'secretKey', label: 'SecretKey', type: 'secret' },
+    { key: 'authType', label: '鉴权方式', type: 'radio', options: AUTH_TYPE_OPTIONS },
+    { key: 'areaCode', label: '地区编码', type: 'text' },
+    { key: 'isp', label: '运营商', type: 'select', options: ISP_OPTIONS },
+    { key: 'distinct', label: '去重', type: 'switch' },
+    { key: 'keepAliveSec', label: '存活(秒)', type: 'number', min: 1 }
+  ]
+}
+
+const fieldsOf = (type) => PROVIDER_FIELDS[type] || []
 
 const activeTab = ref('global')
 const configs = ref([])
@@ -462,4 +458,17 @@ onMounted(loadAll)
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-lg);
 }
+
+.inline-hint { margin-left: var(--space-3); }
+.field-hint { font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.proxy-form-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+}
+.proxy-form-actions .spacer { margin-left: auto; }
+.proxy-panels { margin-top: var(--space-4); }
 </style>
