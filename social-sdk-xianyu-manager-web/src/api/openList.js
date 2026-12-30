@@ -52,6 +52,10 @@ export const getOpenListDriverSchema = (driver) => api.get('/cloud-storage/openl
 export const createOpenListStorage = (body) => api.post('/cloud-storage/openlist/storages', body)
 export const updateOpenListStorage = (body) => api.post('/cloud-storage/openlist/storages/update', body)
 
+export const enableAllOpenListStorages = () => api.post('/cloud-storage/openlist/storages/enable-all')
+export const disableAllOpenListStorages = () => api.post('/cloud-storage/openlist/storages/disable-all')
+export const importOpenListStorages = (items) => api.post('/cloud-storage/openlist/storages/import', items)
+
 export const listStorageAccounts = (accountId) => api.get('/cloud-storage/accounts', { params: accountId ? { accountId } : {} })
 export const getStorageAccount = (id) => api.get(`/cloud-storage/accounts/${id}`)
 export const deleteStorageAccount = (id) => api.delete(`/cloud-storage/accounts/${id}`)

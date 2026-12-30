@@ -311,6 +311,16 @@ public class OpenListClient {
         return get("/api/admin/driver/list");
     }
 
+    /** POST /api/admin/storage/enable_all — 全部启用挂载 */
+    public String enableAllStorages() throws IOException {
+        return post("/api/admin/storage/enable_all");
+    }
+
+    /** POST /api/admin/storage/disable_all — 全部停用挂载 */
+    public String disableAllStorages() throws IOException {
+        return post("/api/admin/storage/disable_all");
+    }
+
     private static String enc(String v) {
         try {
             return URLEncoder.encode(v, "UTF-8");

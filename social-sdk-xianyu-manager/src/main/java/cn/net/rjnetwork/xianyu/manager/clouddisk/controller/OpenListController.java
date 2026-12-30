@@ -245,6 +245,63 @@ public class OpenListController {
         }
     }
 
+    /**
+     * POST /api/cloud-storage/openlist/storages/enable-all — 全部启用挂载
+     */
+    @PostMapping("/storages/enable-all")
+    public ApiResponse<String> enableAllStorages() {
+        try {
+            return ApiResponse.ok(openListClient.enableAllStorages());
+        } catch (IOException e) {
+            return ApiResponse.error("全部启用失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * POST /api/cloud-storage/openlist/storages/disable-all — 全部停用挂载
+     */
+    @PostMapping("/storages/disable-all")
+    public ApiResponse<String> disableAllStorages() {
+        try {
+            return ApiResponse.ok(openListClient.disableAllStorages());
+        } catch (IOException e) {
+            return ApiResponse.error("全部停用失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * POST /api/cloud-storage/openlist/storages/import — 导入挂载配置（导出产物可直接回灌）
+     * <p>逐条调用 create：去掉 id、把列表里的 addition 归位成 config，单条失败不影响其余。</p>
+     */
+    @PostMapping("/storages/import")
+    public ApiResponse<Map<String, Object>> importStorages(@RequestBody List<Map<String, Object>> items) {
+        int created = 0;
+        List<String> errors = new ArrayList<>();
+        if (items == null || items.isEmpty()) {
+            return ApiResponse.badRequest("导入内容为空");
+        }
+        for (Map<String, Object> raw : items) {
+            try {
+                Map<String, Object> body = new LinkedHashMap<>(raw);
+                body.remove("id");
+                body.remove("modified");
+                body.remove("status");
+                if (!body.containsKey("config") && body.containsKey("addition")) {
+                    body.put("config", body.remove("addition"));
+                }
+                openListClient.createStorage(body);
+                created++;
+            } catch (Exception e) {
+                errors.add(String.valueOf(raw.get("mount_path")) + " -> " + e.getMessage());
+            }
+        }
+        Map<String, Object> data = new LinkedHashMap<>();
+        data.put("created", created);
+        data.put("failed", errors.size());
+        data.put("errors", errors.size() > 5 ? errors.subList(0, 5) : errors);
+        return ApiResponse.ok(data);
+    }
+
     @GetMapping("/drivers")
     public ApiResponse<String> getDriverInfo(@RequestParam String driver) {
         try {

@@ -140,12 +140,18 @@
           <el-input v-model="storageFilter.name" size="small" placeholder="按挂载路径搜索" clearable style="width:180px" @keyup.enter="storagePage=1;loadStorages()" />
           <el-input v-model="storageFilter.driver" size="small" placeholder="按驱动搜索" clearable style="width:150px" @keyup.enter="storagePage=1;loadStorages()" />
           <el-button size="small" :loading="storageLoading" @click="loadStorages">查询</el-button>
+          <el-button size="small" @click="batchEnable(true)">全部启用</el-button>
+          <el-button size="small" @click="batchEnable(false)">全部停用</el-button>
+          <el-button size="small" @click="exportStorages">导出配置</el-button>
+          <el-button size="small" @click="importDialog = true">导入配置</el-button>
+          <el-button size="small" type="danger" :disabled="!storageSelection.length" :loading="batchBusy" @click="batchDelete">删除选中 {{ storageSelection.length }}</el-button>
           <span class="hint-inline">共 {{ storageTotal }} 个挂载</span>
         </div>
 
-        <el-table :data="storages" v-loading="storageLoading" size="small" max-height="440">
+        <el-table :data="storages" v-loading="storageLoading" size="small" max-height="440" @selection-change="storageSelection = $event">
+          <el-table-column type="selection" width="42" />
           <el-table-column prop="id" label="ID" width="70" />
-          <el-table-column prop="driver" label="驱动" min-width="130" />
+          <el-table-column label="驱动" min-width="150"><template #default="{ row }"><span>{{ driverLabel(row.driver) }}</span><span class="drv-eng"> {{ row.driver }}</span></template></el-table-column>
           <el-table-column prop="mount_path" label="挂载路径" min-width="160" show-overflow-tooltip />
           <el-table-column prop="order" label="排序" width="72" />
           <el-table-column label="状态" width="96">
@@ -180,7 +186,7 @@
           <el-form label-width="190px" label-position="right" size="small">
             <el-form-item label="驱动" required>
               <el-select v-model="storageForm.driver" filterable :disabled="!!storageForm.id" style="width:280px" @change="onDriverChange">
-                <el-option v-for="d in driverNames" :key="d" :label="d" :value="d" />
+                <el-option v-for="d in driverNames" :key="d" :label="driverLabel(d) + ' （' + d + '）'" :value="d" />
               </el-select>
             </el-form-item>
             <el-form-item v-for="f in schemaFields" :key="f.name" :label="f.label">
@@ -196,11 +202,37 @@
               <div v-if="f.required && isEmptyVal(storageForm.values[f.name])" class="field-warn">此项为必填</div>
             </el-form-item>
             <el-form-item label="启用"><el-switch v-model="storageForm.disabled" :active-value="false" :inactive-value="true" /></el-form-item>
+
+            <el-collapse v-if="schemaFields.length" class="adv">
+              <el-collapse-item title="高级设置（对齐 OpenList 后台挂载项）" name="adv">
+                <el-form-item v-for="k in ADV_FIELDS" :key="k.name" :label="k.label">
+                  <el-switch v-if="k.type === 'bool'" v-model="storageForm.adv[k.name]" />
+                  <el-input v-else-if="k.type === 'number'" v-model="storageForm.adv[k.name]" :placeholder="String(k.default)" />
+                  <el-select v-else-if="k.type === 'select'" v-model="storageForm.adv[k.name]" clearable>
+                    <el-option v-for="o in k.options" :key="o" :label="o" :value="o" />
+                  </el-select>
+                  <el-input v-else-if="k.type === 'text'" v-model="storageForm.adv[k.name]" type="textarea" :rows="2" />
+                  <el-input v-else v-model="storageForm.adv[k.name]" :placeholder="String(k.default)" />
+                  <div v-if="k.help" class="field-help">{{ k.help }}</div>
+                </el-form-item>
+              </el-collapse-item>
+            </el-collapse>
           </el-form>
         </div>
         <template #footer>
           <el-button size="small" @click="storageDialog = false">取消</el-button>
           <el-button size="small" type="primary" :loading="savingStorage" @click="saveStorage">保存</el-button>
+        </template>
+      </el-dialog>
+
+      <el-dialog v-model="importDialog" title="导入挂载配置" width="620px">
+        <div class="field-help">粘贴导出的 JSON 数组，或选择导出的 .json 文件。已存在的同名挂载会作为失败项跳过。</div>
+        <el-input v-model="importText" type="textarea" :rows="10" placeholder='[{"mount_path":"/x","driver":"Local","config":{...}}]' />
+        <input ref="importFileEl" type="file" accept="application/json,.json" style="display:none" @change="onImportFile" />
+        <template #footer>
+          <el-button size="small" @click="importFileEl && importFileEl.click()">选择文件</el-button>
+          <el-button size="small" @click="importDialog = false">取消</el-button>
+          <el-button size="small" type="primary" :loading="importing" @click="runImport">导入</el-button>
         </template>
       </el-dialog>
     </el-tabs>
@@ -217,6 +249,7 @@ import {
   getOpenListProgress, listStorages, deleteStorage, enableStorage, disableStorage,
   listOpenListStoragesPaged, getOpenListStorage, loadAllOpenListStorages,
   listAllOpenListDrivers, getOpenListDriverSchema, createOpenListStorage, updateOpenListStorage,
+  enableAllOpenListStorages, disableAllOpenListStorages, importOpenListStorages,
   listOpenListFiles, uploadOpenListFile, deleteOpenListFile,
   openListMkdir, openListRename, openListRawUrl, openListDownloadUrl
 } from '@/api/openList'
@@ -391,7 +424,7 @@ const schemaFields = ref([])
 const schemaLoading = ref(false)
 const storageDialog = ref(false)
 const savingStorage = ref(false)
-const storageForm = reactive({ id: null, driver: '', disabled: true, values: {} })
+const storageForm = reactive({ id: null, driver: '', disabled: true, values: {}, adv: blankAdv() })
 
 const COMMON_TOP = ['mount_path', 'order']
 
@@ -425,6 +458,120 @@ async function loadStorages() {
     ElMessage.error('读取挂载列表失败：' + (err?.message || err))
     storages.value = []; storageTotal.value = 0
   } finally { storageLoading.value = false }
+}
+
+const DRIVER_CN = {
+  BaiduNetdisk: '百度网盘', AliyundriveOpen: '阿里云盘 Open', AliyundriveV2: '阿里云盘 V2',
+  Quark: '夸克网盘', '115 Cloud': '115 Cloud', '115 Cloud': '115 Cloud', '115 Open': '115 Open',
+  GoogleDrive: '谷歌云盘', OneDrive: 'OneDrive', '123 Pan': '123 网盘', '123Pan': '123 网盘',
+  Thunder: '迅雷网盘', XunLei: '迅雷网盘', S3: 'S3 对象存储', WebDAV: 'WebDAV', FTP: 'FTP',
+  SFTP: 'SFTP', SMB: 'SMB', Local: '本地存储', Teambition: 'Teambition', PikPak: 'PikPak',
+  Terabox: '国际版迅雷', Mopan: '魔盘', OnList: 'OnList', URL: 'URL 聚合', Encry: '加密层',
+  Imgbox: 'Imgbox', SmStorage: 'SM.MS', Pgsql: 'PostgreSQL', OneDriveV2: 'OneDrive V2',
+  OneDriveApp: 'OneDrive (App)', 'OpenAlist': 'OpenAlist', AlistV2: 'Alist V2', PanguPan: '盘古网盘',
+  Cloudreve1: 'Cloudreve 1', Cloudreve2: 'Cloudreve 2', Cloudreve3: 'Cloudreve 3',
+  Seafile: 'Seafile', Dav: 'WebDAV (旧)', Dropbox: 'Dropbox', YandexDisk: 'Yandex 磁盘',
+  Halcyon: 'Halcyon', 'offtp': 'OFFTP', 'pans': '盘古网盘', 'alias': '别名聚合', Alias: '别名聚合'
+}
+const driverLabel = (d) => DRIVER_CN[d] || d
+
+const ADV_FIELDS = [
+  { name: 'web_proxy', label: 'WebDAV 代理策略外流量', type: 'bool', default: false },
+  { name: 'webdav_policy', label: 'WebDAV 策略', type: 'select', default: 'native_proxy', options: ['302_url', 'use_proxy_url', 'native_proxy'] },
+  { name: 'direct_link', label: '直链', type: 'bool', default: false, help: '直接返回源地址，跳过 302 中转页' },
+  { name: 'readonly', label: '只读', type: 'bool', default: false },
+  { name: 'offset', label: '接口偏移', type: 'number', default: 0 },
+  { name: 'cache_expiration', label: '缓存过期(秒)', type: 'number', default: 0 },
+  { name: 'sorter_regex', label: '排序正则', type: 'string', default: '^(?i)\d+\..+$' },
+  { name: 'extract_folder', label: '解包文件夹', type: 'select', default: '', options: ['', 'first', 'never', 'always'] },
+  { name: 'disable_index', label: '取消索引', type: 'bool', default: false },
+  { name: 'other', label: '其他配置 JSON', type: 'text', default: '' }
+]
+const storageSelection = ref([])
+const batchBusy = ref(false)
+const importDialog = ref(false)
+const importText = ref('')
+const importing = ref(false)
+const importFileEl = ref(null)
+
+function blankAdv() {
+  const o = {}
+  for (const k of ADV_FIELDS) o[k.name] = k.type === 'bool' ? !!k.default : (k.default ?? '')
+  return o
+}
+
+async function batchEnable(on) {
+  const r = unwrap(await (on ? enableAllOpenListStorages() : disableAllOpenListStorages()).catch((e) => ({ message: e?.message })))
+  if (r?.code !== undefined && r.code !== 200) return ElMessage.error(r.message || '操作失败')
+  ElMessage.success(on ? '已启用全部挂载' : '已停用全部挂载')
+  loadStorages()
+}
+
+async function batchDelete() {
+  try {
+    await ElMessageBox.confirm(`删除选中的 ${storageSelection.value.length} 个挂载？不影响源数据。`, '确认批量删除', { type: 'warning' })
+  } catch { return }
+  batchBusy.value = true
+  let ok = 0, fail = 0
+  for (const row of storageSelection.value) {
+    const r = unwrap(await deleteStorage(row.id).catch(() => ({ code: -1 })))
+    r?.code !== undefined && r.code !== 200 ? fail++ : ok++
+  }
+  batchBusy.value = false
+  storageSelection.value = []
+  ElMessage[fail ? 'warning' : 'success'](`已删除 ${ok} 个${fail ? `，失败 ${fail} 个` : ''}`)
+  loadStorages()
+}
+
+async function exportStorages() {
+  try {
+    const raw = unwrap(await listOpenListStoragesPaged({ page: 1, perPage: 500 }))
+    const list = raw?.data?.content || []
+    if (!list.length) return ElMessage.warning('没有可导出的挂载')
+    const slim = list.map((x) => ({
+      mount_path: x.mount_path, driver: x.driver, order: x.order, disabled: isDisabled(x),
+      config: x.addition || x.config || {}, other: x.other ?? '', web_proxy: !!x.web_proxy,
+      direct_link: !!x.direct_link, readonly: !!x.readonly, offset: x.offset || 0,
+      cache_expiration: x.cache_expiration || 0, sorter_regex: x.sorter_regex ?? '',
+      extract_folder: x.extract_folder ?? '', disable_index: !!x.disable_index
+    }))
+    const url = URL.createObjectURL(new Blob([JSON.stringify(slim, null, 2)], { type: 'application/json' }))
+    const el = document.createElement('a')
+    el.href = url
+    el.download = 'openlist-storages.json'
+    el.click()
+    URL.revokeObjectURL(url)
+    ElMessage.success(`已导出 ${slim.length} 个挂载`)
+  } catch (e) {
+    ElMessage.error('导出失败：' + (e?.message || e))
+  }
+}
+
+function onImportFile(ev) {
+  const file = ev.target.files && ev.target.files[0]
+  if (!file) return
+  const reader = new FileReader()
+  reader.onload = () => { importText.value = String(reader.result || '') }
+  reader.onerror = () => ElMessage.error('文件读取失败')
+  reader.readAsText(file, 'utf-8')
+  ev.target.value = ''
+}
+
+async function runImport() {
+  let items
+  try {
+    const parsed = JSON.parse(importText.value)
+    items = Array.isArray(parsed) ? parsed : [parsed]
+  } catch { return ElMessage.error('JSON 解析失败，请粘贴导出的完整数组') }
+  importing.value = true
+  const r = unwrap(await importOpenListStorages(items).catch((e) => ({ message: e?.message })))
+  importing.value = false
+  const dd = r?.data ?? r
+  if (r?.code !== undefined && r.code !== 200) return ElMessage.error(r.message || '导入失败')
+  importDialog.value = false
+  importText.value = ''
+  ElMessage.success(`导入完成：成功 ${dd?.created ?? 0}，失败 ${dd?.failed ?? 0}${dd?.errors?.length ? '（' + dd.errors[0] + '）' : ''}`)
+  loadStorages()
 }
 
 async function reloadAll() {
@@ -499,6 +646,7 @@ async function openCreate() {
   storageForm.driver = ''
   storageForm.disabled = true
   storageForm.values = {}
+  storageForm.adv = blankAdv()
   schemaFields.value = []
   storageDialog.value = true
   await ensureDrivers()
@@ -509,6 +657,10 @@ async function openEdit(row) {
   storageForm.driver = row.driver
   storageForm.disabled = isDisabled(row)
   storageForm.values = {}
+  storageForm.adv = blankAdv()
+  for (const k of ADV_FIELDS) {
+    if (k.name in row) storageForm.adv[k.name] = k.type === 'bool' ? !!row[k.name] : (row[k.name] ?? storageForm.adv[k.name])
+  }
   storageDialog.value = true
   await ensureDrivers()
   await loadSchema(row.driver)
@@ -548,6 +700,11 @@ async function saveStorage() {
     disabled: storageForm.disabled,
     config
   }
+  for (const k of ADV_FIELDS) {
+    const v = storageForm.adv[k.name]
+    body[k.name] = k.type === 'number' ? Number(v || 0) : v
+  }
+  if (body.other === '' || body.other === null) delete body.other
   if (storageForm.id) body.id = storageForm.id
   savingStorage.value = true
   try {
@@ -614,4 +771,6 @@ onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 .muted { color: var(--text-3, #888); }
 .field-help { color: var(--text-3, #888); font-size: 12px; line-height: 1.5; }
 .field-warn { color: var(--el-color-danger, #f56c6c); font-size: 12px; }
+.drv-eng { color: var(--text-3, #888); font-size: 11px; }
+.adv { margin: 6px 0 0 190px; width: calc(100% - 190px); }
 </style>

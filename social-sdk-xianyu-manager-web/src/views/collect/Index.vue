@@ -132,7 +132,7 @@
           :page-sizes="[20, 50, 100]" height="420" empty-text="暂无关注"
           @page-change="loadFollows" @size-change="onFollowsSize"
         >
-          <el-table-column label="名称" min-width="200" show-overflow-tooltip">
+          <el-table-column label="名称" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">
               <span>{{ row.targetName || row.targetId }}</span>
             </template>
@@ -185,7 +185,7 @@
           :page-sizes="[20, 50, 100]" height="420" empty-text="暂无开启跟踪的商品"
           @page-change="loadTracking" @size-change="onTrackingSize"
         >
-          <el-table-column label="商品" min-width="200" show-overflow-tooltip">
+          <el-table-column label="商品" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">
               <a class="item-link" @click.prevent="openItem(row)">{{ row.targetName || row.targetId }}</a>
             </template>
@@ -254,7 +254,7 @@
               <el-tag size="small" :type="eventColor(row.eventType)">{{ eventTypeLabel(row.eventType) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="对象" min-width="180" show-overflow-tooltip">
+          <el-table-column label="对象" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">{{ row.targetName || row.targetId }}</template>
           </el-table-column>
           <el-table-column label="变化" width="160">
@@ -267,7 +267,7 @@
               <span v-else class="cell-dim">-</span>
             </template>
           </el-table-column>
-          <el-table-column label="说明" min-width="180" show-overflow-tooltip">
+          <el-table-column label="说明" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">
               <span v-if="row.message">{{ row.message }}</span>
               <span v-else class="cell-dim">-</span>
