@@ -18,6 +18,11 @@ public class OpenListClient {
         this.properties = properties;
     }
 
+    /**
+     * OpenList 的 Authorization 头要求<b>裸 token</b>。
+     * 实测：{@code Authorization: <token>} 返回 200；
+     * {@code Authorization: Bearer <token>} 返回 401 {"message":"token is invalidated"}。
+     */
     private String getBaseUrl() {
         return stripTrailingSlash(properties.getUrl());
     }
@@ -158,7 +163,7 @@ public class OpenListClient {
         String url = getBaseUrl() + "/api/fs/download?path=" + URLEncoder.encode(path, "UTF-8");
         URL u = new URL(url);
         HttpURLConnection conn = (HttpURLConnection) u.openConnection();
-        conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        conn.setRequestProperty("Authorization", requireToken());
         conn.setRequestMethod("GET");
         conn.setConnectTimeout(30000);
         conn.setReadTimeout(120000);
@@ -187,7 +192,7 @@ public class OpenListClient {
         HttpURLConnection conn = (HttpURLConnection) u.openConnection();
         conn.setRequestMethod("PUT");
         conn.setDoOutput(true);
-        conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        conn.setRequestProperty("Authorization", requireToken());
         conn.setRequestProperty("Content-Type", "application/octet-stream");
         conn.setConnectTimeout(30000);
         conn.setReadTimeout(120000);
@@ -274,7 +279,7 @@ public class OpenListClient {
         URL u = new URL(getBaseUrl() + endpoint);
         HttpURLConnection conn = (HttpURLConnection) u.openConnection();
         conn.setRequestMethod("GET");
-        conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        conn.setRequestProperty("Authorization", requireToken());
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(30000);
         return readResponse(conn);
@@ -284,7 +289,7 @@ public class OpenListClient {
         URL u = new URL(getBaseUrl() + endpoint);
         HttpURLConnection conn = (HttpURLConnection) u.openConnection();
         conn.setRequestMethod("POST");
-        conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        conn.setRequestProperty("Authorization", requireToken());
         conn.setDoOutput(true);
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(30000);
@@ -302,7 +307,7 @@ public class OpenListClient {
         // 表现为 java.lang.StackOverflowError（Handler dispatch failed），
         // OpenList 所有文件/存储接口因此从未可用。
         if (!endpoint.startsWith("/api/auth/")) {
-            conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+            conn.setRequestProperty("Authorization", requireToken());
         }
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(30000);
@@ -321,7 +326,7 @@ public class OpenListClient {
         conn.setRequestMethod("PUT");
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        conn.setRequestProperty("Authorization", requireToken());
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(30000);
 
@@ -339,7 +344,7 @@ public class OpenListClient {
         conn.setRequestMethod("DELETE");
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        conn.setRequestProperty("Authorization", requireToken());
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(30000);
 
