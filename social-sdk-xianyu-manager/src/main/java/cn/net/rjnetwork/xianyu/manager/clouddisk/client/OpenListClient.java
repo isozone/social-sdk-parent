@@ -359,6 +359,57 @@ public class OpenListClient {
         }
     }
 
+    // ============== 站点设置 / 用户管理（OpenList v4.2.9 实测路由） ==============
+
+    /** GET /api/admin/setting/list?sgid=-1 — 全部分组设置项（含 type/options/help/group 元数据） */
+    public String listSettings(int sgid) throws IOException {
+        return get("/api/admin/setting/list?sgid=" + sgid);
+    }
+
+    /**
+     * POST /api/admin/setting/save — 批量保存设置
+     * <p>该版本 body 必须是 SettingItem <b>数组</b>；实测传对象会报
+     * {@code []model.SettingItem: decode slice}。list 返回的 flag 字段名在此保留原样。</p>
+     */
+    public String saveSettings(java.util.List<java.util.Map<String, Object>> items) throws IOException {
+        return postJsonBody("/api/admin/setting/save", items);
+    }
+
+    /** POST /api/admin/setting/delete — 删除自定义设置项（body {"key":...}） */
+    public String deleteSetting(String key) throws IOException {
+        java.util.Map<String, Object> req = new java.util.LinkedHashMap<>();
+        req.put("key", key);
+        return postJson("/api/admin/setting/delete", req);
+    }
+
+    /** GET /api/admin/user/list — 用户分页列表 */
+    public String listUsers(int page, int perPage) throws IOException {
+        return get("/api/admin/user/list?page=" + page + "&per_page=" + perPage);
+    }
+
+    /** GET /api/admin/user/get?id= — 单个用户（响应含 password 哈希，出口需过滤） */
+    public String getUser(long id) throws IOException {
+        return get("/api/admin/user/get?id=" + id);
+    }
+
+    /** POST /api/admin/user/create */
+    public String createUser(java.util.Map<String, Object> user) throws IOException {
+        return postJson("/api/admin/user/create", user);
+    }
+
+    /** POST /api/admin/user/update */
+    public String updateUser(java.util.Map<String, Object> user) throws IOException {
+        return postJson("/api/admin/user/update", user);
+    }
+
+    /**
+     * POST /api/admin/user/delete?id= — 删除用户
+     * <p>实测 id 走 query，body 里的 id 会被忽略并报 {@code strconv.Atoi parsing ""}。</p>
+     */
+    public String deleteUser(long id) throws IOException {
+        return post("/api/admin/user/delete?id=" + id);
+    }
+
     // ============== HTTP 底层 ==============
 
     private String get(String endpoint) throws IOException {
@@ -383,6 +434,11 @@ public class OpenListClient {
     }
 
     private String postJson(String endpoint, Map<String, ?> body) throws IOException {
+        return postJsonBody(endpoint, body);
+    }
+
+    /** 可发送对象或数组的 JSON POST（setting/save 需要数组体） */
+    private String postJsonBody(String endpoint, Object body) throws IOException {
         URL u = new URL(getBaseUrl() + endpoint);
         HttpURLConnection conn = (HttpURLConnection) u.openConnection();
         conn.setRequestMethod("POST");

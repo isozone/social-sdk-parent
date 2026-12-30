@@ -287,6 +287,109 @@
           <el-button size="small" type="primary" :loading="importing" @click="runImport">导入</el-button>
         </template>
       </el-dialog>
+      <!-- ============ 5. 站点设置 ============ -->
+      <el-tab-pane label="站点设置" name="settings">
+        <div class="toolbar">
+          <el-select v-model="settingGroup" size="small" style="width:150px" @change="settingPage = 1">
+            <el-option label="全部分组" :value="-1" />
+            <el-option v-for="g in settingGroups" :key="g" :label="'分组 ' + g" :value="g" />
+          </el-select>
+          <el-input v-model="settingSearch" size="small" placeholder="按 key 搜索" clearable style="width:200px" @input="settingPage = 1" />
+          <el-button size="small" :loading="settingsLoading" @click="loadSettings">刷新</el-button>
+          <el-button size="small" type="primary" :disabled="!changedCount" :loading="savingSettings" @click="submitSettings">保存修改 {{ changedCount ? '(' + changedCount + ')' : '' }}</el-button>
+          <el-button size="small" :disabled="!changedCount" @click="discardSettings">放弃</el-button>
+          <span class="hint-inline">共 {{ filteredSettings.length }} 项</span>
+        </div>
+        <div class="st-tip">
+          设置项、类型与 help 全部来自 OpenList 的 setting/list，未做人工维护清单。
+          保存只提交<b>已改动</b>的项（数组体，实测 v4.2.9 走 /api/admin/setting/save）。
+        </div>
+
+        <el-table :data="pagedSettings" v-loading="settingsLoading" size="small" max-height="520">
+          <el-table-column prop="key" label="键" min-width="220" show-overflow-tooltip />
+          <el-table-column label="值" min-width="320">
+            <template #default="{ row }">
+              <el-select v-if="row.type === 'select'" v-model="row.value" size="small" style="width:100%">
+                <el-option v-for="o in row.optList" :key="o" :label="o" :value="o" />
+              </el-select>
+              <el-switch v-else-if="row.type === 'bool'" :model-value="row.value === 'true'" @update:model-value="(v) => (row.value = v ? 'true' : 'false')" />
+              <el-input v-else-if="row.type === 'text'" v-model="row.value" type="textarea" :rows="1" size="small" />
+              <el-input v-else-if="row.type === 'password'" v-model="row.value" type="password" show-password size="small" />
+              <el-input v-else v-model="row.value" size="small" :placeholder="row.type" />
+              <div v-if="row.help" class="field-help">{{ row.help }}</div>
+            </template>
+          </el-table-column>
+          <el-table-column prop="type" label="类型" width="92" />
+          <el-table-column prop="group" label="分组" width="72" />
+          <el-table-column label="" width="80">
+            <template #default="{ row }"><el-tag v-if="isChanged(row.key)" size="small" type="warning">已改</el-tag></template>
+          </el-table-column>
+        </el-table>
+
+        <el-pagination class="pager" layout="prev, pager, next, total" :total="filteredSettings.length"
+          v-model:current-page="settingPage" :page-size="settingPageSize" size="small" />
+      </el-tab-pane>
+
+      <!-- ============ 6. 用户管理 ============ -->
+      <el-tab-pane label="用户管理" name="users">
+        <div class="toolbar">
+          <el-button type="primary" size="small" @click="openUserCreate">新建用户</el-button>
+          <el-button size="small" :loading="usersLoading" @click="loadUsers">刷新</el-button>
+          <span class="hint-inline">共 {{ userTotal }} 个用户</span>
+        </div>
+        <div class="st-tip">
+          该 OpenList 版本<b>没有</b> token 管理接口（实测 /api/admin/user/token 与 del_token 均无路由）。
+          要强制某用户重新登录，可行做法是改其密码；下面不提供假的 token 操作。
+        </div>
+
+        <el-table :data="users" v-loading="usersLoading" size="small" max-height="460">
+          <el-table-column prop="id" label="ID" width="66" />
+          <el-table-column prop="username" label="用户名" min-width="140" />
+          <el-table-column label="角色" width="130">
+            <template #default="{ row }">{{ roleLabel(row.role) }}</template>
+          </el-table-column>
+          <el-table-column prop="permission" label="权限位" width="86" />
+          <el-table-column label="状态" width="92">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.disabled ? 'info' : 'success'">{{ row.disabled ? '已禁用' : '正常' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column prop="base_path" label="根路径" min-width="120" show-overflow-tooltip />
+          <el-table-column label="操作" width="200" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" size="small" @click="openUserEdit(row)">编辑</el-button>
+              <el-button link size="small" @click="toggleUser(row)">{{ row.disabled ? '启用' : '禁用' }}</el-button>
+              <el-button link type="danger" size="small" @click="removeUser(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-pagination class="pager" layout="prev, pager, next, total, sizes" :total="userTotal"
+          v-model:current-page="userPage" v-model:page-size="userPerPage" :page-sizes="[10,20,50]"
+          size="small" @current-change="loadUsers" @size-change="userPage = 1; loadUsers()" />
+      </el-tab-pane>
+
+      <el-dialog v-model="userDialog" :title="userForm.id ? '编辑用户 #' + userForm.id : '新建用户'" width="520px">
+        <el-form label-width="96px" size="small">
+          <el-form-item label="用户名" required><el-input v-model="userForm.username" :disabled="!!userForm.id" /></el-form-item>
+          <el-form-item :label="userForm.id ? '新密码' : '密码'" :required="!userForm.id">
+            <el-input v-model="userForm.password" type="password" show-password :placeholder="userForm.id ? '留空表示不修改' : '必填'" />
+          </el-form-item>
+          <el-form-item label="角色">
+            <el-select v-model="userForm.role" style="width:100%">
+              <el-option v-for="r in ROLES" :key="r.value" :label="r.label + '（' + r.value + '）'" :value="r.value" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="权限位"><el-input v-model="userForm.permission" placeholder="0 = 使用默认，1 = 仅只读" /></el-form-item>
+          <el-form-item label="根路径"><el-input v-model="userForm.basePath" placeholder="/，留空为全部可见" /></el-form-item>
+          <el-form-item label="禁用"><el-switch v-model="userForm.disabled" /></el-form-item>
+        </el-form>
+        <template #footer>
+          <el-button size="small" @click="userDialog = false">取消</el-button>
+          <el-button size="small" type="primary" :loading="savingUser" @click="saveUser">保存</el-button>
+        </template>
+      </el-dialog>
+
     </el-tabs>
   </div>
 </template>
@@ -302,6 +405,8 @@ import {
   listOpenListStoragesPaged, getOpenListStorage, loadAllOpenListStorages,
   listAllOpenListDrivers, getOpenListDriverSchema, createOpenListStorage, updateOpenListStorage,
   enableAllOpenListStorages, disableAllOpenListStorages, importOpenListStorages,
+  getOpenListSettings, saveOpenListSettings, deleteOpenListSetting,
+  listOpenListUsers, getOpenListUser, createOpenListUser, updateOpenListUser, deleteOpenListUser,
   listOpenListFiles, uploadOpenListFile, deleteOpenListFile,
   openListMkdir, openListRename, openListRawUrl, openListDownloadUrl
 } from '@/api/openList'
@@ -820,6 +925,161 @@ async function removeStorage(row) {
 }
 
 
+// ===== 站点设置 =====
+const settings = ref([])
+const settingsLoading = ref(false)
+const savingSettings = ref(false)
+const settingGroup = ref(-1)
+const settingSearch = ref('')
+const settingPage = ref(1)
+const settingPageSize = 20
+const settingOriginal = reactive({})
+
+const settingGroups = computed(() =>
+  Array.from(new Set(settings.value.map((x) => Number(x.group)).filter((g) => !isNaN(g)))).sort((a, b) => a - b))
+
+const filteredSettings = computed(() => {
+  const kw = settingSearch.value.trim().toLowerCase()
+  return settings.value.filter((x) => {
+    if (settingGroup.value !== -1 && Number(x.group) !== settingGroup.value) return false
+    if (kw && !String(x.key).toLowerCase().includes(kw)) return false
+    return true
+  })
+})
+
+const pagedSettings = computed(() => {
+  const st = (settingPage.value - 1) * settingPageSize
+  return filteredSettings.value.slice(st, st + settingPageSize)
+})
+
+function isChanged(key) {
+  const cur = settings.value.find((x) => x.key === key)
+  return !!cur && String(cur.value) !== String(settingOriginal[key])
+}
+
+const changedKeys = computed(() => settings.value.filter((x) => isChanged(x.key)).map((x) => x.key))
+const changedCount = computed(() => changedKeys.value.length)
+
+async function loadSettings() {
+  settingsLoading.value = true
+  try {
+    const raw = unwrap(await getOpenListSettings(-1))
+    if (raw?.code !== 200) throw new Error(raw?.message || '接口返回非 200')
+    const list = Array.isArray(raw.data) ? raw.data : []
+    list.forEach((x) => {
+      x.optList = typeof x.options === 'string' && x.options.trim()
+        ? x.options.split(',').map((t) => t.trim()).filter(Boolean)
+        : (Array.isArray(x.options) ? x.options : [])
+      x.value = x.value === null || x.value === undefined ? '' : String(x.value)
+      settingOriginal[x.key] = x.value
+    })
+    settings.value = list
+  } catch (e) {
+    ElMessage.error('读取站点设置失败：' + (e?.message || e))
+    settings.value = []
+  } finally { settingsLoading.value = false }
+}
+
+function discardSettings() {
+  settings.value.forEach((x) => { if (x.key in settingOriginal) x.value = settingOriginal[x.key] })
+  ElMessage.info('已还原改动')
+}
+
+async function submitSettings() {
+  const items = settings.value.filter((x) => isChanged(x.key)).map((x) => ({
+    key: x.key, value: x.value, type: x.type, help: x.help || '',
+    options: typeof x.options === 'string' ? x.options : (x.options || []).join(','),
+    group: Number(x.group) || 0, flag: x.flag, flags: x.flag, index: x.index ?? 0
+  }))
+  if (!items.length) return
+  savingSettings.value = true
+  const r = unwrap(await saveOpenListSettings(items).catch((e) => ({ message: e?.message })))
+  savingSettings.value = false
+  if (r?.code !== 200) return ElMessage.error(r?.message || '保存失败')
+  items.forEach((x) => { settingOriginal[x.key] = x.value })
+  ElMessage.success(`已保存 ${items.length} 项设置`)
+  loadSettings()
+}
+
+// ===== 用户管理 =====
+const ROLES = [
+  { value: 1, label: '访客（只读）' },
+  { value: 2, label: '访客（可写）' },
+  { value: 3, label: '普通用户' },
+  { value: 4, label: '管理员' }
+]
+const roleLabel = (r) => (ROLES.find((x) => x.value === Number(r))?.label || ('role=' + r))
+const users = ref([])
+const usersLoading = ref(false)
+const userPage = ref(1)
+const userPerPage = ref(20)
+const userTotal = ref(0)
+const userDialog = ref(false)
+const savingUser = ref(false)
+const userForm = reactive({ id: null, username: '', password: '', role: 3, permission: '0', basePath: '', disabled: false })
+
+async function loadUsers() {
+  usersLoading.value = true
+  try {
+    const raw = unwrap(await listOpenListUsers({ page: userPage.value, perPage: userPerPage.value }))
+    if (raw?.code !== 200) throw new Error(raw?.message || '接口返回非 200')
+    users.value = raw.data?.content || []
+    userTotal.value = Number(raw.data?.total || 0)
+  } catch (e) {
+    ElMessage.error('读取用户列表失败：' + (e?.message || e))
+    users.value = []; userTotal.value = 0
+  } finally { usersLoading.value = false }
+}
+
+function openUserCreate() {
+  userForm.id = null; userForm.username = ''; userForm.password = ''
+  userForm.role = 3; userForm.permission = '0'; userForm.basePath = ''; userForm.disabled = false
+  userDialog.value = true
+}
+
+function openUserEdit(row) {
+  userForm.id = row.id; userForm.username = row.username; userForm.password = ''
+  userForm.role = Number(row.role) || 3; userForm.permission = String(row.permission ?? '0')
+  userForm.basePath = row.base_path ?? ''; userForm.disabled = !!row.disabled
+  userDialog.value = true
+}
+
+async function saveUser() {
+  if (!userForm.username) return ElMessage.error('用户名不能为空')
+  if (!userForm.id && !userForm.password) return ElMessage.error('新建用户必须设置密码')
+  const body = {
+    username: userForm.username,
+    role: Number(userForm.role),
+    permission: Number(userForm.permission || 0),
+    disabled: !!userForm.disabled,
+    base_path: userForm.basePath || '/',
+  }
+  if (userForm.password) body.password = userForm.password
+  if (userForm.id) {
+    body.id = userForm.id
+    if (!body.password) delete body.password
+  }
+  savingUser.value = true
+  const r = unwrap(await (userForm.id ? updateOpenListUser(body) : createOpenListUser(body)).catch((e) => ({ message: e?.message })))
+  savingUser.value = false
+  if (r?.code !== 200) return ElMessage.error(r?.message || '保存失败')
+  userDialog.value = false
+  ElMessage.success(userForm.id ? '用户已更新' : '用户已创建')
+  loadUsers()
+}
+
+async function toggleUser(row) {
+  const body = { id: row.id, username: row.username, role: Number(row.role), permission: Number(row.permission || 0), disabled: !row.disabled, base_path: row.base_path || '/' }
+  const r = unwrap(await updateOpenListUser(body).catch((e) => ({ message: e?.message })))
+  r?.code !== 200 ? ElMessage.error(r?.message || '切换失败') : (ElMessage.success('已切换'), loadUsers())
+}
+
+async function removeUser(row) {
+  try { await ElMessageBox.confirm(`删除用户 ${row.username}？`, '确认删除', { type: 'warning' }) } catch { return }
+  const r = unwrap(await deleteOpenListUser(row.id).catch((e) => ({ message: e?.message })))
+  r?.code !== 200 ? ElMessage.error(r?.message || '删除失败') : (ElMessage.success('已删除'), loadUsers())
+}
+
 onMounted(() => { loadStatus(); loadStorages(); loadFiles() })
 onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 </script>
@@ -869,4 +1129,5 @@ onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 .tk-need { font-size: 12px; color: var(--text-2, #666); }
 .tk-need b { color: var(--text-1, #222); }
 .cs-pool-alert { margin-bottom: 10px; }
+.st-tip { font-size: 12px; line-height: 1.8; color: var(--text-2, #666); padding: 8px 10px; margin-bottom: 10px; background: var(--bg-2, #fafafa); border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); }
 </style>

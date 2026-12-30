@@ -56,6 +56,16 @@ export const enableAllOpenListStorages = () => api.post('/cloud-storage/openlist
 export const disableAllOpenListStorages = () => api.post('/cloud-storage/openlist/storages/disable-all')
 export const importOpenListStorages = (items) => api.post('/cloud-storage/openlist/storages/import', items)
 
+// —— 站点设置 / 用户管理（OpenList v4.2.9） ——
+export const getOpenListSettings = (sgid) => api.get('/cloud-storage/openlist/settings', { params: { sgid: sgid ?? -1 } })
+export const saveOpenListSettings = (items) => api.post('/cloud-storage/openlist/settings/save', items)
+export const deleteOpenListSetting = (key) => api.post('/cloud-storage/openlist/settings/delete', null, { params: { key } })
+export const listOpenListUsers = (params) => api.get('/cloud-storage/openlist/users', { params })
+export const getOpenListUser = (id) => api.get('/cloud-storage/openlist/users/detail', { params: { id } })
+export const createOpenListUser = (body) => api.post('/cloud-storage/openlist/users', body)
+export const updateOpenListUser = (body) => api.post('/cloud-storage/openlist/users/update', body)
+export const deleteOpenListUser = (id) => api.post('/cloud-storage/openlist/users/delete', null, { params: { id } })
+
 export const listStorageAccounts = (accountId) => api.get('/cloud-storage/accounts', { params: accountId ? { accountId } : {} })
 export const getStorageAccount = (id) => api.get(`/cloud-storage/accounts/${id}`)
 export const deleteStorageAccount = (id) => api.delete(`/cloud-storage/accounts/${id}`)

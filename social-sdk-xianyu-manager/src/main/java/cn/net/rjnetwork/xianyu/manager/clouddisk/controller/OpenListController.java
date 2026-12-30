@@ -469,4 +469,134 @@ public class OpenListController {
         }
         return java.util.List.of(String.valueOf(raw));
     }
+    // ===== 站点设置 / 用户管理（透传 OpenList v4.2.9 admin API） =====
+
+    /** GET /api/cloud-storage/openlist/settings — 全部设置项（含 schema 元数据） */
+    @GetMapping("/settings")
+    public ApiResponse<String> listSettings(@RequestParam(defaultValue = "-1") int sgid) {
+        try {
+            return ApiResponse.ok(openListClient.listSettings(sgid));
+        } catch (IOException e) {
+            return ApiResponse.error("读取站点设置失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /api/cloud-storage/openlist/settings/save — 批量保存设置（数组体） */
+    @PostMapping("/settings/save")
+    public ApiResponse<String> saveSettings(@RequestBody List<Map<String, Object>> items) {
+        try {
+            return ApiResponse.ok(openListClient.saveSettings(items));
+        } catch (IOException e) {
+            return ApiResponse.error("保存站点设置失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /api/cloud-storage/openlist/settings/delete — 删除设置项 */
+    @PostMapping("/settings/delete")
+    public ApiResponse<String> deleteSetting(@RequestParam String key) {
+        try {
+            return ApiResponse.ok(openListClient.deleteSetting(key));
+        } catch (IOException e) {
+            return ApiResponse.error("删除设置项失败: " + e.getMessage());
+        }
+    }
+
+    /** GET /api/cloud-storage/openlist/users — 用户分页列表（过滤 password） */
+    @GetMapping("/users")
+    public ApiResponse<String> listUsers(@RequestParam(defaultValue = "1") int page,
+                                        @RequestParam(defaultValue = "20") int perPage) {
+        try {
+            return ApiResponse.ok(stripPassword(openListClient.listUsers(page, perPage)));
+        } catch (IOException e) {
+            return ApiResponse.error("读取用户列表失败: " + e.getMessage());
+        }
+    }
+
+    /** GET /api/cloud-storage/openlist/users/detail — 单个用户（过滤 password） */
+    @GetMapping("/users/detail")
+    public ApiResponse<String> getUser(@RequestParam long id) {
+        try {
+            return ApiResponse.ok(stripPassword(openListClient.getUser(id)));
+        } catch (IOException e) {
+            return ApiResponse.error("读取用户失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /api/cloud-storage/openlist/users — 新建用户 */
+    @PostMapping("/users")
+    public ApiResponse<String> createUser(@RequestBody Map<String, Object> user) {
+        try {
+            return ApiResponse.ok(stripPassword(openListClient.createUser(user)));
+        } catch (IOException e) {
+            return ApiResponse.error("创建用户失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /api/cloud-storage/openlist/users/update — 更新用户（含改密/禁用/角色） */
+    @PostMapping("/users/update")
+    public ApiResponse<String> updateUser(@RequestBody Map<String, Object> user) {
+        try {
+            return ApiResponse.ok(stripPassword(openListClient.updateUser(user)));
+        } catch (IOException e) {
+            return ApiResponse.error("更新用户失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /api/cloud-storage/openlist/users/delete — 删除用户（id 走 query） */
+    @PostMapping("/users/delete")
+    public ApiResponse<String> deleteUser(@RequestParam long id) {
+        try {
+            return ApiResponse.ok(openListClient.deleteUser(id));
+        } catch (IOException e) {
+            return ApiResponse.error("删除用户失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * 抹掉响应中的 password 字段。
+     * <p>OpenList 的 user/get 与 user/list 会把密码哈希一并返回，
+     * 不应经我们的后台接口下发到浏览器。</p>
+     */
+    private String stripPassword(String json) {
+        if (json == null || json.isEmpty()) {
+            return json;
+        }
+        try {
+            com.fasterxml.jackson.databind.JsonNode root = objectMapper.readTree(json);
+            if (!root.isObject()) {
+                return json;
+            }
+            com.fasterxml.jackson.databind.node.ObjectNode obj =
+                (com.fasterxml.jackson.databind.node.ObjectNode) root;
+            java.util.List<com.fasterxml.jackson.databind.JsonNode> scopes = new ArrayList<>();
+            com.fasterxml.jackson.databind.JsonNode data = obj.get("data");
+            if (data != null) {
+                if (data.isObject()) {
+                    scopes.add(data);
+                } else if (data.isArray()) {
+                    data.forEach(scopes::add);
+                } else if (data.isObject() == false && data.has("content")) {
+                    scopes.add(data);
+                }
+            }
+            for (com.fasterxml.jackson.databind.JsonNode n : scopes) {
+                if (n != null && n.isObject()) {
+                    ((com.fasterxml.jackson.databind.node.ObjectNode) n).remove("password");
+                    com.fasterxml.jackson.databind.JsonNode content = n.get("content");
+                    if (content != null && content.isArray()) {
+                        content.forEach(x -> {
+                            if (x != null && x.isObject()) {
+                                ((com.fasterxml.jackson.databind.node.ObjectNode) x).remove("password");
+                            }
+                        });
+                    }
+                }
+            }
+            return objectMapper.writeValueAsString(root);
+        } catch (Exception e) {
+            return json;
+        }
+    }
+
+
 }
