@@ -1,172 +1,156 @@
 <template>
   <div class="page-root">
-    <div class="page-head">
-      <div class="card-head-left">
+    <header class="px-head">
+      <div class="px-head-l">
         <div class="card-chip chip-slate"><el-icon><Connection /></el-icon></div>
-        <div class="card-head-text">
+        <div>
           <div class="card-title">代理管理</div>
-          <div class="card-sub">多账号多代理统一管理，支持阿布云/快代理/青果/Smartproxy</div>
+          <div class="card-sub">多账号多代理统一管理，支持阿布云 / 青果 / Smartproxy / 快代理</div>
         </div>
+        <el-tag v-if="!status.available" type="warning" size="small">IP 池未就绪</el-tag>
       </div>
-      <div class="card-head-right" style="flex:0;">
-        <el-button type="primary" @click="showAddDialog = true">
-          <el-icon><Plus /></el-icon> 新增供应商
-        </el-button>
-<div class="px-actions">
-        <el-button type="primary" :loading="reloading" @click="handleReload">
-          <el-icon><Refresh /></el-icon>
-          应用配置
-        </el-button>
-        <el-button :loading="checking" @click="handleHealthCheck">
-          <el-icon><FirstAidKit /></el-icon>
-          手动检查
-        </el-button>
-        <el-button text type="primary" :loading="loading" @click="loadAll">
-          <el-icon><Refresh /></el-icon>
-          刷新
-        </el-button>
-      </div>      </div>
-    </div>
-
-    <!-- 错误提示 -->
-    <el-alert v-if="error" :title="error" type="error" closable class="alert-box" @close="error = ''" />
-
-    <!-- 指标 + 控制 -->
-    <el-card class="metrics-card" shadow="never">
-      <div class="px-metrics">
-        <div class="px-metric"><div class="px-metric-k">已注册供应商</div><div class="px-metric-v">{{ status.metrics?.registeredProviders ?? 0 }}</div></div>
-        <div class="px-metric"><div class="px-metric-k">活跃租约</div><div class="px-metric-v">{{ status.metrics?.activeLeases ?? 0 }}</div></div>
-        <div class="px-metric"><div class="px-metric-k">绑定账号</div><div class="px-metric-v">{{ status.metrics?.bindings ?? 0 }}</div></div>
-        <div class="px-metric"><div class="px-metric-k">冷名单</div><div class="px-metric-v">{{ status.metrics?.coolingDown ?? 0 }}</div></div>
-        <div class="px-metric"><div class="px-metric-k">取 IP 成功率</div><div class="px-metric-v ok">{{ status.metrics?.successRate ?? '100.0%' }}</div></div>
-        <div class="px-metric"><div class="px-metric-k">累计取用</div><div class="px-metric-v">{{ status.metrics?.totalAcquire ?? 0 }}</div></div>
-        <div class="px-metric" v-if="!status.available"><div class="px-metric-k">IP 池</div><div class="px-metric-v warn">未就绪</div></div>
+      <div class="px-head-r">
+        <el-button text :loading="loading" @click="loadAll"><el-icon><Refresh /></el-icon>刷新</el-button>
+        <el-button :loading="checking" @click="handleHealthCheck"><el-icon><FirstAidKit /></el-icon>手动检查</el-button>
+        <el-button type="primary" :loading="reloading" @click="handleReload"><el-icon><Refresh /></el-icon>应用配置</el-button>
       </div>
+    </header>
 
-    </el-card>
+    <el-alert v-if="error" :title="error" type="error" closable class="px-alert" @close="error = ''" />
 
-    <!-- 供应商编辑 Tab -->
-    <el-card shadow="never" class="proxy-tabs-card">
-      <el-tabs v-model="activeTab">
-        <el-tab-pane
-          v-for="cfg in configs"
-          :key="cfg.providerType"
-          :label="providerLabel(cfg.providerType)"
-          :name="cfg.providerType"
-        >
-          <!-- 全局策略 -->
-          <div v-if="cfg.providerType === 'global'" class="proxy-provider-form">
-            <el-form :model="cfg.config" label-width="140px" size="default">
-              <el-form-item label="复用已绑定 IP">
-                <el-switch v-model="cfg.config.reuseBoundIp" />
-              </el-form-item>
-              <el-form-item label="最大复用次数">
-                <el-input-number v-model="cfg.config.maxBindingUseCount" :min="1" :max="10000" />
-              </el-form-item>
-              <el-form-item label="直连兜底">
-                <el-switch v-model="cfg.config.directModeAutoFallback" />
-                <el-text size="small" :type="cfg.config.directModeAutoFallback ? 'info' : 'warning'" class="inline-hint">
-                  {{ cfg.config.directModeAutoFallback ? '无代理时不报错，直接走本地网络' : '无代理时抛异常，必须走代理' }}
-                </el-text>
-              </el-form-item>
-              <div class="proxy-form-actions">
-                <el-button type="primary" :loading="saving" @click="saveConfig(cfg)">保存全局配置</el-button>
-              </div>
-            </el-form>
+    <el-tabs v-model="mainTab" class="px-tabs">
+      <!-- ============ 1. 统计 ============ -->
+      <el-tab-pane label="统计" name="stats">
+        <div class="px-metrics">
+          <div class="px-metric"><div class="px-metric-k">已注册供应商</div><div class="px-metric-v">{{ status.metrics?.registeredProviders ?? 0 }}</div></div>
+          <div class="px-metric"><div class="px-metric-k">活跃租约</div><div class="px-metric-v">{{ status.metrics?.activeLeases ?? 0 }}</div></div>
+          <div class="px-metric"><div class="px-metric-k">绑定账号</div><div class="px-metric-v">{{ status.metrics?.bindings ?? 0 }}</div></div>
+          <div class="px-metric"><div class="px-metric-k">冷名单</div><div class="px-metric-v">{{ status.metrics?.coolingDown ?? 0 }}</div></div>
+          <div class="px-metric"><div class="px-metric-k">取 IP 成功率</div><div class="px-metric-v ok">{{ status.metrics?.successRate ?? '100.0%' }}</div></div>
+          <div class="px-metric"><div class="px-metric-k">累计取用</div><div class="px-metric-v">{{ status.metrics?.totalAcquire ?? 0 }}</div></div>
+        </div>
+
+        <section class="px-panel">
+          <div class="px-panel-head">
+            <div class="card-chip chip-amber"><el-icon><Coin /></el-icon></div>
+            <div class="px-panel-title">供应商余额</div>
           </div>
-
-          <!-- 供应商配置：由 PROVIDER_FIELDS 驱动渲染 -->
-          <div v-else-if="fieldsOf(cfg.providerType).length" class="proxy-provider-form">
-            <el-form :model="cfg" label-width="140px" size="default">
-              <el-form-item label="启用">
-                <el-switch v-model="cfg.enabled" />
-              </el-form-item>
-
-              <el-form-item v-for="f in fieldsOf(cfg.providerType)" :key="f.key" :label="f.label">
-                <el-input
-                  v-if="f.type === 'text'"
-                  v-model="cfg.config[f.key]"
-                  :placeholder="f.placeholder || ''"
-                />
-                <el-input
-                  v-else-if="f.type === 'secret'"
-                  v-model="cfg.config[f.key]"
-                  show-password
-                  :placeholder="f.placeholder || ''"
-                />
-                <el-input-number
-                  v-else-if="f.type === 'number'"
-                  v-model="cfg.config[f.key]"
-                  :min="f.min ?? 0"
-                  :max="f.max"
-                />
-                <el-switch v-else-if="f.type === 'switch'" v-model="cfg.config[f.key]" />
-                <el-select v-else-if="f.type === 'select'" v-model="cfg.config[f.key]">
-                  <el-option v-for="o in f.options" :key="String(o.value)" :value="o.value" :label="o.label" />
-                </el-select>
-                <el-radio-group v-else-if="f.type === 'radio'" v-model="cfg.config[f.key]">
-                  <el-radio-button v-for="o in f.options" :key="String(o.value)" :value="o.value">
-                    {{ o.label }}
-                  </el-radio-button>
-                </el-radio-group>
-                <div v-if="f.hint" class="field-hint">{{ f.hint }}</div>
-              </el-form-item>
-
-              <div class="proxy-form-actions">
-                <el-button type="primary" :loading="saving" @click="saveConfig(cfg)">保存配置</el-button>
-                <span class="spacer" />
-                <el-button text type="danger" :loading="deleting" @click="deleteConfig(cfg)">删除</el-button>
-              </div>
-            </el-form>
-          </div>
-
-          <el-text v-else type="warning">未识别供应商类型：{{ cfg.providerType }}</el-text>
-        </el-tab-pane>
-      </el-tabs>
-
-      <!-- 余额、绑定列表 -->
-
-    </el-card>
-
-<el-row :gutter="16" class="proxy-panels">
-        <el-col :span="12">
-          <el-card shadow="hover" class="mini-panel">
-            <div class="card-head">
-              <div class="card-head-left">
-                <div class="card-chip chip-amber"><el-icon><Coin /></el-icon></div>
-                <div class="card-head-text">
-                  <div class="card-title">供应商余额</div>
-                </div>
-              </div>
-            </div>
-            <el-empty v-if="!status.balances || !Object.keys(status.balances).length" />
+          <el-empty v-if="!status.balances || !Object.keys(status.balances).length" description="暂无余额数据" :image-size="60" />
+          <div v-else>
             <div v-for="(bal, k) in status.balances" :key="k" class="balance-row">
-              <el-tag size="small">{{ k }}</el-tag>
+              <el-tag size="small">{{ providerLabel(k) }}</el-tag>
               <el-text size="small">{{ bal }}</el-text>
             </div>
-          </el-card>
-        </el-col>
-        <el-col :span="12">
-          <el-card shadow="hover" class="mini-panel">
-            <div class="card-head">
-              <div class="card-head-left">
-                <div class="card-chip chip-green"><el-icon><Link /></el-icon></div>
-                <div class="card-head-text">
-                  <div class="card-title">账号绑定</div>
-                </div>
-              </div>
+          </div>
+        </section>
+      </el-tab-pane>
+
+      <!-- ============ 2. 全局策略 ============ -->
+      <el-tab-pane label="全局策略" name="global">
+        <section class="px-panel">
+          <div class="px-panel-head">
+            <div class="card-chip chip-violet"><el-icon><Setting /></el-icon></div>
+            <div>
+              <div class="px-panel-title">IP 复用与兜底策略</div>
+              <div class="px-panel-sub">作用于所有供应商，保存后需点「应用配置」生效</div>
             </div>
-            <el-empty v-if="!status.bindings || !Object.keys(status.bindings).length" description="无绑定" />
+          </div>
+
+          <el-form v-if="globalCfg" :model="globalCfg.config" label-width="140px" size="default" class="px-form">
+            <el-form-item label="复用已绑定 IP">
+              <el-switch v-model="globalCfg.config.reuseBoundIp" />
+            </el-form-item>
+            <el-form-item label="最大复用次数">
+              <el-input-number v-model="globalCfg.config.maxBindingUseCount" :min="1" :max="10000" />
+            </el-form-item>
+            <el-form-item label="直连兜底">
+              <el-switch v-model="globalCfg.config.directModeAutoFallback" />
+              <el-text size="small" :type="globalCfg.config.directModeAutoFallback ? 'info' : 'warning'" class="inline-hint">
+                {{ globalCfg.config.directModeAutoFallback ? '无代理时不报错，直接走本地网络' : '无代理时抛异常，必须走代理' }}
+              </el-text>
+            </el-form-item>
+            <div class="proxy-form-actions">
+              <el-button type="primary" :loading="saving" @click="saveConfig(globalCfg)">保存全局配置</el-button>
+            </div>
+          </el-form>
+          <el-empty v-else description="未找到全局策略配置" :image-size="60" />
+        </section>
+      </el-tab-pane>
+
+      <!-- ============ 3. 厂商管理 ============ -->
+      <el-tab-pane label="厂商管理" name="providers">
+        <section class="px-panel">
+          <div class="px-panel-head">
+            <div class="card-chip chip-cyan"><el-icon><Connection /></el-icon></div>
+            <div>
+              <div class="px-panel-title">供应商接入配置</div>
+              <div class="px-panel-sub">凭证、接入地址与提取策略；切换厂商查看各自配置</div>
+            </div>
+            <el-button class="px-head-btn" type="primary" plain @click="showAddDialog = true">
+              <el-icon><Plus /></el-icon>新增供应商
+            </el-button>
+          </div>
+
+          <el-tabs v-model="activeTab" class="px-subtabs">
+            <el-tab-pane
+              v-for="cfg in vendors"
+              :key="cfg.providerType"
+              :label="providerLabel(cfg.providerType)"
+              :name="cfg.providerType"
+            >
+              <el-form v-if="fieldsOf(cfg.providerType).length" :model="cfg" label-width="140px" size="default" class="px-form">
+                <el-form-item label="启用">
+                  <el-switch v-model="cfg.enabled" />
+                </el-form-item>
+                <el-form-item v-for="f in fieldsOf(cfg.providerType)" :key="f.key" :label="f.label">
+                  <el-input v-if="f.type === 'text'" v-model="cfg.config[f.key]" :placeholder="f.placeholder || ''" />
+                  <el-input v-else-if="f.type === 'secret'" v-model="cfg.config[f.key]" show-password :placeholder="f.placeholder || ''" />
+                  <el-input-number v-else-if="f.type === 'number'" v-model="cfg.config[f.key]" :min="f.min ?? 0" :max="f.max" />
+                  <el-switch v-else-if="f.type === 'switch'" v-model="cfg.config[f.key]" />
+                  <el-select v-else-if="f.type === 'select'" v-model="cfg.config[f.key]">
+                    <el-option v-for="o in f.options" :key="String(o.value)" :value="o.value" :label="o.label" />
+                  </el-select>
+                  <el-radio-group v-else-if="f.type === 'radio'" v-model="cfg.config[f.key]">
+                    <el-radio-button v-for="o in f.options" :key="String(o.value)" :value="o.value">{{ o.label }}</el-radio-button>
+                  </el-radio-group>
+                  <div v-if="f.hint" class="field-hint">{{ f.hint }}</div>
+                </el-form-item>
+                <div class="proxy-form-actions">
+                  <el-button type="primary" :loading="saving" @click="saveConfig(cfg)">保存配置</el-button>
+                  <span class="spacer" />
+                  <el-button text type="danger" :loading="deleting" @click="deleteConfig(cfg)">删除</el-button>
+                </div>
+              </el-form>
+              <el-text v-else type="warning">未识别供应商类型：{{ cfg.providerType }}</el-text>
+            </el-tab-pane>
+          </el-tabs>
+          <el-empty v-if="!vendors.length" description="尚未配置供应商，请点击右上角新增" :image-size="60" />
+        </section>
+      </el-tab-pane>
+
+      <!-- ============ 4. 账号绑定 ============ -->
+      <el-tab-pane label="账号绑定" name="bindings">
+        <section class="px-panel">
+          <div class="px-panel-head">
+            <div class="card-chip chip-green"><el-icon><Link /></el-icon></div>
+            <div>
+              <div class="px-panel-title">账号与出口 IP 绑定</div>
+              <div class="px-panel-sub">每个闲鱼账号当前占用的代理出口；解绑后下次取用会重新分配</div>
+            </div>
+            <span class="px-count">{{ status.bindings ? Object.keys(status.bindings).length : 0 }} 个绑定</span>
+          </div>
+          <el-empty v-if="!status.bindings || !Object.keys(status.bindings).length" description="暂无绑定" :image-size="60" />
+          <div v-else>
             <div v-for="(info, accountId) in status.bindings" :key="accountId" class="binding-row">
               <el-tag size="small">账号 {{ accountId }}</el-tag>
-              <el-text size="small">{{ info.host }}:{{ info.port }}</el-text>
+              <code class="mono">{{ info.host }}:{{ info.port }}</code>
               <el-button text type="warning" size="small" @click="handleUnbind(accountId)">解绑</el-button>
             </div>
-          </el-card>
-        </el-col>
-      </el-row>
+          </div>
+        </section>
+      </el-tab-pane>
+    </el-tabs>
 
-    <!-- 新增供应商弹窗 -->
     <el-dialog v-model="showAddDialog" title="新增供应商" width="520">
       <el-form :model="newProvider" label-width="120px" size="default">
         <el-form-item label="供应商类型">
@@ -196,7 +180,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   Connection, Pointer, Link, ColdDrink, TrendCharts, Refresh,
@@ -265,8 +249,15 @@ const PROVIDER_FIELDS = {
 
 const fieldsOf = (type) => PROVIDER_FIELDS[type] || []
 
-const activeTab = ref('global')
+function syncDefaultVendor() {
+  if (!activeTab.value && vendors.value.length) activeTab.value = vendors.value[0].providerType
+}
+
+const mainTab = ref('stats')
+const activeTab = ref('')
 const configs = ref([])
+const vendors = computed(() => configs.value.filter(c => c.providerType !== 'global'))
+const globalCfg = computed(() => configs.value.find(c => c.providerType === 'global') || null)
 const status = ref({})
 const loading = ref(false)
 const saving = ref(false)
@@ -285,6 +276,7 @@ async function loadAll() {
       proxyApi.getProxyStatus()
     ])
     configs.value = cs
+    syncDefaultVendor()
     status.value = st
     if (cs.length && !cs.find(c => c.providerType === 'global')) {
       activeTab.value = cs[0].providerType
@@ -492,6 +484,62 @@ onMounted(loadAll)
 .balance-row:hover, .binding-row:hover { background: var(--bg-surface-2); }
 .binding-row .el-button { margin-left: auto; }
 
+.inline-hint { margin-left: var(--space-3); }
+.field-hint { font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.proxy-form-actions {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-2); padding-top: var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+}
+.proxy-form-actions .spacer { margin-left: auto; }
+
+/* ===== 代理管理：四 tab 分区版式（全走主题变量） ===== */
+.px-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: var(--space-4); flex-wrap: wrap; padding: var(--space-4);
+  background: var(--bg-surface-1); border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+.px-head-l { display: flex; align-items: center; gap: var(--space-3); }
+.px-head-r { display: flex; align-items: center; gap: var(--space-2); }
+.px-alert { margin-top: var(--space-3); }
+.px-tabs { margin-top: var(--space-3); }
+.px-tabs :deep(.el-tabs__header) { margin-bottom: var(--space-4); }
+.px-tabs :deep(.el-tabs__item) { font-size: 14px; }
+.px-tabs :deep(.el-tabs__nav-wrap::after) { background: var(--border-hairline); }
+
+.px-metrics {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3); margin-bottom: var(--space-3);
+}
+.px-metric {
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-surface-1); border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+.px-metric-k { font-size: 12px; color: var(--text-3); }
+.px-metric-v { margin-top: var(--space-1); font-size: 22px; font-weight: 600; color: var(--text-1); font-variant-numeric: tabular-nums; }
+.px-metric-v.ok { color: var(--color-success); }
+
+.px-panel {
+  background: var(--bg-surface-1); border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg); padding: var(--space-5);
+}
+.px-panel + .px-panel { margin-top: var(--space-3); }
+.px-panel-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-5); }
+.px-panel-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
+.px-panel-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; }
+.px-count { margin-left: auto; font-size: 12px; color: var(--text-3); }
+.px-head-btn { margin-left: auto; }
+.px-form { max-width: 660px; }
+.px-subtabs :deep(.el-tabs__item) { font-size: 13px; }
+
+.balance-row, .binding-row {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-3); border-radius: var(--radius-md);
+}
+.balance-row:hover, .binding-row:hover { background: var(--bg-surface-2); }
+.binding-row .el-button { margin-left: auto; }
 .inline-hint { margin-left: var(--space-3); }
 .field-hint { font-size: 12px; color: var(--text-3); line-height: 1.5; }
 .proxy-form-actions {
