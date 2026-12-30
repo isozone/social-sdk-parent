@@ -14,35 +14,35 @@
         </div>
       </template>
       <el-table :data="tasks" stripe v-loading="loading" size="small">
-        <el-table-column prop="name" label="任务名称" width="160" />
-        <el-table-column label="类型" width="100">
+        <el-table-column prop="name" label="任务名称" min-width="160" />
+        <el-table-column label="类型" min-width="100">
           <template #default="{ row }">
             <el-tag size="small">{{ row.taskType }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="keyword" label="关键词" width="140" />
-        <el-table-column label="价格区间" width="140">
+        <el-table-column prop="keyword" label="关键词" min-width="140" />
+        <el-table-column label="价格区间" min-width="140">
           <template #default="{ row }">
             {{ row.minPrice || 0 }} - {{ row.maxPrice || '∞' }}
           </template>
         </el-table-column>
-        <el-table-column label="状态" width="100">
+        <el-table-column label="状态" min-width="100">
           <template #default="{ row }">
             <el-tag :type="row.status === 'ACTIVE' ? 'success' : row.status === 'PAUSED' ? 'warning' : 'danger'" size="small">
               {{ row.status }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="runCount" label="运行次数" sortable width="100" />
-        <el-table-column prop="lastRunAt" label="上次运行" width="160" />
-        <el-table-column prop="nextRunAt" label="下次运行" width="160" />
-        <el-table-column label="熔断" width="80">
+        <el-table-column prop="runCount" label="运行次数" sortable min-width="100" />
+        <el-table-column prop="lastRunAt" label="上次运行" min-width="160" />
+        <el-table-column prop="nextRunAt" label="下次运行" min-width="160" />
+        <el-table-column label="熔断" min-width="80">
           <template #default="{ row }">
             <span v-if="row.circuitOpen" class="circuit-danger">开闸</span>
             <span v-else class="circuit-normal">正常</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="200" fixed="right">
+        <el-table-column label="操作" min-width="200" fixed="right">
           <template #default="{ row }">
             <el-button size="small" @click="viewResults(row)">结果</el-button>
             <el-button size="small" @click="togglePause(row)">

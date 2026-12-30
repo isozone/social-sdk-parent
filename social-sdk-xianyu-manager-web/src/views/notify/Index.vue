@@ -94,32 +94,32 @@
           </div>
         </div>
         <el-table :data="subscriptions" stripe v-loading="loadingSubs">
-          <el-table-column label="场景" width="200">
+          <el-table-column label="场景" min-width="200">
             <template #default="{ row }">{{ scenarioLabel(row.scenario) }}</template>
           </el-table-column>
-          <el-table-column label="通道" width="160">
+          <el-table-column label="通道" min-width="160">
             <template #default="{ row }">{{ channelName(row.channelId) }}</template>
           </el-table-column>
-          <el-table-column label="接收范围" width="120">
+          <el-table-column label="接收范围" min-width="120">
             <template #default="{ row }">
               <el-tag size="small" :type="row.recipientScope === 'ALL' ? 'info' : 'success'">
                 {{ row.recipientScope === 'ALL' ? '全部接收人' : '指定接收人' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="账号范围" width="120">
+          <el-table-column label="账号范围" min-width="120">
             <template #default="{ row }">
               <el-tag size="small" :type="row.accountScope === 'ALL' ? 'info' : 'success'">
                 {{ row.accountScope === 'ALL' ? '全部账号' : '指定账号' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="启用" width="90">
+          <el-table-column label="启用" min-width="90">
             <template #default="{ row }">
               <el-switch :model-value="row.enabled" @change="(v) => toggleSub(row, v)" />
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="140">
+          <el-table-column label="操作" min-width="140">
             <template #default="{ row }">
               <el-button size="small" @click="openSubDialog(row)">编辑</el-button>
               <el-button size="small" type="danger" @click="removeSub(row)">删除</el-button>

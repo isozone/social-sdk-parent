@@ -22,34 +22,34 @@
       </el-alert>
 
       <el-table :data="breakers" stripe v-loading="loading" style="margin-top: 16px;" row-key="id">
-        <el-table-column prop="id" label="ID" width="60" />
-        <el-table-column label="账号" width="180">
+        <el-table-column prop="id" label="ID" min-width="60" />
+        <el-table-column label="账号" min-width="180">
           <template #default="{ row }">
             {{ row.accountId ? (accountMap[row.accountId] || row.accountId + ' (已删除)') : '全局' }}
           </template>
         </el-table-column>
-        <el-table-column prop="serviceName" label="服务" width="120" />
-        <el-table-column label="状态" width="120">
+        <el-table-column prop="serviceName" label="服务" min-width="120" />
+        <el-table-column label="状态" min-width="120">
           <template #default="{ row }">
             <el-tag :type="stateType(row.state)" effect="dark">
               {{ stateLabel(row.state) }}
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="失败/成功" width="100">
+        <el-table-column label="失败/成功" min-width="100">
           <template #default="{ row }">{{ row.failureCount }} / {{ row.successCount }}</template>
         </el-table-column>
-        <el-table-column prop="lastFailureAt" label="上次失败时间" width="170">
+        <el-table-column prop="lastFailureAt" label="上次失败时间" min-width="170">
           <template #default="{ row }">{{ formatTime(row.lastFailureAt) }}</template>
         </el-table-column>
-        <el-table-column prop="cooldownUntil" label="冷却截止" width="170">
+        <el-table-column prop="cooldownUntil" label="冷却截止" min-width="170">
           <template #default="{ row }">
             <span v-if="row.state === 'OPEN'">{{ formatTime(row.cooldownUntil) }}</span>
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column prop="thresholdCount" label="阈值" width="70" align="center" />
-        <el-table-column label="操作" fixed="right" width="150">
+        <el-table-column prop="thresholdCount" label="阈值" min-width="70" align="center" />
+        <el-table-column label="操作" fixed="right" min-width="150">
           <template #default="{ row }">
             <el-button type="primary" link :disabled="!row.accountId" @click="handleReset(row)">
               重置
