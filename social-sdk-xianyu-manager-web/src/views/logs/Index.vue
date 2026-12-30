@@ -25,7 +25,12 @@
         </el-form-item>
       </el-form>
 
-      <el-table :data="tableData" stripe v-loading="loading" empty-text="暂无数据">
+      <PagedTable
+        :rows="pageRows" :loading="loading" :total="tableData.length"
+        v-model:page="page" v-model:pageSize="pageSize"
+        :page-sizes="[12, 20, 50]" empty-text="暂无日志表统计"
+        @page-change="() => {}" @size-change="onSizeChange"
+      >
         <el-table-column prop="name" label="日志表" min-width="220">
           <template #default="{ row }">
             <code>{{ row.name }}</code>
@@ -43,8 +48,7 @@
         <el-table-column :label="`可清理(>${keepDays}天)`" prop="deletable" width="120" align="center">
           <template #default="{ row }">{{ row.deletable ?? '—' }}</template>
         </el-table-column>
-        <template #empty><el-empty description="暂无数据" /></template>
-      </el-table>
+      </PagedTable>
     </el-card>
   </div>
 </template>
@@ -53,12 +57,15 @@
 import { ref, computed, onMounted } from 'vue'
 import { Refresh, Delete } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import PagedTable from '@/components/PagedTable.vue'
 import { getLogStats, cleanupLogs, getLogCleanupConfig } from '@/api/logCleanup'
 
 const loading = ref(false)
 const cleaning = ref(false)
 const keepDays = ref(7)
 const stats = ref({})
+const page = ref(1)
+const pageSize = ref(12)
 
 const LABELS = {
   risk_control_log: '风控日志',
@@ -84,6 +91,15 @@ const tableData = computed(() => {
     deletable: stat?.deletable
   }))
 })
+
+const pageRows = computed(() => {
+  const start = (page.value - 1) * pageSize.value
+  return tableData.value.slice(start, start + pageSize.value)
+})
+
+function onSizeChange() {
+  page.value = 1
+}
 
 async function loadData() {
   loading.value = true
