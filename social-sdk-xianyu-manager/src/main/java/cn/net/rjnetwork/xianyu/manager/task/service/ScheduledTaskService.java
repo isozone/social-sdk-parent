@@ -140,6 +140,7 @@ public class ScheduledTaskService {
         register("autoConfirmReceipt", "自动确认收货", "ship", "0 0 3 * * *");
         register("autoSyncOrders", "订单定时拉取", "sync", "0 0/2 * * * *");
         register("autoSyncCollects", "收藏定时拉取", "sync", "0 0/30 * * * *");
+        register("autoTrackCollects", "收藏目标降价/下架跟踪", "sync", "0 15 * * * *");
         register("runMonitorTasks", "监控任务执行", "monitor", "0/30 * * * * *");
         // 此前漏注册的自动化任务：任务中心里看不到也就无法启停，一并补齐（与 ScheduledTasks 上的 cron 保持一致）
         register("runPolish", "商品自动擦亮", "maintenance", "0 0 17 * * *");

@@ -10,7 +10,7 @@
 
     <el-alert type="info" :closable="false" class="tip-alert">
       点击行内「配置」修改发货方式。模板占位符：<b>${cardCode}</b> <b>${cardPassword}</b>
-      <b>${link}</b> <b>${extractCode}</b> <b>${fileName}</b> <b>${itemTitle}</b> <b>${orderId}</b>
+      <b>${link}</b> <b>${fileName}</b> <b>${itemTitle}</b> <b>${orderId}</b>（网盘文件为素材池直链，无提取码）
     </el-alert>
 
     <PagedTable
@@ -83,8 +83,15 @@
           <el-form-item v-if="cfg.deliverType === 'ACCOUNT'" label="账号列表">
             <el-input v-model="df.accountsText" type="textarea" :rows="5" placeholder="每行一条：账号|密码|服务器（服务器可省略）" />
           </el-form-item>
-          <el-form-item v-if="cfg.deliverType === 'FILE'" label="文件路径">
-            <el-input v-model="df.filePath" placeholder="/data/files/xxx.zip（本地文件路径，发布后自动上传网盘）" />
+          <el-form-item v-if="cfg.deliverType === 'FILE'" label="发货文件">
+            <el-select v-model="df.filePath" filterable allow-create default-first-option clearable
+                       placeholder="从素材池选择，或直接输入本地文件路径" style="width: 100%;">
+              <el-option v-for="m in poolMaterials" :key="m.path" :label="m.name" :value="m.path">
+                <span>{{ m.name }}</span>
+                <span style="float: right; color: var(--text-3); font-size: 11px;">{{ m.path }}</span>
+              </el-option>
+            </el-select>
+            <div class="msg-hint">素材池文件直接发货；输入本地磁盘路径则首次发货时自动同步进素材池。素材池维护见「网盘文件」tab</div>
           </el-form-item>
           <el-form-item label="发货消息模板">
             <el-input v-model="df.message" type="textarea" :rows="3" :placeholder="msgPlaceholder" />
@@ -107,6 +114,7 @@ import { RefreshRight } from '@element-plus/icons-vue'
 import api from '@/api/request'
 import PagedTable from '@/components/PagedTable.vue'
 import { listForVirtualShip, saveProductVirtualShipConfig } from '@/api/virtualShip'
+import { listShipMaterial } from '@/api/shipMaterial'
 import {
   deliverTypeLabel, deliverTypeTag, isShipConfigured, templateSummary, productStatusLabel
 } from '../shared/format'
@@ -117,6 +125,16 @@ const total = ref(0)
 const page = ref(1)
 const size = ref(20)
 const accountId = ref(null)
+const poolMaterials = ref([])
+
+async function loadPoolMaterials() {
+  try {
+    const r = await listShipMaterial()
+    poolMaterials.value = (r.data?.files || []).filter((f) => !f.isDir)
+  } catch {
+    poolMaterials.value = []
+  }
+}
 
 async function load() {
   loading.value = true
@@ -146,7 +164,7 @@ const msgPlaceholder = computed(() => {
   if (t === 'CARD') return '卡号：${cardCode}\n密码：${cardPassword}（留空走默认格式）'
   if (t === 'ACCOUNT') return '账号：${account}\n密码：${password}\n服务器：${server}（留空走默认格式）'
   if (t === 'LINK') return '感谢购买【${itemTitle}】，下载链接：${link}\n订单号：${orderId}'
-  if (t === 'FILE') return '下载链接：${link}\n提取码：${extractCode}\n有效期：7天'
+  if (t === 'FILE') return '下载链接：${link}\n有效期：长期有效'
   return ''
 })
 
@@ -155,7 +173,7 @@ const msgHint = computed(() => {
   if (t === 'CARD') return '可用占位符：${cardCode} ${cardPassword}；每行一张卡密，格式 卡号|密码'
   if (t === 'ACCOUNT') return '可用占位符：${account} ${password} ${server}；每行一个账号，格式 账号|密码|服务器'
   if (t === 'LINK') return '可用占位符：${link} ${itemTitle} ${orderId}'
-  if (t === 'FILE') return '可用占位符：${link} ${extractCode} ${fileName}；文件路径为服务器本地路径'
+  if (t === 'FILE') return '可用占位符：${link} ${fileName}；OpenList 直链长期有效，无提取码'
   return ''
 })
 
@@ -192,7 +210,7 @@ function buildTpl() {
   return JSON.stringify(o)
 }
 
-function open(row) {
+async function open(row) {
   cfg.value = {
     id: row.id,
     title: row.title,
@@ -201,6 +219,7 @@ function open(row) {
     deliverContentTemplate: row.deliverContentTemplate || ''
   }
   parseTpl(row.deliverContentTemplate || '')
+  if (!poolMaterials.value.length) await loadPoolMaterials()
   dialogVisible.value = true
 }
 
@@ -210,7 +229,7 @@ async function save() {
   if (isVirtual && t === 'CARD' && !df.cardsText.trim()) return ElMessage.warning('请填写卡密列表（每行一条）')
   if (isVirtual && t === 'ACCOUNT' && !df.accountsText.trim()) return ElMessage.warning('请填写账号列表（每行一个）')
   if (isVirtual && t === 'LINK' && !df.link.trim()) return ElMessage.warning('请填写发货链接')
-  if (isVirtual && t === 'FILE' && !df.filePath.trim()) return ElMessage.warning('请填写文件路径')
+  if (isVirtual && t === 'FILE' && !df.filePath.trim()) return ElMessage.warning('请选择素材池文件或填写本地文件路径')
   saving.value = true
   try {
     await saveProductVirtualShipConfig(cfg.value.id, {

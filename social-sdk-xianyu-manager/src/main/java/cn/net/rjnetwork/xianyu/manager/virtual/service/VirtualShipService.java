@@ -6,9 +6,6 @@ import cn.net.rjnetwork.xianyu.api.XianyuMtopApiClient;
 import cn.net.rjnetwork.xianyu.api.XianyuTradeAuxApiService;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
-import cn.net.rjnetwork.xianyu.manager.clouddisk.model.CloudStorageAccount;
-import cn.net.rjnetwork.xianyu.manager.clouddisk.model.CloudStorageFile;
-import cn.net.rjnetwork.xianyu.manager.clouddisk.service.CloudStorageService;
 import cn.net.rjnetwork.xianyu.manager.notify.NotifyEvent;
 import cn.net.rjnetwork.xianyu.manager.order.mapper.OrderMapper;
 import cn.net.rjnetwork.xianyu.manager.order.model.XianyuOrder;
@@ -35,7 +32,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.FileInputStream;
 import java.io.InputStream;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -73,7 +69,7 @@ public class VirtualShipService {
     /** 真实消息发送器（DefaultVirtualMessageSender → MessageService.sendMessage） */
     private final VirtualMessageSender messageSender;
     /** 网盘存储服务（FILE 类型发货） */
-    private final CloudStorageService cloudStorageService;
+    private final cn.net.rjnetwork.xianyu.manager.clouddisk.service.ShipMaterialService shipMaterialService;
     private final ApplicationEventPublisher eventPublisher;
     @org.springframework.beans.factory.annotation.Autowired
     private cn.net.rjnetwork.xianyu.manager.sdk.XianyuMtopClientFactory xianyuMtopClientFactory;
@@ -89,7 +85,7 @@ public class VirtualShipService {
                               OrderMapper orderMapper,
                               AccountMapper accountMapper,
                               VirtualMessageSender messageSender,
-                              CloudStorageService cloudStorageService,
+                              cn.net.rjnetwork.xianyu.manager.clouddisk.service.ShipMaterialService shipMaterialService,
                               ApplicationEventPublisher eventPublisher) {
         this.shipTaskMapper = shipTaskMapper;
         this.cardPoolMapper = cardPoolMapper;
@@ -98,7 +94,7 @@ public class VirtualShipService {
         this.orderMapper = orderMapper;
         this.accountMapper = accountMapper;
         this.messageSender = messageSender;
-        this.cloudStorageService = cloudStorageService;
+        this.shipMaterialService = shipMaterialService;
         this.eventPublisher = eventPublisher;
     }
 
@@ -455,7 +451,7 @@ public class VirtualShipService {
      * 占位符：
      * <ul>
      *   <li>CARD/ACCOUNT: ${cardCode} ${cardPassword}</li>
-     *   <li>FILE(网盘): ${link} ${extractCode} ${fileName}</li>
+     *   <li>FILE(网盘): ${link} ${fileName}（OpenList 素材池直链，长期有效）</li>
      *   <li>通用: ${itemTitle} ${orderId}</li>
      * </ul></p>
      */
@@ -512,48 +508,21 @@ public class VirtualShipService {
         }
 
         if ("FILE".equals(type)) {
-            // FILE: deliverContentTemplate 是本地文件路径，上传网盘后拿 link + extractCode
+            // FILE: 素材池（OpenList /xianyu-virtual-ship）外链；已入池直接外链，本地文件自动入池
             String filePath = template;
             if (filePath == null || filePath.isBlank()) {
                 return null;
             }
             try {
-                // 1. 查找该商品的网盘账号（取第一个可用的）
-                List<CloudStorageAccount> accounts = cloudStorageService.listAccounts(product.getAccountId());
-                if (accounts.isEmpty()) {
-                    return "【系统忙碌】网盘账号未配置，请稍后重试";
+                java.util.Map<String, String> resolved = shipMaterialService.resolveDeliveryLink(filePath);
+                vars.put("link", resolved.get("link"));
+                vars.put("extractCode", resolved.get("extractCode") != null ? resolved.get("extractCode") : "");
+                vars.put("fileName", resolved.get("name") != null ? resolved.get("name") : "");
+                // 无模板走默认格式
+                if (template == null || template.isBlank()) {
+                    return String.format("下载链接：%s\n有效期：长期有效", resolved.get("link"));
                 }
-                CloudStorageAccount account = accounts.get(0);
-
-                // 2. 上传文件到网盘
-                java.io.File file = new java.io.File(filePath);
-                if (!file.exists()) {
-                    return "【系统错误】商品文件不存在: " + filePath;
-                }
-                cn.net.rjnetwork.xianyu.manager.clouddisk.dto.FileUploadRequest uploadReq =
-                        new cn.net.rjnetwork.xianyu.manager.clouddisk.dto.FileUploadRequest();
-                uploadReq.setFileName(file.getName());
-                uploadReq.setFileSize(file.length());
-                uploadReq.setMimeType(java.nio.file.Files.probeContentType(file.toPath()));
-                uploadReq.setTargetPath("/xianyu-virtual-ship/" + product.getId());
-                uploadReq.setExpireDays(30);
-                try (FileInputStream fis = new FileInputStream(file)) {
-                    uploadReq.setContent(fis);
-                    CloudStorageFile uploaded = cloudStorageService.uploadFile(account.getId(), uploadReq);
-                    if (uploaded != null && "COMPLETED".equals(uploaded.getUploadStatus())) {
-                        String link = cloudStorageService.shareFile(uploaded.getId());
-                        vars.put("link", link != null ? link : "");
-                        vars.put("extractCode", uploaded.getExtractCode() != null ? uploaded.getExtractCode() : "");
-                        vars.put("fileName", uploaded.getFileName() != null ? uploaded.getFileName() : "");
-                        // 无模板走默认格式
-                        if (template == null || template.isBlank()) {
-                            return String.format("下载链接：%s\n提取码：%s\n有效期：7天",
-                                    link, uploaded.getExtractCode());
-                        }
-                        return renderTemplate(template, vars);
-                    }
-                }
-                return "【系统错误】文件上传失败，请稍后重试";
+                return renderTemplate(template, vars);
             } catch (Exception e) {
                 System.err.println("[VirtualShip] FILE deliver failed: " + e.getMessage());
                 return "【系统错误】文件发货失败，请联系客服";

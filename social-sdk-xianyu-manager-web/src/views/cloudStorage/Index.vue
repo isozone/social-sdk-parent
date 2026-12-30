@@ -86,10 +86,14 @@
             </div>
             <div class="cs-tools">
               <el-input v-model="typedPath" placeholder="直接输入路径，如 /localhost" clearable class="cs-path" @change="enterDir(typedPath)" />
+              <el-button size="small" @click="enterDir('/xianyu-virtual-ship')">素材池</el-button>
               <el-button size="small" :disabled="!canOperate" @click="onMkdir">新建目录</el-button>
               <el-button size="small" type="primary" :disabled="!canOperate" @click="pickUpload">上传文件</el-button>
               <input ref="fileInput" type="file" multiple class="cs-hidden" @change="onUpload" />
             </div>
+              <el-alert v-if="currentPath === '/xianyu-virtual-ship'" type="success" :closable="false" class="cs-pool-alert">
+                当前目录为虚拟发货「网盘文件」素材池，买家下单时系统自动从此目录生成外链发货
+              </el-alert>
           </div>
 
           <PagedTable
@@ -864,4 +868,5 @@ onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 .tk-warn { margin-top: 10px; font-size: 12px; line-height: 1.8; color: var(--el-color-warning, #b8860b); }
 .tk-need { font-size: 12px; color: var(--text-2, #666); }
 .tk-need b { color: var(--text-1, #222); }
+.cs-pool-alert { margin-bottom: 10px; }
 </style>

@@ -7,9 +7,7 @@ import cn.net.rjnetwork.xianyu.api.XianyuTradeAuxApiService;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
 import cn.net.rjnetwork.xianyu.manager.batch.service.BatchJobService;
-import cn.net.rjnetwork.xianyu.manager.clouddisk.model.CloudStorageAccount;
-import cn.net.rjnetwork.xianyu.manager.clouddisk.model.CloudStorageFile;
-import cn.net.rjnetwork.xianyu.manager.clouddisk.service.CloudStorageService;
+import cn.net.rjnetwork.xianyu.manager.clouddisk.service.ShipMaterialService;
 import cn.net.rjnetwork.xianyu.manager.message.dto.MessageSendRequest;
 import cn.net.rjnetwork.xianyu.manager.message.model.XianyuMessage;
 import cn.net.rjnetwork.xianyu.manager.message.service.MessageService;
@@ -38,8 +36,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.io.File;
-import java.io.FileInputStream;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -85,7 +81,7 @@ public class AutoShipService {
     private final VirtualShipTaskMapper taskMapper;
     private final AccountMapper accountMapper;
     private final ProductMapper productMapper;
-    private final CloudStorageService cloudStorageService;
+    private final ShipMaterialService shipMaterialService;
     private final DeliveryRuleEngine ruleEngine;
     private final MessageService messageService;
     private final BatchJobService batchJobService;
@@ -102,11 +98,11 @@ public class AutoShipService {
                            VirtualShipTaskMapper taskMapper,
                            AccountMapper accountMapper,
                            ProductMapper productMapper,
-                           CloudStorageService cloudStorageService,
                            DeliveryRuleEngine ruleEngine,
                            MessageService messageService,
                            BatchJobService batchJobService,
-                           ApplicationEventPublisher eventPublisher) {
+                           ApplicationEventPublisher eventPublisher,
+                           ShipMaterialService shipMaterialService) {
         this.orderMapper = orderMapper;
         this.shipCardMapper = shipCardMapper;
         this.relationMapper = relationMapper;
@@ -114,7 +110,7 @@ public class AutoShipService {
         this.taskMapper = taskMapper;
         this.accountMapper = accountMapper;
         this.productMapper = productMapper;
-        this.cloudStorageService = cloudStorageService;
+        this.shipMaterialService = shipMaterialService;
         this.ruleEngine = ruleEngine;
         this.messageService = messageService;
         this.batchJobService = batchJobService;
@@ -622,58 +618,34 @@ public class AutoShipService {
         return sb.toString();
     }
 
-    /** FILE 类型发货：deliverContentTemplate 是本地文件路径，上传网盘后返回 下载链接+提取码。
-     *  失败一律抛异常（而非返回错误文案字符串）——错误文案会被当作发货内容发给买家且任务被标成功，无法重试。 */
+    /**
+     * FILE 类型发货：素材路径 → OpenList 素材池外链。
+     * <p>素材池 = OpenList 内固定目录 /xianyu-virtual-ship（见 ShipMaterialService）。
+     * 已入池文件直接生成外链；本地文件自动上传进池再外链，同名复用不重传。
+     * 失败一律抛异常（而非返回错误文案字符串）——错误文案会被当作发货内容发给买家且任务被标成功，无法重试。
+     */
     private String uploadFileDeliver(String filePath, String messageTemplate, XianyuProduct product) {
-        if (filePath == null || filePath.isBlank()) {
-            throw new IllegalStateException("FILE 发货失败: 商品文件路径为空");
-        }
         try {
-            List<CloudStorageAccount> accounts = cloudStorageService.listAccounts(product.getAccountId());
-            if (accounts.isEmpty()) {
-                throw new IllegalStateException("FILE 发货失败: 网盘账号未配置");
+            Map<String, String> resolved = shipMaterialService.resolveDeliveryLink(filePath);
+            Map<String, String> vars = new LinkedHashMap<>();
+            vars.put("link", resolved.get("link"));
+            vars.put("extractCode", resolved.get("extractCode") != null ? resolved.get("extractCode") : "");
+            vars.put("fileName", resolved.get("name") != null ? resolved.get("name") : "");
+            // 用动态表单的 message（messageTemplate），不再直接渲染整个 JSON
+            String template = messageTemplate;
+            if (template == null || template.isBlank()) {
+                return String.format("下载链接：%s\n有效期：长期有效", resolved.get("link"));
             }
-            CloudStorageAccount account = accounts.get(0);
-            File file = new File(filePath);
-            if (!file.exists()) {
-                throw new IllegalStateException("FILE 发货失败: 商品文件不存在: " + filePath);
+            Pattern p2 = Pattern.compile("\\$\\{(\\w+)\\}");
+            Matcher m = p2.matcher(template);
+            StringBuilder sb = new StringBuilder();
+            while (m.find()) {
+                String key = m.group(1);
+                String val = vars.getOrDefault(key, m.group(0));
+                m.appendReplacement(sb, Matcher.quoteReplacement(val));
             }
-            cn.net.rjnetwork.xianyu.manager.clouddisk.dto.FileUploadRequest uploadReq =
-                    new cn.net.rjnetwork.xianyu.manager.clouddisk.dto.FileUploadRequest();
-            uploadReq.setFileName(file.getName());
-            uploadReq.setFileSize(file.length());
-            try {
-                uploadReq.setMimeType(java.nio.file.Files.probeContentType(file.toPath()));
-            } catch (Exception ignored) { }
-            uploadReq.setTargetPath("/xianyu-virtual-ship/" + product.getId());
-            uploadReq.setExpireDays(30);
-            try (FileInputStream fis = new FileInputStream(file)) {
-                uploadReq.setContent(fis);
-                CloudStorageFile uploaded = cloudStorageService.uploadFile(account.getId(), uploadReq);
-                if (uploaded != null && "COMPLETED".equals(uploaded.getUploadStatus())) {
-                    String link = cloudStorageService.shareFile(uploaded.getId());
-                    Map<String, String> vars = new LinkedHashMap<>();
-                    vars.put("link", link != null ? link : "");
-                    vars.put("extractCode", uploaded.getExtractCode() != null ? uploaded.getExtractCode() : "");
-                    vars.put("fileName", uploaded.getFileName() != null ? uploaded.getFileName() : "");
-                    // 用动态表单的 message（messageTemplate），不再直接渲染整个 JSON
-                    String template = messageTemplate;
-                    if (template == null || template.isBlank()) {
-                        return String.format("下载链接：%s\n提取码：%s\n有效期：7天", link, uploaded.getExtractCode());
-                    }
-                    Pattern p = Pattern.compile("\\$\\{(\\w+)\\}");
-                    Matcher m = p.matcher(template);
-                    StringBuilder sb = new StringBuilder();
-                    while (m.find()) {
-                        String key = m.group(1);
-                        String val = vars.getOrDefault(key, m.group(0));
-                        m.appendReplacement(sb, Matcher.quoteReplacement(val));
-                    }
-                    m.appendTail(sb);
-                    return sb.toString();
-                }
-            }
-            throw new IllegalStateException("FILE 发货失败: 文件上传未完成");
+            m.appendTail(sb);
+            return sb.toString();
         } catch (IllegalStateException e) {
             throw e;
         } catch (Exception e) {

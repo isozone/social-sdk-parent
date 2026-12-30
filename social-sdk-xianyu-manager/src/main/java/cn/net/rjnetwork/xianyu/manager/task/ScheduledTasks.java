@@ -35,6 +35,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
 
 @Component
 public class ScheduledTasks {
@@ -359,6 +360,17 @@ public class ScheduledTasks {
             log.info("[Schedule] auto-sync collects done, synced={}", count);
         } catch (Exception e) {
             log.warn("[Schedule] auto-sync collects failed: {}", e.getMessage());
+        }
+    }
+
+    /** 每小时:15 检查收藏/关注目标的降价与下架（收藏关注改造 2026-12） */
+    @Scheduled(cron = "0 15 * * * *")
+    public void autoTrackCollects() {
+        try {
+            Map<String, Object> r = collectService.trackAllAccounts();
+            log.info("[Schedule] auto-track collects done, {}", r);
+        } catch (Exception e) {
+            log.warn("[Schedule] auto-track collects failed: {}", e.getMessage());
         }
     }
 

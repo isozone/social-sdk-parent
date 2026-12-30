@@ -866,7 +866,7 @@ public class CollectService {
             String t = listText.trim();
             if (t.startsWith("[")) {
                 int end = t.indexOf(',');
-                if (end > 0) t = t.substring(1, end).replace(""", "").trim();
+                if (end > 0) t = t.substring(1, end).replace("\"", "").trim();
             }
             if (!t.isBlank()) return t;
         }

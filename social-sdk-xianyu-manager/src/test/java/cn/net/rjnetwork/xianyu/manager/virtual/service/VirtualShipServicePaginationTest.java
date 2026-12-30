@@ -1,7 +1,7 @@
 package cn.net.rjnetwork.xianyu.manager.virtual.service;
 
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
-import cn.net.rjnetwork.xianyu.manager.clouddisk.service.CloudStorageService;
+import cn.net.rjnetwork.xianyu.manager.clouddisk.service.ShipMaterialService;
 import cn.net.rjnetwork.xianyu.manager.order.mapper.OrderMapper;
 import cn.net.rjnetwork.xianyu.manager.product.mapper.ProductMapper;
 import cn.net.rjnetwork.xianyu.manager.virtual.mapper.VirtualCardPoolMapper;
@@ -34,7 +34,7 @@ class VirtualShipServicePaginationTest {
                 mock(OrderMapper.class),
                 mock(AccountMapper.class),
                 mock(VirtualMessageSender.class),
-                mock(CloudStorageService.class),
+                mock(ShipMaterialService.class),
                 mock(ApplicationEventPublisher.class));
 
         Page<VirtualShipTask> page = new Page<>(2, 20, 45);
@@ -61,7 +61,7 @@ class VirtualShipServicePaginationTest {
                 mock(OrderMapper.class),
                 mock(AccountMapper.class),
                 mock(VirtualMessageSender.class),
-                mock(CloudStorageService.class),
+                mock(ShipMaterialService.class),
                 mock(ApplicationEventPublisher.class));
 
         Page<VirtualCardPool> page = new Page<>(3, 50, 120);

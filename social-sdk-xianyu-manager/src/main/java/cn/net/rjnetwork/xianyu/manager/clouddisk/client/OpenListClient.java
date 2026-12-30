@@ -157,6 +157,36 @@ public class OpenListClient {
     }
 
     /**
+     * 判断 OpenList 某文件/目录是否存在。
+     * <p>OpenList 对不存在的对象常返回 HTTP 200 + body {@code code!=200}，
+     * 故除 HTTP 异常外还需校验 body 中的 code 字段。</p>
+     */
+    public boolean fileExists(String path) {
+        try {
+            String json = getFile(path);
+            com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            int code = root.path("code").asInt(200);
+            return code == 200 && !root.path("data").isNull() && !root.path("data").isMissingNode();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
+     * 判断某目录是否可列（父目录不存在时 OpenList 会报错 → false）。
+     */
+    public boolean dirListable(String path) {
+        try {
+            String json = listFiles(path);
+            com.fasterxml.jackson.databind.JsonNode root = new com.fasterxml.jackson.databind.ObjectMapper().readTree(json);
+            int code = root.path("code").asInt(200);
+            return code == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /**
      * 下载文件 - 返回原始字节
      */
     public byte[] downloadFile(String path) throws IOException {

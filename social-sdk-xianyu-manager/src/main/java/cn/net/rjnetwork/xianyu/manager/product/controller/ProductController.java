@@ -260,7 +260,7 @@ public class ProductController {
      * <p>模板支持占位符：
      * <ul>
      *   <li>CARD/ACCOUNT: ${cardCode} ${cardPassword}</li>
-     *   <li>FILE(网盘): ${link} ${extractCode} ${fileName}</li>
+     *   <li>FILE(网盘): ${link} ${fileName}（素材池直链）</li>
      *   <li>通用: ${itemTitle} ${orderId}</li>
      * </ul></p>
      */

@@ -443,6 +443,11 @@ public class XianyuApiFacade {
     public JsonNode unfollowTarget(String targetId) {
         return collectApiService.unfollowTarget(targetId);
     }
+    /** 查询关注状态（是否已关注某用户）— mtop.idle.web.user.page.head 的 social.followStatus */
+    public JsonNode getFollowStatus(String userId) {
+        return collectApiService.getFollowStatus(userId);
+    }
+
     public JsonNode getMyFootprint(String page, String pageSize) {
         return collectApiService.getMyFootprint(page, pageSize);
     }

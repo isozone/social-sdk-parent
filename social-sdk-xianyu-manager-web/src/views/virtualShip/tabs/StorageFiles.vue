@@ -2,52 +2,50 @@
   <el-card shadow="never" class="tab-card">
     <div class="tab-head">
       <div class="tab-head-text">
-        <div class="tab-title">网盘文件（发货素材）</div>
-        <div class="tab-sub">上传本地素材，下单后自动创建分享链接发给买家</div>
+        <div class="tab-title">网盘文件（发货素材池）</div>
+        <div class="tab-sub">素材统一存放在 OpenList 固定目录 /xianyu-virtual-ship，买家下单后系统自动生成直链发货</div>
       </div>
-      <el-button type="primary" size="small" :disabled="!fileFilterAccountId" @click="dialogVisible = true">
-        <el-icon><Upload /></el-icon>上传文件
-      </el-button>
-    </div>
-
-    <div class="toolbar">
-      <el-select v-model="fileFilterAccountId" placeholder="选择网盘账号" clearable class="w220" @change="loadFiles">
-        <el-option v-for="acc in accounts" :key="acc.id"
-                   :label="`${providerLabel(acc.provider)} (${acc.uid || '-'})`" :value="acc.id" />
-      </el-select>
-      <span class="stat">{{ fileFilterAccountId ? `共 ${files.length} 个文件` : '请先选择网盘账号' }}</span>
+      <div class="head-actions">
+        <el-button size="small" :loading="listLoading" @click="loadFiles"><el-icon><Refresh /></el-icon>刷新</el-button>
+        <el-button type="primary" size="small" @click="dialogVisible = true"><el-icon><Upload /></el-icon>上传文件</el-button>
+      </div>
     </div>
 
     <el-alert type="info" :closable="false" class="tip-alert">
-      买家下单后，系统自动从已完成上传的文件中选择可用素材，创建网盘分享链接发送。
+      素材池是虚拟发货「网盘文件」类型的真实文件存储位置：选择该类型发货的商品，会自动从素材池内生成外链（长期有效，无提取码）发给买家。本地磁盘上的文件首次发货时也会自动同步进素材池。
     </el-alert>
 
-    <el-table :data="files" v-loading="fileLoading" height="420" stripe>
+    <div class="toolbar">
+      <el-tag size="small" type="info">目录：/xianyu-virtual-ship</el-tag>
+      <el-tag v-if="provider" size="small" type="success">{{ provider }}</el-tag>
+      <span class="stat">{{ files.length ? `共 ${files.length} 个文件` : '暂无文件，可点击右上角上传' }}</span>
+    </div>
+
+    <el-table :data="files" v-loading="listLoading" height="420" stripe>
       <template #empty>
-        <el-empty :description="fileFilterAccountId ? '暂无文件，可点击右上角上传' : '请先选择网盘账号'" :image-size="60" />
+        <el-empty description="暂无文件，可点击右上角上传" :image-size="60" />
       </template>
-      <el-table-column prop="fileName" label="文件名" min-width="240" show-overflow-tooltip />
-      <el-table-column label="大小" width="110">
-        <template #default="{ row }">{{ formatSize(row.fileSize) }}</template>
-      </el-table-column>
-      <el-table-column label="状态" width="120">
+      <el-table-column prop="name" label="文件名" min-width="240" show-overflow-tooltip />
+      <el-table-column label="类型" width="90">
         <template #default="{ row }">
-          <el-tag :type="statusType(row.uploadStatus)" size="small">{{ uploadStatusLabel(row.uploadStatus) }}</el-tag>
+          <el-tag :type="row.isDir ? 'info' : 'primary'" size="small">{{ row.isDir ? '目录' : '文件' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="上传时间" width="180">
-        <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+      <el-table-column label="大小" width="110">
+        <template #default="{ row }">{{ row.isDir ? '-' : formatSize(row.size) }}</template>
       </el-table-column>
-      <el-table-column label="操作" width="130" fixed="right">
+      <el-table-column prop="path" label="池内路径" min-width="220" show-overflow-tooltip>
+        <template #default="{ row }"><code class="link-cell">{{ row.path }}</code></template>
+      </el-table-column>
+      <el-table-column label="操作" width="200" fixed="right">
         <template #default="{ row }">
-          <el-button v-if="row.uploadStatus === 'COMPLETED'" size="small" type="success" @click="testShare(row)">
-            测试分享
-          </el-button>
+          <el-button v-if="!row.isDir" size="small" type="success" :loading="sharingPath === row.path" @click="copyLink(row)">复制外链</el-button>
+          <el-button size="small" type="danger" text @click="remove(row)">删除</el-button>
         </template>
       </el-table-column>
     </el-table>
 
-    <el-dialog v-model="dialogVisible" title="上传文件（网盘）" width="500px">
+    <el-dialog v-model="dialogVisible" title="上传文件到素材池" width="500px">
       <el-upload drag :auto-upload="false" :on-change="onFileChange" :show-file-list="true" accept="*">
         <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
         <div class="el-upload__text">拖拽文件到此处或点击上传</div>
@@ -62,54 +60,40 @@
 
 <script setup>
 import { ref, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import { Upload, UploadFilled } from '@element-plus/icons-vue'
-import {
-  listStorageAccounts, listStorageFiles, shareStorageFile, uploadStorageFile
-} from '@/api/virtualShip'
-import { providerLabel, formatTime, formatSize, statusType, uploadStatusLabel } from '../shared/format'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Upload, UploadFilled, Refresh } from '@element-plus/icons-vue'
+import { listShipMaterial, uploadShipMaterial, deleteShipMaterial, shareShipMaterial } from '@/api/shipMaterial'
+import { formatSize } from '../shared/format'
 
-const accounts = ref([])
 const files = ref([])
-const fileLoading = ref(false)
-const fileFilterAccountId = ref(null)
+const provider = ref('')
+const listLoading = ref(false)
 const dialogVisible = ref(false)
 const uploading = ref(false)
 const selectedFile = ref(null)
-
-async function loadAccounts() {
-  try {
-    const r = await listStorageAccounts()
-    accounts.value = r.data || []
-    if (!fileFilterAccountId.value && accounts.value.length) {
-      fileFilterAccountId.value = accounts.value[0].id
-      loadFiles()
-    }
-  } catch (e) {
-    ElMessage.error('加载网盘账号失败：' + (e?.response?.data?.message || e.message))
-  }
-}
+const sharingPath = ref('')
 
 async function loadFiles() {
-  if (!fileFilterAccountId.value) { files.value = []; return }
-  fileLoading.value = true
+  listLoading.value = true
   try {
-    const r = await listStorageFiles(fileFilterAccountId.value)
-    files.value = r.data || []
+    const r = await listShipMaterial()
+    const data = r.data || {}
+    files.value = data.files || []
+    provider.value = data.provider || ''
   } catch (e) {
     files.value = []
-    ElMessage.error('加载文件列表失败：' + (e?.response?.data?.message || e.message))
-  } finally { fileLoading.value = false }
+    ElMessage.error('加载素材池失败：' + (e?.response?.data?.message || e.message))
+  } finally { listLoading.value = false }
 }
 
 const onFileChange = (f) => { selectedFile.value = f.raw }
 
 async function upload() {
-  if (!selectedFile.value || !fileFilterAccountId.value) return ElMessage.warning('请选择账号和文件')
+  if (!selectedFile.value) return ElMessage.warning('请选择文件')
   uploading.value = true
   try {
-    await uploadStorageFile(fileFilterAccountId.value, selectedFile.value)
-    ElMessage.success('上传成功')
+    const r = await uploadShipMaterial(selectedFile.value)
+    ElMessage.success('上传成功：' + (r.data?.path || ''))
     dialogVisible.value = false
     selectedFile.value = null
     loadFiles()
@@ -118,27 +102,49 @@ async function upload() {
   } finally { uploading.value = false }
 }
 
-async function testShare(row) {
+/** 向后端请求真实外链（OpenList /d/ 直链，逐段编码），再写入剪贴板 */
+async function copyLink(row) {
+  sharingPath.value = row.path
   try {
-    const r = await shareStorageFile(row.id)
-    ElMessage.success(`分享链接：${r.data}`)
+    const r = await shareShipMaterial(row.path)
+    const link = r.data?.link || ''
+    if (!link) throw new Error('后端未返回外链')
+    try {
+      await navigator.clipboard.writeText(link)
+      ElMessage.success('外链已复制：' + link)
+    } catch {
+      ElMessage.info('外链：' + link)
+    }
+  } catch (e) {
+    ElMessage.error('获取外链失败：' + (e?.response?.data?.message || e.message))
+  } finally { sharingPath.value = '' }
+}
+
+async function remove(row) {
+  try {
+    await ElMessageBox.confirm('确认删除「' + row.name + '」？删除后不可恢复。', '删除确认', { type: 'warning' })
+  } catch { return }
+  try {
+    await deleteShipMaterial(row.path)
+    ElMessage.success('已删除')
     loadFiles()
   } catch (e) {
-    ElMessage.error('创建分享失败：' + (e?.response?.data?.message || e.message))
+    ElMessage.error('删除失败：' + (e?.response?.data?.message || e.message))
   }
 }
 
-onMounted(loadAccounts)
-defineExpose({ reload: loadFiles })
+onMounted(loadFiles)
 </script>
 
 <style scoped>
 .tab-card { margin: 0; }
 .tab-head { display: flex; align-items: flex-start; justify-content: space-between; margin-bottom: 14px; }
+.tab-head-text { flex: 1; }
 .tab-title { font-size: 15px; font-weight: 600; color: var(--text-1); }
 .tab-sub { font-size: 12px; color: var(--text-3); margin-top: 4px; }
+.head-actions { display: flex; gap: 8px; }
 .toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-.w220 { width: 220px; }
 .stat { font-size: 12px; color: var(--text-3); margin-left: auto; }
 .tip-alert { margin-bottom: 12px; }
+.link-cell { font-family: monospace; font-size: 11px; color: var(--text-2); word-break: break-all; }
 </style>

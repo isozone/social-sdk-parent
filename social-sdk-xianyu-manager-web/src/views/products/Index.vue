@@ -370,8 +370,15 @@
           <el-form-item v-if="localForm.deliverType === 'ACCOUNT'" label="账号列表">
             <el-input v-model="deliverForm.accountsText" type="textarea" :rows="5" placeholder="每行一条：账号|密码|服务器（服务器可省略）&#10;user1|pwd1|srv1" />
           </el-form-item>
-          <el-form-item v-if="localForm.deliverType === 'FILE'" label="文件路径">
-            <el-input v-model="deliverForm.filePath" placeholder="/data/files/xxx.zip（本地文件路径，发布后自动上传网盘）" />
+          <el-form-item v-if="localForm.deliverType === 'FILE'" label="发货文件">
+            <el-select v-model="deliverForm.filePath" filterable allow-create default-first-option clearable
+                       placeholder="从素材池选择，或直接输入本地文件路径" style="width: 100%;">
+              <el-option v-for="m in poolMaterials" :key="m.path" :label="m.name" :value="m.path">
+                <span>{{ m.name }}</span>
+                <span style="float: right; color: var(--text-3); font-size: 11px;">{{ m.path }}</span>
+              </el-option>
+            </el-select>
+            <div style="font-size: 12px; color: var(--text-3); margin-top: 4px;">素材池文件直接发货；输入本地磁盘路径则首次发货时自动同步进素材池</div>
           </el-form-item>
           <el-form-item label="发货消息模板">
             <el-input v-model="deliverForm.message" type="textarea" :rows="3" :placeholder="deliverMessagePlaceholder" />
@@ -430,6 +437,7 @@ import { Refresh, MagicStick, VideoPlay, Link, Plus, UploadFilled, Download, Doc
 import api from '@/api/request'
 import ProductDetailDrawer from './drawer/ProductDetailDrawer.vue'
 import XianyuDeliveryDialog from './dialogs/XianyuDeliveryDialog.vue'
+import { listShipMaterial } from '@/api/shipMaterial'
 import AiOptimizeDialog from './dialogs/AiOptimizeDialog.vue'
 import ProductImportDialog from './dialogs/ProductImportDialog.vue'
 
@@ -457,6 +465,17 @@ const filters = ref({ accountId: null, keyword: '', status: 'ON_SALE' })
 const pagination = ref({ page: 1, size: 20, total: 0 })
 const localFormRef = ref(null)
 
+
+const poolMaterials = ref([])
+
+async function loadPoolMaterials() {
+  try {
+    const r = await listShipMaterial()
+    poolMaterials.value = (r.data?.files || []).filter((f) => !f.isDir)
+  } catch {
+    poolMaterials.value = []
+  }
+}
 
 const localForm = reactive({
   id: null,
@@ -488,7 +507,7 @@ const deliverMessageDefaults = {
   CARD: '您的卡密已发放：\n卡号：${cardCode}\n密码：${cardPassword}\n请在【闲鱼】-【我的】-【卡券】中查看，有问题随时联系客服~',
   ACCOUNT: '您的账号已发货：\n账号：${account}\n密码：${password}\n服务器：${server}\n请及时登录修改密码，有问题随时联系客服~',
   LINK: '感谢购买【${itemTitle}】！\n下载链接：${link}\n订单号：${orderId}\n链接长期有效，建议尽早保存~',
-  FILE: '您的文件已发货：\n下载链接：${link}\n提取码：${extractCode}\n有效期：7天，请尽快下载保存~'
+  FILE: '您的文件已发货：\n下载链接：${link}\n有效期：长期有效，无需提取码~'
 }
 
 const onDeliverTypeChange = () => {
@@ -506,7 +525,7 @@ const deliverMessagePlaceholder = computed(() => {
   if (t === 'CARD') return '卡号：${cardCode}\n密码：${cardPassword}（留空走默认格式）'
   if (t === 'ACCOUNT') return '账号：${account}\n密码：${password}\n服务器：${server}（留空走默认格式）'
   if (t === 'LINK') return '感谢购买【${itemTitle}】，下载链接：${link}\n订单号：${orderId}'
-  if (t === 'FILE') return '下载链接：${link}\n提取码：${extractCode}\n有效期：7天'
+  if (t === 'FILE') return '下载链接：${link}\n有效期：长期有效'
   return ''
 })
 
@@ -515,7 +534,7 @@ const deliverMessageHint = computed(() => {
   if (t === 'CARD') return '可用占位符：${cardCode} ${cardPassword}；每行一张卡密，格式 卡号|密码'
   if (t === 'ACCOUNT') return '可用占位符：${account} ${password} ${server}；每行一个账号，格式 账号|密码|服务器'
   if (t === 'LINK') return '可用占位符：${link} ${itemTitle} ${orderId}'
-  if (t === 'FILE') return '可用占位符：${link} ${extractCode} ${fileName}；文件路径为服务器本地路径'
+  if (t === 'FILE') return '可用占位符：${link} ${fileName}；OpenList 直链长期有效，无提取码'
   return ''
 })
 
@@ -692,7 +711,7 @@ async function handleLocalSave() {
     if (localForm.deliverType === 'CARD' && !deliverForm.cardsText.trim()) return ElMessage.warning('请填写卡密列表（每行一条）')
     if (localForm.deliverType === 'ACCOUNT' && !deliverForm.accountsText.trim()) return ElMessage.warning('请填写账号列表（每行一个）')
     if (localForm.deliverType === 'LINK' && !deliverForm.link.trim()) return ElMessage.warning('请填写发货链接')
-    if (localForm.deliverType === 'FILE' && !deliverForm.filePath.trim()) return ElMessage.warning('请填写文件路径')
+    if (localForm.deliverType === 'FILE' && !deliverForm.filePath.trim()) return ElMessage.warning('请选择素材池文件或填写本地文件路径')
   }
   localSubmitting.value = true
   try {
@@ -722,6 +741,7 @@ async function handleLocalSave() {
 }
 
 function editLocalProduct(row) {
+  if (!poolMaterials.value.length) loadPoolMaterials()
   Object.assign(localForm, {
     id: row.id,
     accountId: row.accountId,

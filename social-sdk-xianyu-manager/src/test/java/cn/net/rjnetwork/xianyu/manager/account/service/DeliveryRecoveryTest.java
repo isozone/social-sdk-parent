@@ -375,9 +375,10 @@ class DeliveryRecoveryTest {
             var job=new cn.net.rjnetwork.xianyu.manager.batch.model.BatchJob();job.setId(1L);
             when(jobs.startBatch(anyString(), anyString(), anyString(), anyInt())).thenReturn(job);
             var messages=mock(cn.net.rjnetwork.xianyu.manager.message.service.MessageService.class);
-            var shipping=new AutoShipService(orders,null,null,
+            cn.net.rjnetwork.xianyu.manager.virtual.service.AutoShipService shipping=new cn.net.rjnetwork.xianyu.manager.virtual.service.AutoShipService(orders,null,null,
                     mock(cn.net.rjnetwork.xianyu.manager.virtual.mapper.DeliveryLogMapper.class),
-                    tasks,mock(AccountMapper.class),null,null,rules,messages,jobs,mock(org.springframework.context.ApplicationEventPublisher.class));
+                    tasks,mock(AccountMapper.class),null,rules,messages,jobs,mock(org.springframework.context.ApplicationEventPublisher.class),
+                    mock(cn.net.rjnetwork.xianyu.manager.clouddisk.service.ShipMaterialService.class));
             ReflectionTestUtils.setField(shipping,"recovery",gate);
             when(rules.shouldBlock(any())).thenReturn(
                     new cn.net.rjnetwork.xianyu.manager.order.ship.service.DeliveryRuleEngine.BlockDecision(true,"BLOCK","fixture","synthetic policy"));

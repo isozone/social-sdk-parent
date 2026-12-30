@@ -144,7 +144,17 @@ public enum NotifyScenario {
     ORDER_REFUND_REQUESTED("买家申请退款",
             "订单 {orderId} 收到退款申请",
             "账号 {accountName} 的订单 {orderId}（{itemTitle}，{amount}）收到买家退款申请。处理建议：{action}。{detail}",
-            300);
+            300),
+
+    // 收藏关注改造（2026-12）
+    COLLECT_PRICE_DROP("收藏商品降价",
+            "收藏商品 {itemTitle} 降价",
+            "收藏商品 {itemTitle} 现价 {newPrice} 元，较上次 {lastPrice} 元下降 {dropPercent}%。链接：{itemUrl}",
+            3600),
+    COLLECT_OFF_SALE("收藏商品下架",
+            "收藏商品 {itemTitle} 已下架/失效",
+            "收藏商品 {itemTitle} 已下架或失效（原状态 {oldStatus} → 新状态 {newStatus}）。链接：{itemUrl}",
+            3600);
 
     private final String label;
     private final String defaultTitle;

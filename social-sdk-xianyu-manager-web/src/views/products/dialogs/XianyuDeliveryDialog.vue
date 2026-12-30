@@ -27,8 +27,15 @@
         <el-form-item label="账号列表" v-if="form.deliverType === 'ACCOUNT'">
           <el-input v-model="df.accountsText" type="textarea" :rows="4" placeholder="每行一个，格式：账号|密码|服务器" />
         </el-form-item>
-        <el-form-item label="文件路径" v-if="form.deliverType === 'FILE'">
-          <el-input v-model="df.filePath" placeholder="/data/files/xxx.zip" />
+        <el-form-item label="发货文件" v-if="form.deliverType === 'FILE'">
+          <el-select v-model="df.filePath" filterable allow-create default-first-option clearable
+                     placeholder="从素材池选择，或直接输入本地文件路径" style="width: 100%;">
+            <el-option v-for="m in poolMaterials" :key="m.path" :label="m.name" :value="m.path">
+              <span>{{ m.name }}</span>
+              <span style="float: right; color: var(--text-3); font-size: 11px;">{{ m.path }}</span>
+            </el-option>
+          </el-select>
+          <div style="font-size: 12px; color: var(--text-3); margin-top: 4px;">素材池文件直接发货；输入本地磁盘路径则首次发货时自动同步进素材池</div>
         </el-form-item>
         <el-form-item label="发货消息模板">
           <el-input v-model="df.message" type="textarea" :rows="4" :placeholder="placeholder" />
@@ -46,6 +53,7 @@
 import { ref, reactive, computed } from 'vue'
 import { ElMessage } from 'element-plus'
 import api from '@/api/request'
+import { listShipMaterial } from '@/api/shipMaterial'
 
 /**
  * 闲鱼商品发货配置弹窗（从 products/Index.vue 拆出）。
@@ -57,12 +65,22 @@ const visible = ref(false)
 const saving = ref(false)
 const form = ref({ id: null, title: '', goodsType: 'VIRTUAL', deliverType: 'CARD', deliverContentTemplate: '' })
 const df = reactive({ link: '', cardsText: '', accountsText: '', filePath: '', message: '' })
+const poolMaterials = ref([])
+
+async function loadPoolMaterials() {
+  try {
+    const r = await listShipMaterial()
+    poolMaterials.value = (r.data?.files || []).filter((f) => !f.isDir)
+  } catch {
+    poolMaterials.value = []
+  }
+}
 
 const MSG_DEFAULTS = {
   CARD: '卡号：${cardCode}\n密码：${cardPassword}',
   ACCOUNT: '账号：${account}\n密码：${password}\n服务器：${server}',
   LINK: '感谢购买【${itemTitle}】，下载链接：${link}\n订单号：${orderId}',
-  FILE: '下载链接：${link}\n提取码：${extractCode}\n有效期：7天'
+  FILE: '下载链接：${link}\n有效期：长期有效'
 }
 const placeholder = computed(() => MSG_DEFAULTS[form.value.deliverType] || '')
 
@@ -99,7 +117,7 @@ function onTypeChange() {
   df.message = MSG_DEFAULTS[form.value.deliverType] || ''
 }
 
-function open(row) {
+async function open(row) {
   form.value = {
     id: row.id,
     title: row.title,
@@ -108,6 +126,7 @@ function open(row) {
     deliverContentTemplate: row.deliverContentTemplate || ''
   }
   parseTpl(row.deliverContentTemplate || '')
+  if (!poolMaterials.value.length) await loadPoolMaterials()
   visible.value = true
 }
 
@@ -118,7 +137,7 @@ async function save() {
   if (isVirtual && t === 'CARD' && !df.cardsText.trim()) return ElMessage.warning('请填写卡密列表（每行一条）')
   if (isVirtual && t === 'ACCOUNT' && !df.accountsText.trim()) return ElMessage.warning('请填写账号列表（每行一个）')
   if (isVirtual && t === 'LINK' && !df.link.trim()) return ElMessage.warning('请填写发货链接')
-  if (isVirtual && t === 'FILE' && !df.filePath.trim()) return ElMessage.warning('请填写文件路径')
+  if (isVirtual && t === 'FILE' && !df.filePath.trim()) return ElMessage.warning('请选择素材池文件或填写本地文件路径')
   saving.value = true
   try {
     const res = await api.put(`/products/${form.value.id}/virtual-ship-config`, {
