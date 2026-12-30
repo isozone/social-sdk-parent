@@ -183,31 +183,42 @@
       <!-- 挂载编辑弹窗：字段由 OpenList driver schema 动态生成 -->
       <!-- ============ 4. Token 获取 ============ -->
       <el-tab-pane label="Token 获取" name="token">
-        <div class="toolbar">
-          <el-button v-if="!tokenTimedOut" size="small" @click="refreshTokenFrame">重载内嵌页</el-button>
-          <el-button size="small" type="primary" @click="openTokenSite">新窗口打开</el-button>
-          <span class="hint-inline">{{ TOKEN_SITE }}</span>
-        </div>
-        <div class="token-note">
-          挂载网盘所需的 token / cookie / refresh_token 需在此站点获取。获取后回到「存储挂载」填入对应驱动的配置项。
-          这是第三方站点：token 等同于你的网盘凭证，请不要粘贴到聊天、日志或截图里。
-        </div>
-        <div v-if="!tokenTimedOut" class="token-wrap" v-loading="tokenLoading"
-          element-loading-text="正在加载 OpenList Token（若超过 10 秒会自动切换为新窗口方式）">
-          <iframe :key="tokenFrameKey" :src="TOKEN_SITE" class="token-frame" referrerpolicy="no-referrer"
-            allow="clipboard-read; clipboard-write" @load="onTokenFrameLoad" title="OpenList Token"></iframe>
+        <div class="tk-card">
+          <div class="tk-head">
+            <span class="tk-title">OpenList Token 工具</span>
+            <el-tag size="small" type="info">第三方站点 · 新窗口打开</el-tag>
+          </div>
+          <div class="tk-desc">
+            用于获取网盘 API 访问令牌。该站点位于 Cloudflare 浏览器校验之后，
+            校验脚本在跨源内嵌环境中无法执行完成，因此不做页面内嵌，只作直达入口。
+          </div>
+          <div class="tk-url">{{ TOKEN_SITE }}</div>
+          <div class="tk-actions">
+            <el-button type="primary" size="small" @click="openTokenSite">新窗口打开</el-button>
+            <el-button size="small" @click="copyTokenUrl">复制地址</el-button>
+          </div>
         </div>
 
-        <div v-else class="token-blocked">
-          <div class="tb-title">内嵌加载未完成</div>
-          <div class="tb-desc">
-            该站点位于 Cloudflare 浏览器校验之后，校验脚本在跨源 iframe 内通常无法执行完成，
-            因此页面内嵌可能长期空白。新窗口属于顶层上下文，校验可以正常通过。
-          </div>
-          <div class="tb-actions">
-            <el-button type="primary" size="small" @click="openTokenSite">新窗口打开 Token 工具</el-button>
-            <el-button size="small" @click="retryTokenFrame">再试内嵌</el-button>
-            <el-button link size="small" @click="tokenAlwaysNewTab = true">以后不再尝试内嵌</el-button>
+        <div class="tk-block">
+          <div class="tk-block-title">挂载取 token 的顺序</div>
+          <ol class="tk-steps">
+            <li>先在「存储挂载」点「新增挂载」选定驱动，看清它要求哪些凭证字段（弹窗里会自动列出）。</li>
+            <li>在 Token 工具里按该驱动完成授权，拿到令牌值。</li>
+            <li>回到挂载弹窗填入对应字段；<code>mount_path</code> 决定它在「文件管理」里的入口路径。</li>
+            <li>保存后看列表「连通性」，再点「进入」验证能否列出文件；列不出通常是凭证或挂载路径问题。</li>
+          </ol>
+        </div>
+
+        <div class="tk-block">
+          <div class="tk-block-title">常见凭证字段含义</div>
+          <table class="tk-table">
+            <tr><td><code>refresh_token</code></td><td>长期刷新令牌，多数网盘驱动靠它续期，优先用它而非短期 access_token</td></tr>
+            <tr><td><code>cookie</code></td><td>从已登录网页端抓取，有效期短、易失效，需要定期更换</td></tr>
+            <tr><td><code>access_key / secret_key</code></td><td>对象存储类（S3 及兼容服务）的子账号密钥对，建议只授予目标桶权限</td></tr>
+            <tr><td><code>client_id / client_secret</code></td><td>OAuth 应用凭据，一般还要配合 refresh_token 一起使用</td></tr>
+          </table>
+          <div class="tk-warn">
+            令牌等同网盘凭证：不要粘贴到聊天记录、日志或截图里；怀疑泄漏时先到网盘侧吊销再重新获取。
           </div>
         </div>
       </el-tab-pane>
@@ -219,7 +230,12 @@
               <el-select v-model="storageForm.driver" filterable :disabled="!!storageForm.id" style="width:280px" @change="onDriverChange">
                 <el-option v-for="d in driverNames" :key="d" :label="driverLabel(d) + ' （' + d + '）'" :value="d" />
               </el-select>
-              <el-button link type="primary" size="small" @click="openTokenSite">去获取该驱动所需 token</el-button>
+              <el-button link type="primary" size="small" @click="openTokenSite">新窗口打开 Token 工具</el-button>
+              <div v-if="schemaLoading" class="field-help">正在读取该驱动的配置项…</div>
+              <div v-else-if="sensitiveFields.length" class="tk-need">
+                该驱动需要的凭证字段：<b>{{ sensitiveFields.join('、') }}</b>
+              </div>
+              <div v-else-if="storageForm.driver" class="field-help">该驱动未声明密码类字段，按配置项填写即可。</div>
             </el-form-item>
             <el-form-item v-for="f in schemaFields" :key="f.name" :label="f.label">
               <el-input v-if="f.type === 'password'" v-model="storageForm.values[f.name]" show-password :placeholder="f.default || ''" />
@@ -521,41 +537,30 @@ const ADV_FIELDS = [
   { name: 'other', label: '其他配置 JSON', type: 'text', default: '' }
 ]
 const TOKEN_SITE = 'https://api.oplist.org/'
-const tokenLoading = ref(false)
-const tokenFrameKey = ref(0)
-const tokenTimedOut = ref(false)
-const tokenAlwaysNewTab = ref(false)
-
-let tokenTimer = null
-
-function clearTokenTimer() {
-  if (tokenTimer) { clearTimeout(tokenTimer); tokenTimer = null }
-}
-
-function startTokenTimer() {
-  clearTokenTimer()
-  // 跨源 iframe 内的 Cloudflare 校验可能永不触发 load，
-  // 超时后收起内嵌并给出新窗口直达，避免用户被卡在加载态。
-  tokenTimer = setTimeout(() => { tokenTimedOut.value = true; tokenLoading.value = false }, 10000)
-}
-
-function onTokenFrameLoad() {
-  clearTokenTimer()
-  tokenLoading.value = false
-  tokenTimedOut.value = false
-}
-
-function retryTokenFrame() {
-  tokenAlwaysNewTab.value = false
-  tokenTimedOut.value = false
-  tokenLoading.value = true
-  tokenFrameKey.value += 1
-  startTokenTimer()
-}
 
 function openTokenSite() {
   window.open(TOKEN_SITE, '_blank', 'noopener,noreferrer')
 }
+
+function copyTokenUrl() {
+  const done = () => ElMessage.success('地址已复制')
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(TOKEN_SITE).then(done).catch(() => ElMessage.error('复制失败，请手动选取地址'))
+    return
+  }
+  const ta = document.createElement('textarea')
+  ta.value = TOKEN_SITE
+  ta.style.position = 'fixed'
+  ta.style.opacity = '0'
+  document.body.appendChild(ta)
+  ta.select()
+  try { document.execCommand('copy'); done() } catch { ElMessage.error('复制失败，请手动选取地址') }
+  document.body.removeChild(ta)
+}
+
+// 凭证字段直接来自 OpenList 返回的 driver schema，不维护人工驱动清单
+const sensitiveFields = computed(() =>
+  schemaFields.value.filter((x) => x.type === 'password').map((x) => x.label || x.name))
 
 const storageSelection = ref([])
 const batchBusy = ref(false)
@@ -810,16 +815,9 @@ async function removeStorage(row) {
   r?.code !== undefined && r.code !== 200 ? ElMessage.error(r.message || '删除失败') : (ElMessage.success('已删除'), loadStorages())
 }
 
-watch(mainTab, (v) => {
-  if (v !== 'token') return
-  if (tokenAlwaysNewTab.value) { tokenTimedOut.value = true; tokenLoading.value = false; return }
-  tokenTimedOut.value = false
-  tokenLoading.value = true
-  startTokenTimer()
-})
 
 onMounted(() => { loadStatus(); loadStorages(); loadFiles() })
-onBeforeUnmount(() => { if (poll) clearInterval(poll); clearTokenTimer() })
+onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 </script>
 
 <style scoped>
@@ -851,12 +849,19 @@ onBeforeUnmount(() => { if (poll) clearInterval(poll); clearTokenTimer() })
 .field-warn { color: var(--el-color-danger, #f56c6c); font-size: 12px; }
 .drv-eng { color: var(--text-3, #888); font-size: 11px; }
 .adv { margin: 6px 0 0 190px; width: calc(100% - 190px); }
-.token-note { color: var(--text-2, #666); font-size: 12px; line-height: 1.7; padding: 8px 10px; margin-bottom: 10px; background: var(--bg-2, #fafafa); border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); }
-.token-wrap { border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); overflow: hidden; background: var(--bg-1, #fff); }
-.token-frame { display: block; width: 100%; height: calc(100vh - 320px); min-height: 460px; border: 0; }
-.token-fallback { color: var(--text-3, #888); font-size: 12px; margin-top: 8px; }
-.token-blocked { padding: 28px 22px; border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); background: var(--bg-1, #fff); }
-.tb-title { font-size: 14px; font-weight: 600; color: var(--text-1, #222); margin-bottom: 6px; }
-.tb-desc { font-size: 12px; line-height: 1.8; color: var(--text-2, #666); max-width: 760px; }
-.tb-actions { margin-top: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.tk-card { padding: 16px 18px; border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 8px); background: var(--bg-1, #fff); }
+.tk-head { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; }
+.tk-title { font-size: 15px; font-weight: 600; color: var(--text-1, #222); }
+.tk-desc { font-size: 12px; line-height: 1.8; color: var(--text-2, #666); max-width: 820px; }
+.tk-url { margin: 10px 0 12px; font-size: 12px; color: var(--text-2, #666); font-family: var(--font-mono, monospace); word-break: break-all; }
+.tk-actions { display: flex; gap: 10px; flex-wrap: wrap; }
+.tk-block { margin-top: 16px; padding: 14px 18px; border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 8px); background: var(--bg-1, #fff); }
+.tk-block-title { font-size: 13px; font-weight: 600; color: var(--text-1, #222); margin-bottom: 8px; }
+.tk-steps { margin: 0; padding-left: 20px; font-size: 12px; line-height: 2; color: var(--text-2, #666); }
+.tk-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+.tk-table td { padding: 7px 10px; border-bottom: 1px solid var(--border-1, #f0f0f0); color: var(--text-2, #666); vertical-align: top; }
+.tk-table td:first-child { white-space: nowrap; width: 230px; color: var(--text-1, #222); }
+.tk-warn { margin-top: 10px; font-size: 12px; line-height: 1.8; color: var(--el-color-warning, #b8860b); }
+.tk-need { font-size: 12px; color: var(--text-2, #666); }
+.tk-need b { color: var(--text-1, #222); }
 </style>
