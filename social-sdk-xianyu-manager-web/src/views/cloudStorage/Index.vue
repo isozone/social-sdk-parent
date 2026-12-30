@@ -181,6 +181,27 @@
       </el-tab-pane>
 
       <!-- 挂载编辑弹窗：字段由 OpenList driver schema 动态生成 -->
+      <!-- ============ 4. Token 获取 ============ -->
+      <el-tab-pane label="Token 获取" name="token">
+        <div class="toolbar">
+          <el-button size="small" @click="refreshTokenFrame">重载内嵌页</el-button>
+          <el-button size="small" type="primary" @click="openTokenSite">新窗口打开</el-button>
+          <span class="hint-inline">{{ TOKEN_SITE }}</span>
+        </div>
+        <div class="token-note">
+          挂载网盘所需的 token / cookie / refresh_token 需在此站点获取。获取后回到「存储挂载」填入对应驱动的配置项。
+          这是第三方站点：token 等同于你的网盘凭证，请不要粘贴到聊天、日志或截图里。
+        </div>
+        <div class="token-wrap" v-loading="tokenLoading" element-loading-text="正在加载 OpenList Token…">
+          <iframe :key="tokenFrameKey" :src="TOKEN_SITE" class="token-frame" referrerpolicy="no-referrer"
+            allow="clipboard-read; clipboard-write" @load="tokenLoading = false"
+            title="OpenList Token"></iframe>
+        </div>
+        <div class="token-fallback">
+          若上方区域长时间空白，多为该站点拒绝被嵌套或网络受阻，请点「新窗口打开」。
+        </div>
+      </el-tab-pane>
+
       <el-dialog v-model="storageDialog" :title="storageForm.id ? '编辑挂载 #' + storageForm.id : '新增挂载'" width="720px" top="6vh">
         <div v-loading="schemaLoading">
           <el-form label-width="190px" label-position="right" size="small">
@@ -188,6 +209,7 @@
               <el-select v-model="storageForm.driver" filterable :disabled="!!storageForm.id" style="width:280px" @change="onDriverChange">
                 <el-option v-for="d in driverNames" :key="d" :label="driverLabel(d) + ' （' + d + '）'" :value="d" />
               </el-select>
+              <el-button link type="primary" size="small" @click="openTokenSite">去获取该驱动所需 token</el-button>
             </el-form-item>
             <el-form-item v-for="f in schemaFields" :key="f.name" :label="f.label">
               <el-input v-if="f.type === 'password'" v-model="storageForm.values[f.name]" show-password :placeholder="f.default || ''" />
@@ -240,7 +262,7 @@
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { FolderOpened, Folder, Refresh } from '@element-plus/icons-vue'
 import PagedTable from '@/components/PagedTable.vue'
@@ -488,6 +510,19 @@ const ADV_FIELDS = [
   { name: 'disable_index', label: '取消索引', type: 'bool', default: false },
   { name: 'other', label: '其他配置 JSON', type: 'text', default: '' }
 ]
+const TOKEN_SITE = 'https://api.oplist.org/'
+const tokenLoading = ref(false)
+const tokenFrameKey = ref(0)
+
+function refreshTokenFrame() {
+  tokenLoading.value = true
+  tokenFrameKey.value += 1
+}
+
+function openTokenSite() {
+  window.open(TOKEN_SITE, '_blank', 'noopener,noreferrer')
+}
+
 const storageSelection = ref([])
 const batchBusy = ref(false)
 const importDialog = ref(false)
@@ -741,6 +776,8 @@ async function removeStorage(row) {
   r?.code !== undefined && r.code !== 200 ? ElMessage.error(r.message || '删除失败') : (ElMessage.success('已删除'), loadStorages())
 }
 
+watch(mainTab, (v) => { if (v === 'token') tokenLoading.value = true })
+
 onMounted(() => { loadStatus(); loadStorages(); loadFiles() })
 onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 </script>
@@ -774,4 +811,8 @@ onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 .field-warn { color: var(--el-color-danger, #f56c6c); font-size: 12px; }
 .drv-eng { color: var(--text-3, #888); font-size: 11px; }
 .adv { margin: 6px 0 0 190px; width: calc(100% - 190px); }
+.token-note { color: var(--text-2, #666); font-size: 12px; line-height: 1.7; padding: 8px 10px; margin-bottom: 10px; background: var(--bg-2, #fafafa); border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); }
+.token-wrap { border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); overflow: hidden; background: var(--bg-1, #fff); }
+.token-frame { display: block; width: 100%; height: calc(100vh - 320px); min-height: 460px; border: 0; }
+.token-fallback { color: var(--text-3, #888); font-size: 12px; margin-top: 8px; }
 </style>
