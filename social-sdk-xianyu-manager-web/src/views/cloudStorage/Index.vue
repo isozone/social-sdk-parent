@@ -184,7 +184,7 @@
       <!-- ============ 4. Token 获取 ============ -->
       <el-tab-pane label="Token 获取" name="token">
         <div class="toolbar">
-          <el-button size="small" @click="refreshTokenFrame">重载内嵌页</el-button>
+          <el-button v-if="!tokenTimedOut" size="small" @click="refreshTokenFrame">重载内嵌页</el-button>
           <el-button size="small" type="primary" @click="openTokenSite">新窗口打开</el-button>
           <span class="hint-inline">{{ TOKEN_SITE }}</span>
         </div>
@@ -192,13 +192,23 @@
           挂载网盘所需的 token / cookie / refresh_token 需在此站点获取。获取后回到「存储挂载」填入对应驱动的配置项。
           这是第三方站点：token 等同于你的网盘凭证，请不要粘贴到聊天、日志或截图里。
         </div>
-        <div class="token-wrap" v-loading="tokenLoading" element-loading-text="正在加载 OpenList Token…">
+        <div v-if="!tokenTimedOut" class="token-wrap" v-loading="tokenLoading"
+          element-loading-text="正在加载 OpenList Token（若超过 10 秒会自动切换为新窗口方式）">
           <iframe :key="tokenFrameKey" :src="TOKEN_SITE" class="token-frame" referrerpolicy="no-referrer"
-            allow="clipboard-read; clipboard-write" @load="tokenLoading = false"
-            title="OpenList Token"></iframe>
+            allow="clipboard-read; clipboard-write" @load="onTokenFrameLoad" title="OpenList Token"></iframe>
         </div>
-        <div class="token-fallback">
-          若上方区域长时间空白，多为该站点拒绝被嵌套或网络受阻，请点「新窗口打开」。
+
+        <div v-else class="token-blocked">
+          <div class="tb-title">内嵌加载未完成</div>
+          <div class="tb-desc">
+            该站点位于 Cloudflare 浏览器校验之后，校验脚本在跨源 iframe 内通常无法执行完成，
+            因此页面内嵌可能长期空白。新窗口属于顶层上下文，校验可以正常通过。
+          </div>
+          <div class="tb-actions">
+            <el-button type="primary" size="small" @click="openTokenSite">新窗口打开 Token 工具</el-button>
+            <el-button size="small" @click="retryTokenFrame">再试内嵌</el-button>
+            <el-button link size="small" @click="tokenAlwaysNewTab = true">以后不再尝试内嵌</el-button>
+          </div>
         </div>
       </el-tab-pane>
 
@@ -513,10 +523,34 @@ const ADV_FIELDS = [
 const TOKEN_SITE = 'https://api.oplist.org/'
 const tokenLoading = ref(false)
 const tokenFrameKey = ref(0)
+const tokenTimedOut = ref(false)
+const tokenAlwaysNewTab = ref(false)
 
-function refreshTokenFrame() {
+let tokenTimer = null
+
+function clearTokenTimer() {
+  if (tokenTimer) { clearTimeout(tokenTimer); tokenTimer = null }
+}
+
+function startTokenTimer() {
+  clearTokenTimer()
+  // 跨源 iframe 内的 Cloudflare 校验可能永不触发 load，
+  // 超时后收起内嵌并给出新窗口直达，避免用户被卡在加载态。
+  tokenTimer = setTimeout(() => { tokenTimedOut.value = true; tokenLoading.value = false }, 10000)
+}
+
+function onTokenFrameLoad() {
+  clearTokenTimer()
+  tokenLoading.value = false
+  tokenTimedOut.value = false
+}
+
+function retryTokenFrame() {
+  tokenAlwaysNewTab.value = false
+  tokenTimedOut.value = false
   tokenLoading.value = true
   tokenFrameKey.value += 1
+  startTokenTimer()
 }
 
 function openTokenSite() {
@@ -776,10 +810,16 @@ async function removeStorage(row) {
   r?.code !== undefined && r.code !== 200 ? ElMessage.error(r.message || '删除失败') : (ElMessage.success('已删除'), loadStorages())
 }
 
-watch(mainTab, (v) => { if (v === 'token') tokenLoading.value = true })
+watch(mainTab, (v) => {
+  if (v !== 'token') return
+  if (tokenAlwaysNewTab.value) { tokenTimedOut.value = true; tokenLoading.value = false; return }
+  tokenTimedOut.value = false
+  tokenLoading.value = true
+  startTokenTimer()
+})
 
 onMounted(() => { loadStatus(); loadStorages(); loadFiles() })
-onBeforeUnmount(() => { if (poll) clearInterval(poll) })
+onBeforeUnmount(() => { if (poll) clearInterval(poll); clearTokenTimer() })
 </script>
 
 <style scoped>
@@ -815,4 +855,8 @@ onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 .token-wrap { border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); overflow: hidden; background: var(--bg-1, #fff); }
 .token-frame { display: block; width: 100%; height: calc(100vh - 320px); min-height: 460px; border: 0; }
 .token-fallback { color: var(--text-3, #888); font-size: 12px; margin-top: 8px; }
+.token-blocked { padding: 28px 22px; border: 1px solid var(--border-1, #eee); border-radius: var(--radius-2, 6px); background: var(--bg-1, #fff); }
+.tb-title { font-size: 14px; font-weight: 600; color: var(--text-1, #222); margin-bottom: 6px; }
+.tb-desc { font-size: 12px; line-height: 1.8; color: var(--text-2, #666); max-width: 760px; }
+.tb-actions { margin-top: 14px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 </style>
