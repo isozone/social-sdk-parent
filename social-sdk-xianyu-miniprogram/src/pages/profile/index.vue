@@ -71,6 +71,18 @@
           <text>网盘存储</text>
           <text class="arrow">></text>
         </view>
+        <view class="action-row" @click="goTo('/packages/storage/openlist/index')">
+          <text>OpenList 管理</text>
+          <text class="arrow">></text>
+        </view>
+        <view class="action-row" @click="goTo('/packages/bot/agent/index')">
+          <text>Agent 回复</text>
+          <text class="arrow">></text>
+        </view>
+        <view class="action-row" @click="goTo('/packages/products/group/index')">
+          <text>商品分组</text>
+          <text class="arrow">></text>
+        </view>
         <view class="action-row" @click="goTo('/packages/storage/chrome-config/index')">
           <text>Chrome 配置</text>
           <text class="arrow">></text>
