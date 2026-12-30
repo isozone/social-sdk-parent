@@ -106,3 +106,6 @@ chrome-profiles
 
 social-sdk-xianyu-manager/src/main/resources/application-local.yml
 social-sdk-xianyu-manager/src/main/resources/application-mysql.yml
+
+# Local AI tool memory cache (not project source)
+.workbuddy-ai/
