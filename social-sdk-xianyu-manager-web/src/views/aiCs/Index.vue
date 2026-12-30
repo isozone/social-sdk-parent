@@ -68,10 +68,11 @@
           <el-button type="primary" size="small" @click="showAddDialog"><el-icon><Plus /></el-icon> 新增知识条目</el-button>
         </div>
         <PagedTable
-          :rows="knowledgePage" :loading="loading" :total="knowledgeList.length"
-          v-model:page="knowledgePageIndex" :page-sizes="[20, 50, 100]"
+          :rows="knowledgeList" :loading="loading" :total="knowledgeTotal"
+          v-model:page="knowledgePageIndex" v-model:pageSize="knowledgePageSize"
+          :page-sizes="[20, 50, 100]"
           empty-text="暂无知识条目"
-          @size-change="onKnowledgeSize"
+          @page-change="loadKnowledge" @size-change="onKnowledgeSize"
         >
           <el-table-column prop="question" label="问题" min-width="200" />
           <el-table-column prop="answer" label="答案" min-width="300" />
@@ -138,13 +139,9 @@ const bargainTotal = ref(0)
 const bargainPage = ref(1)
 const bargainSize = ref(20)
 const knowledgeList = ref([])
+const knowledgeTotal = ref(0)
 const knowledgePageIndex = ref(1)
 const knowledgePageSize = ref(20)
-
-const knowledgePage = computed(() => {
-  const start = (knowledgePageIndex.value - 1) * knowledgePageSize.value
-  return knowledgeList.value.slice(start, start + knowledgePageSize.value)
-})
 
 function onSessionsSize() { sessionsPage.value = 1; loadSessions() }
 function onBargainSize() { bargainPage.value = 1; loadBargains() }
@@ -175,8 +172,11 @@ async function loadBargains() {
 async function loadData() {
   loading.value = true
   try {
-    const kr = await api.get('/ai/cs/knowledge')
+    const kr = await api.get('/ai/cs/knowledge', {
+      params: { page: knowledgePageIndex.value, size: knowledgePageSize.value }
+    })
     knowledgeList.value = kr.data?.records || kr.data || []
+    knowledgeTotal.value = kr.data?.total ?? knowledgeList.value.length
   } catch (e) {
     ElMessage.error('加载知识库失败：' + (e?.response?.data?.message || e.message))
   } finally { loading.value = false }
