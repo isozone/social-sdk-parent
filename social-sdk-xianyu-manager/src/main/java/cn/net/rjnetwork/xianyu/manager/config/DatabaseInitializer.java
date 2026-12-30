@@ -190,6 +190,8 @@ public class DatabaseInitializer {
             ensureAdminUserColumns();
             ensureAiCsSessionStateColumns();
             ensureAutoReplyLogTable();
+            ensureManualTakeoverSchema();
+            ensureAgentGroupSchema();
             // ===== B9 批次日志框架：batch_job / batch_job_item 旧库补建 =====
             ensureBatchTables();
 
@@ -764,6 +766,127 @@ public class DatabaseInitializer {
         } catch (Exception e) {
             logger.warn("ensureAutoReplyLogTable skipped: {}", e.getMessage());
         }
+    }
+
+    /**
+     * 人工接管（对齐 Ydisks-Xianyu-Helper）旧库演进：
+     * 给 xianyu_auto_reply_config 补 3 列，并建会话接管表 + 索引。全量脚本已含，此处仅兜底老库。
+     */
+    private void ensureManualTakeoverSchema() {
+        ensureColumn("xianyu_auto_reply_config", "manual_takeover_enabled", "BOOLEAN DEFAULT FALSE");
+        ensureColumn("xianyu_auto_reply_config", "manual_takeover_scope", "VARCHAR(16) DEFAULT 'ALL'");
+        ensureColumn("xianyu_auto_reply_config", "manual_takeover_minutes", "INTEGER DEFAULT 30");
+        try (java.sql.Connection conn = dataSource.getConnection()) {
+            try (java.sql.Statement st = conn.createStatement()) {
+                if (!tableExists(conn, "xianyu_conversation_takeover")) {
+                    st.execute(buildConversationTakeoverDdl());
+                    logger.info("Created missing table xianyu_conversation_takeover (dialect={})", dialect());
+                }
+                ensureIndex(conn, st, "xianyu_conversation_takeover", "idx_takeover_account_session",
+                        "CREATE INDEX idx_takeover_account_session ON xianyu_conversation_takeover(account_id, session_id)");
+                ensureIndex(conn, st, "xianyu_conversation_takeover", "idx_takeover_pause_until",
+                        "CREATE INDEX idx_takeover_pause_until ON xianyu_conversation_takeover(pause_until)");
+            }
+        } catch (Exception e) {
+            logger.warn("ensureManualTakeoverSchema skipped: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * 商品分组 + 外部 Agent 回复配置的存量库升级：
+     * xianyu_product 补 group_id 列，并补建 xianyu_product_group / xianyu_agent_config 两张表。
+     */
+    private void ensureAgentGroupSchema() {
+        ensureColumn("xianyu_product", "group_id", "BIGINT");
+        try (java.sql.Connection conn = dataSource.getConnection()) {
+            try (java.sql.Statement st = conn.createStatement()) {
+                if (!tableExists(conn, "xianyu_product_group")) {
+                    st.execute(buildProductGroupDdl());
+                    logger.info("Created missing table xianyu_product_group (dialect={})", dialect());
+                }
+                ensureIndex(conn, st, "xianyu_product_group", "idx_product_group_account",
+                        "CREATE INDEX idx_product_group_account ON xianyu_product_group(account_id)");
+
+                if (!tableExists(conn, "xianyu_agent_config")) {
+                    st.execute(buildAgentConfigDdl());
+                    logger.info("Created missing table xianyu_agent_config (dialect={})", dialect());
+                }
+                ensureIndex(conn, st, "xianyu_agent_config", "idx_agent_config_account",
+                        "CREATE INDEX idx_agent_config_account ON xianyu_agent_config(account_id)");
+            }
+        } catch (Exception e) {
+            logger.warn("ensureAgentGroupSchema skipped: {}", e.getMessage());
+        }
+    }
+
+    private String buildProductGroupDdl() {
+        String d = dialect();
+        boolean mysql = "mysql".equalsIgnoreCase(d);
+        boolean pg = "postgres".equalsIgnoreCase(d);
+        String id = mysql ? "BIGINT AUTO_INCREMENT PRIMARY KEY"
+                : pg ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY";
+        String acct = mysql ? "BIGINT NOT NULL" : "INTEGER NOT NULL";
+        String bool = mysql ? "TINYINT(1)" : "BOOLEAN";
+        String ts = "sqlite".equalsIgnoreCase(d) ? "DATETIME DEFAULT CURRENT_TIMESTAMP" : "TIMESTAMP DEFAULT CURRENT_TIMESTAMP";
+        return "CREATE TABLE IF NOT EXISTS xianyu_product_group ("
+                + "id " + id + ", "
+                + "account_id " + acct + ", "
+                + "name VARCHAR(64) NOT NULL, "
+                + "sort INTEGER DEFAULT 100, "
+                + "agent_config_id BIGINT, "
+                + "reply_enabled " + bool + ", "
+                + "remark VARCHAR(256), "
+                + "created_at " + ts + ", "
+                + "updated_at " + ts + ", "
+                + "deleted INTEGER DEFAULT 0)";
+    }
+
+    private String buildAgentConfigDdl() {
+        String d = dialect();
+        boolean mysql = "mysql".equalsIgnoreCase(d);
+        boolean pg = "postgres".equalsIgnoreCase(d);
+        String id = mysql ? "BIGINT AUTO_INCREMENT PRIMARY KEY"
+                : pg ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY";
+        String bool = mysql ? "TINYINT(1) DEFAULT 1" : "BOOLEAN DEFAULT TRUE";
+        String ts = "sqlite".equalsIgnoreCase(d) ? "DATETIME DEFAULT CURRENT_TIMESTAMP" : "TIMESTAMP DEFAULT CURRENT_TIMESTAMP";
+        return "CREATE TABLE IF NOT EXISTS xianyu_agent_config ("
+                + "id " + id + ", "
+                + "account_id INTEGER, "
+                + "group_id BIGINT, "
+                + "name VARCHAR(64) NOT NULL, "
+                + "protocol VARCHAR(16) NOT NULL DEFAULT 'CUSTOM', "
+                + "base_url VARCHAR(512) NOT NULL, "
+                + "api_key VARCHAR(1024), "
+                + "app_id VARCHAR(128), "
+                + "response_paths VARCHAR(256), "
+                + "timeout_ms INTEGER DEFAULT 20000, "
+                + "priority INTEGER DEFAULT 100, "
+                + "enabled " + bool + ", "
+                + "remark VARCHAR(256), "
+                + "created_at " + ts + ", "
+                + "updated_at " + ts + ", "
+                + "deleted INTEGER DEFAULT 0)";
+    }
+
+    /** 按方言生成 xianyu_conversation_takeover 建表 SQL。 */
+    private String buildConversationTakeoverDdl() {
+        String d = databaseProvider != null ? databaseProvider.dialect() : "sqlite";
+        String idDdl = "mysql".equalsIgnoreCase(d) ? "BIGINT AUTO_INCREMENT PRIMARY KEY"
+                : "postgres".equalsIgnoreCase(d) ? "BIGSERIAL PRIMARY KEY"
+                : "INTEGER PRIMARY KEY";
+        boolean sqlite = "sqlite".equalsIgnoreCase(d);
+        String tsType = sqlite ? "DATETIME" : "TIMESTAMP";
+        String timeDdl = tsType + " DEFAULT CURRENT_TIMESTAMP";
+        return "CREATE TABLE IF NOT EXISTS xianyu_conversation_takeover ("
+                + "id " + idDdl + ", "
+                + "account_id BIGINT NOT NULL, "
+                + "session_id VARCHAR(128) NOT NULL, "
+                + "pause_until " + tsType + " NOT NULL, "
+                + "scope VARCHAR(16) DEFAULT 'ALL', "
+                + "created_at " + timeDdl + ", "
+                + "updated_at " + timeDdl + ", "
+                + "deleted INTEGER DEFAULT 0"
+                + ")";
     }
 
     private void ensureOpenAppTable() {

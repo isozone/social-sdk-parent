@@ -16,6 +16,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
 
@@ -41,6 +42,8 @@ class MessageAutoReplyNotifyLoopSpec {
     @BeforeEach
     void setUp() {
         service = new MessageService(messageMapper, ruleService, eventPublisher, accountMapper, captchaSolver, auditService);
+        // 生产环境由线程池异步执行；单测用直接执行器，确保提交后立即完成断言。
+        ReflectionTestUtils.setField(service, "autoReplyExecutor", (java.util.concurrent.Executor) Runnable::run);
     }
 
     @Test
@@ -51,7 +54,7 @@ class MessageAutoReplyNotifyLoopSpec {
         acc.setDisplayName("卖家A");
         acc.setCookieHeader("unb=1001; cookie2=x");
         when(accountMapper.selectById(3L)).thenReturn(acc);
-        when(ruleService.autoReply(eq(3L), eq("在吗"))).thenReturn("在的，亲");
+        when(ruleService.autoReply(eq(3L), eq("在吗"), eq("2002@goofish"), eq("2002"))).thenReturn("在的，亲");
 
         // 用 spy 拦截真实 sendMessage，避免走闲鱼 IM。
         MessageService spy = spy(service);
@@ -66,7 +69,7 @@ class MessageAutoReplyNotifyLoopSpec {
         incoming.setMessageTime(LocalDateTime.now());
 
         String reply = spy.autoReplyIfNeeded(3L, incoming);
-        assertEquals("在的，亲", reply);
+        assertNull(reply);
 
         ArgumentCaptor<NotifyEvent> cap = ArgumentCaptor.forClass(NotifyEvent.class);
         verify(eventPublisher).publishEvent(cap.capture());
@@ -91,7 +94,7 @@ class MessageAutoReplyNotifyLoopSpec {
         acc.setAccountName("卖家B");
         acc.setDisplayName("卖家B");
         when(accountMapper.selectById(4L)).thenReturn(acc);
-        when(ruleService.autoReply(eq(4L), eq("多少钱"))).thenReturn("9.9包邮");
+        when(ruleService.autoReply(eq(4L), eq("多少钱"), eq("3003@goofish"), eq("3003"))).thenReturn("9.9包邮");
 
         MessageService spy = spy(service);
         doThrow(new IllegalStateException("风控拦截")).when(spy).sendMessage(any(MessageSendRequest.class));

@@ -19,6 +19,9 @@ public class XianyuProduct extends BaseEntity {
     private BigDecimal originalPrice;
     private Integer stock;
     private String status; // ON_SALE, OFF_SALE, DRAFT
+
+    /** 所属商品分组（xianyu_product_group.id），null 表示未分组 */
+    private Long groupId;
     private String categoryId;
     private String images; // JSON array of image URLs
     private String description;

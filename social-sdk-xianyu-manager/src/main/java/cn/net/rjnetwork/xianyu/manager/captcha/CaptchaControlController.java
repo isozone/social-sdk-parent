@@ -3,13 +3,16 @@ package cn.net.rjnetwork.xianyu.manager.captcha;
 import cn.net.rjnetwork.xianyu.captcha.service.XianyuCaptchaSolver;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
+import cn.net.rjnetwork.xianyu.manager.account.renew.service.CookieRenewService;
 import cn.net.rjnetwork.xianyu.manager.common.ApiResponse;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -23,10 +26,13 @@ public class CaptchaControlController {
 
     private final XianyuCaptchaSolver captchaSolver;
     private final AccountMapper accountMapper;
+    private final JdbcTemplate jdbcTemplate;
 
-    public CaptchaControlController(XianyuCaptchaSolver captchaSolver, AccountMapper accountMapper) {
+    public CaptchaControlController(XianyuCaptchaSolver captchaSolver, AccountMapper accountMapper,
+                                    JdbcTemplate jdbcTemplate) {
         this.captchaSolver = captchaSolver;
         this.accountMapper = accountMapper;
+        this.jdbcTemplate = jdbcTemplate;
     }
 
     @GetMapping(produces = MediaType.TEXT_HTML_VALUE)
@@ -173,12 +179,13 @@ public class CaptchaControlController {
                     acc.setLastLoginAt(java.time.LocalDateTime.now());
                     accountMapper.updateById(acc);
                     try {
-                        org.springframework.jdbc.core.JdbcTemplate jdbc =
-                                new org.springframework.jdbc.core.JdbcTemplate(
-                                        new org.springframework.jdbc.datasource.DriverManagerDataSource(
-                                                "jdbc:sqlite:" + System.getenv().getOrDefault("DB_PATH", "/home/huzhenjie/data/xianyu-manager.db")));
-                        jdbc.update("UPDATE cookie_refresh_schedule SET last_result='SUCCESS', next_run_at=datetime('now','+720 minutes'), last_failure_reason=NULL WHERE account_id=?", accountId);
-                        jdbc.update("UPDATE login_renew_schedule SET last_result='SUCCESS', current_retry=0, last_failure_reason=NULL WHERE account_id=?", accountId);
+                        LocalDateTime nextRun = LocalDateTime.now().plusMinutes(CookieRenewService.DEFAULT_INTERVAL_MINUTES);
+                        jdbcTemplate.update("UPDATE cookie_refresh_schedule SET interval_minutes=?, only_on_expired=?, "
+                                        + "last_result='SUCCESS', next_run_at=?, last_failure_reason=NULL WHERE account_id=?",
+                                CookieRenewService.DEFAULT_INTERVAL_MINUTES,
+                                CookieRenewService.DEFAULT_ONLY_ON_EXPIRED, nextRun, accountId);
+                        jdbcTemplate.update("UPDATE login_renew_schedule SET last_result='SUCCESS', current_retry=0, "
+                                + "last_failure_reason=NULL WHERE account_id=?", accountId);
                     } catch (Exception ignored) {
                         // 续期计划重置失败不阻塞登录态回写
                     }

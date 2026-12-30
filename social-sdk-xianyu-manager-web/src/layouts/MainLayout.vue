@@ -347,6 +347,7 @@ const menuGroups = [
     title: '店铺管理',
     items: [
       { path: '/app/products', title: '商品管理', icon: 'Goods' },
+      { path: '/app/product-groups', title: '商品分组', icon: 'Files' },
       { path: '/app/orders', title: '订单管理', icon: 'List' },
       { path: '/app/messages', title: '消息管理', icon: 'ChatDotRound' },
       { path: '/app/collect', title: '收藏关注', icon: 'Star' },
@@ -360,6 +361,7 @@ const menuGroups = [
     items: [
       { path: '/app/ai', title: 'AI 厂商', icon: 'Connection' },
       { path: '/app/ai-cs', title: 'AI 客服', icon: 'Service' },
+      { path: '/app/agents', title: '外部 Agent 回复', icon: 'MagicStick' },
       { path: '/app/polish', title: '商品擦亮', icon: 'Sunrise' }
     ]
   },

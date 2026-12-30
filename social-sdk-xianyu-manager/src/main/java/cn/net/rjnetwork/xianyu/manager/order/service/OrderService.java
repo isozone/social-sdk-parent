@@ -39,10 +39,16 @@ public class OrderService {
         }
         if ("SOLD".equals(type)) {
             wrapper.eq(XianyuOrder::getType, "SOLD");
+            // 我卖出的按订单创建时间倒序：最新订单永远排最前，不被后续状态同步/更新打乱。
+            wrapper.orderByDesc(XianyuOrder::getOrderTime)
+                    .orderByDesc(XianyuOrder::getCreatedAt)
+                    .orderByDesc(XianyuOrder::getId);
         } else if ("BOUGHT".equals(type)) {
             wrapper.eq(XianyuOrder::getType, "BOUGHT");
+            wrapper.orderByDesc(XianyuOrder::getUpdatedAt);
+        } else {
+            wrapper.orderByDesc(XianyuOrder::getUpdatedAt);
         }
-        wrapper.orderByDesc(XianyuOrder::getUpdatedAt);
         orderMapper.selectPage(page, wrapper);
         page.getRecords().forEach(this::fillVirtualShipTask);
         return page;

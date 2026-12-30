@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component;
 /**
  * Cookie 浏览器刷新定时任务入口 —— A1。
  * <p>由 ScheduledTasks 统一调度（cron 每 10 分钟一次），调 CookieRenewService.runBatch 执行批次。
- * 默认 onlyExpiredOnly=true：仅刷新健康检测失效的账号，避免无谓浏览器启动。</p>
+ * 默认计划每 180 分钟强制访问网页端保活；onlyOnExpired=1 的自定义计划仅刷新失效账号。</p>
  */
 @Component
 public class CookiesRefreshTask {

@@ -53,6 +53,10 @@ public class ProductService {
     @org.springframework.beans.factory.annotation.Autowired
     private org.springframework.context.ApplicationEventPublisher eventPublisher;
 
+    /** 商品数量/状态变化后立即失效运营看板缓存，避免继续展示旧的 52 在售。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    private cn.net.rjnetwork.xianyu.manager.monitor.service.MonitorService monitorService;
+
     @Value("${file.upload-dir:./data/uploads}")
     private String uploadDir;
 
@@ -106,7 +110,9 @@ public class ProductService {
         if (status != null && !status.isBlank()) {
             wrapper.eq(XianyuProduct::getStatus, status);
         }
-        wrapper.orderByDesc(XianyuProduct::getUpdatedAt);
+        // 状态聚合：在售始终在前，草稿/其他状态居中，下架始终置底；组内按更新时间倒序。
+        wrapper.last("ORDER BY CASE WHEN status = 'ON_SALE' THEN 0 "
+                + "WHEN status = 'OFF_SALE' THEN 2 ELSE 1 END ASC, updated_at DESC");
         productMapper.selectPage(page, wrapper);
         return page;
     }
@@ -341,6 +347,7 @@ public class ProductService {
             // 同步可后续手动触发
         }
 
+        evictDashboardCache();
         return product;
     }
 
@@ -647,6 +654,7 @@ public class ProductService {
         if (request.getVideos() != null) product.setVideos(toJsonArray(request.getVideos()));
         product.setUpdatedAt(LocalDateTime.now());
         productMapper.updateById(product);
+        evictDashboardCache();
         return product;
     }
 
@@ -712,6 +720,7 @@ public class ProductService {
             logger.warn("Xianyu item delete threw, locally deleted anyway: {}", delErr.getMessage());
         }
         productMapper.deleteById(id);
+        evictDashboardCache();
     }
 
     /**
@@ -774,6 +783,7 @@ public class ProductService {
         product.setStatus("ON_SALE");
         product.setUpdatedAt(LocalDateTime.now());
         productMapper.updateById(product);
+        evictDashboardCache();
         return product;
     }
 
@@ -800,13 +810,23 @@ public class ProductService {
         XianyuProductEditApiService editApi = new XianyuProductEditApiService(mtopClient);
         JsonNode resp = editApi.shelfOff(itemId);
         if (!isMtopSuccess(resp)) {
-            throw new IllegalStateException("Xianyu shelf-off failed: " + safeMtopMsg(resp));
+            throw new IllegalStateException(friendlyShelfOffMessage(safeMtopMsg(resp)));
         }
 
         product.setStatus("OFF_SALE");
         product.setUpdatedAt(LocalDateTime.now());
         productMapper.updateById(product);
+        evictDashboardCache();
         return product;
+    }
+
+    /** 将闲鱼下架错误转成运营可执行的中文提示；包级可见便于回归测试。 */
+    static String friendlyShelfOffMessage(String rawMessage) {
+        String raw = rawMessage == null ? "" : rawMessage;
+        if (raw.contains("无忧卖") || raw.contains("DOWN_SHELF_FAIL")) {
+            return "该商品正在参加「无忧卖」推广，闲鱼暂不允许直接下架。请前往闲鱼 App → 无忧卖 → 售卖中，先修改价格/库存或退出推广，然后再回来下架。";
+        }
+        return raw.isBlank() ? "下架失败，请稍后重试。" : "下架失败：" + raw;
     }
 
     /**
@@ -917,6 +937,7 @@ public class ProductService {
             try { syncFromXianyu(account.getId()); } catch (Exception e) { /* 不影响主流程 */ }
         }
 
+        evictDashboardCache();
         return product;
     }
 
@@ -1021,6 +1042,7 @@ public class ProductService {
             try { syncFromXianyu(account.getId()); } catch (Exception e) { /* 不影响主流程 */ }
         }
 
+        evictDashboardCache();
         return product;
     }
 
@@ -1033,8 +1055,8 @@ public class ProductService {
 
     /**
      * 从闲鱼同步指定账号的商品到本地。
-     * 拉在线商品列表（默认 100 条），每条约一次详情接口补齐 description / 库存 / 多图 / 真实状态，
-     * 按 accountId + itemId 做 upsert，不删除本地已有记录。
+     * 拉在线商品列表（默认每页 20 条），每条约一次详情接口补齐 description / 库存 / 多图 / 真实状态，
+     * 按 accountId + itemId 做 upsert，并将平台列表中消失的本地在售商品标记为 OFF_SALE。
      *
      * <p>注意：本方法每条商品会多调一次详情接口（HTTP），同步 N 件商品 ≈ N+1 次闲鱼请求，
      * 建议在异步任务里调用（前端进度条 / 定时任务），不要阻塞请求线程。</p>
@@ -1043,14 +1065,15 @@ public class ProductService {
      * @return 同步结果统计 {synced, inserted, updated}
      */
     public SyncResult syncFromXianyu(Long accountId) {
-        return syncFromXianyu(accountId, 100);
+        // 闲鱼 mygoods 列表接口最大每页 20；传 100 会被 FAIL_BIZ_FORBIDDEN 拒绝。
+        return syncFromXianyu(accountId, 20);
     }
 
     /**
      * 从闲鱼同步指定账号的商品到本地（可指定每页条数）。
      *
      * @param accountId 账号 id
-     * @param pageSize  列表接口每页条数（上限 100）
+     * @param pageSize  列表接口每页条数（上限 20）
      * @return 同步结果统计 {synced, inserted, updated}
      */
     public SyncResult syncFromXianyu(Long accountId, int pageSize) {
@@ -1094,9 +1117,17 @@ public class ProductService {
                 failed++;
             }
         }
-        logger.info("syncFromXianyu: account {} done. fetched={} synced={} inserted={} updated={} failed={}",
-                accountId, cards.size(), inserted + updated, inserted, updated, failed);
-        return new SyncResult(inserted + updated, inserted, updated);
+        // 对账：平台列表中消失的商品 → 本地标记 OFF_SALE。定时同步与手动同步必须保持一致。
+        // 注意使用平台列表 itemId，而不是详情成功列表，避免某条详情失败导致误下架。
+        Set<String> fetchedItemIds = extractItemIdsFromCards(cards);
+        int takenDown = reconcilePlatformMissing(accountId, fetchedItemIds);
+        if (takenDown > 0) {
+            logger.warn("syncFromXianyu: {} products taken down/deleted on platform, account {}", takenDown, accountId);
+        }
+        logger.info("syncFromXianyu: account {} done. fetched={} synced={} inserted={} updated={} failed={} takenDown={}",
+                accountId, cards.size(), inserted + updated, inserted, updated, failed, takenDown);
+        evictDashboardCache();
+        return new SyncResult(inserted + updated, inserted, updated, takenDown);
     }
 
     /**
@@ -1121,11 +1152,6 @@ public class ProductService {
             XianyuMtopApiClient mtopClient = xianyuMtopClientFactory.create(account);
             XianyuProductApiService productApi = new XianyuProductApiService(mtopClient);
             List<JsonNode> cards = fetchAllProductCards(productApi, 20, syncId);
-            if (cards.isEmpty()) {
-                syncProgressService.update(Progress.completed(syncId, 0, 0, 0));
-                syncProgressService.finish(accountId, syncId);
-                return;
-            }
             int total = cards.size();
             syncProgressService.update(Progress.detailing(syncId, 0, total));
 
@@ -1155,18 +1181,13 @@ public class ProductService {
             }
 
             // 对账：平台商品列表中消失的商品 → 本地标记 OFF_SALE（违规下架/删除检测）。
-            // 仅当本次成功拉到列表（cards 非空）才对账，避免风控空响应把全库误标下架。
-            if (!cards.isEmpty()) {
-                Set<String> fetchedIds = new LinkedHashSet<>();
-                for (XianyuProduct p : toUpsert) {
-                    fetchedIds.add(p.getItemId());
-                }
-                int takenDown = reconcilePlatformMissing(accountId, fetchedIds);
-                if (takenDown > 0) {
-                    logger.warn("sync: {} products taken down/deleted on platform, account {}", takenDown, accountId);
-                }
+            // 依据平台列表 itemId；详情失败不能导致误判。真实空列表也会把全部在售商品对账为下架。
+            int takenDown = reconcilePlatformMissing(accountId, extractItemIdsFromCards(cards));
+            if (takenDown > 0) {
+                logger.warn("sync: {} products taken down/deleted on platform, account {}", takenDown, accountId);
             }
 
+            evictDashboardCache();
             syncProgressService.update(Progress.completed(syncId, inserted, updated, failed));
             syncProgressService.finish(accountId, syncId);
         } catch (Exception e) {
@@ -1322,26 +1343,38 @@ public class ProductService {
     }
 
     private List<JsonNode> fetchAllProductCards(XianyuProductApiService productApi, int pageSize, String syncId) {
-        int size = Math.min(100, Math.max(1, pageSize));
+        int size = Math.min(20, Math.max(1, pageSize));
         List<JsonNode> cards = new ArrayList<>();
         for (int page = 1; page <= 100; page++) {
             JsonNode resp = productApi.getMyProducts(String.valueOf(page), String.valueOf(size));
+            validateProductListResponse(resp);
             JsonNode listNode = resolveProductList(resp);
             int count = 0;
-            if (listNode != null && listNode.isArray()) {
-                for (JsonNode card : listNode) {
-                    cards.add(card);
-                    count++;
-                }
+            for (JsonNode card : listNode) {
+                cards.add(card);
+                count++;
             }
             boolean nextPage = hasNextProductPage(resp);
             logger.info("sync products page {} size={} count={} nextPage={} totalFetched={}", page, size, count, nextPage, cards.size());
             if (syncId != null) {
                 syncProgressService.update(Progress.listing(syncId));
             }
-            if (!nextPage || count == 0) break;
+            if (!nextPage) break;
+            if (count == 0) {
+                throw new IllegalStateException("闲鱼商品分页异常：nextPage=true 但当前页为空，已停止同步以避免部分对齐");
+            }
         }
         return cards;
+    }
+
+    /** 列表失败/结构异常必须显式失败，不能返回空列表让调用方误判为“账号已无商品”。 */
+    void validateProductListResponse(JsonNode resp) {
+        if (!isMtopSuccess(resp)) {
+            throw new IllegalStateException("闲鱼商品列表获取失败：" + safeMtopMsg(resp));
+        }
+        if (resolveProductList(resp) == null) {
+            throw new IllegalStateException("闲鱼商品列表响应格式异常，已停止同步以避免误判商品下架");
+        }
     }
 
     private boolean hasNextProductPage(JsonNode resp) {
@@ -1505,6 +1538,19 @@ public class ProductService {
         return "ON_SALE"; // 默认按在售处理
     }
 
+    /** 从平台列表卡片提取 itemId；对账只认平台列表，不认详情拉取结果。 */
+    Set<String> extractItemIdsFromCards(List<JsonNode> cards) {
+        Set<String> ids = new LinkedHashSet<>();
+        if (cards == null) return ids;
+        for (JsonNode card : cards) {
+            if (card == null) continue;
+            JsonNode item = card.has("cardData") && card.get("cardData") != null ? card.get("cardData") : card;
+            String id = pickString(item, "id", "itemId", "item_id");
+            if (id != null && !id.isBlank()) ids.add(id);
+        }
+        return ids;
+    }
+
     /**
      * 平台对账：把「本地 ON_SALE 但平台商品列表已不存在」的商品标记为 OFF_SALE。
      * <p>闲鱼违规下架/删除的商品会从 getMyProducts 列表消失（或带违规状态），
@@ -1557,14 +1603,29 @@ public class ProductService {
         public final int synced;
         public final int inserted;
         public final int updated;
+        public final int takenDown;
         public SyncResult(int synced, int inserted, int updated) {
+            this(synced, inserted, updated, 0);
+        }
+        public SyncResult(int synced, int inserted, int updated, int takenDown) {
             this.synced = synced;
             this.inserted = inserted;
             this.updated = updated;
+            this.takenDown = takenDown;
         }
     }
 
 
+
+    /** 商品同步或 mutation 后清看板缓存；缓存失败不阻断商品主流程。 */
+    private void evictDashboardCache() {
+        if (monitorService == null) return;
+        try {
+            monitorService.invalidateCache();
+        } catch (Exception e) {
+            logger.warn("[Product] invalidate dashboard cache failed: {}", e.getMessage());
+        }
+    }
 
     /** 将 URL 列表序列化为 JSON 数组字符串，null/空列表返回 null */
     private String toJsonArray(List<String> urls) {

@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS xianyu_product (
     original_price REAL,
     stock INTEGER DEFAULT 0,
     status VARCHAR(16) DEFAULT 'DRAFT',
+    group_id BIGINT,
     category_id VARCHAR(64),
     images TEXT,
     description TEXT,
@@ -220,10 +221,64 @@ CREATE TABLE IF NOT EXISTS xianyu_auto_reply_config (
     -- 全局配置
     notify_on_new_message BOOLEAN DEFAULT TRUE,
     include_chat_history BOOLEAN DEFAULT TRUE,
+    -- 人工接管（真人回复后暂停该会话自动回复，对齐 Ydisks-Xianyu-Helper）
+    manual_takeover_enabled BOOLEAN DEFAULT FALSE,
+    manual_takeover_scope VARCHAR(16) DEFAULT 'ALL',
+    manual_takeover_minutes INTEGER DEFAULT 30,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted INTEGER DEFAULT 0
 );
+
+-- 人工接管会话表：真人回复后该会话自动回复暂停至 pause_until
+CREATE TABLE IF NOT EXISTS xianyu_conversation_takeover (
+    id BIGSERIAL PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    session_id VARCHAR(128) NOT NULL,
+    pause_until TIMESTAMP NOT NULL,
+    scope VARCHAR(16) DEFAULT 'ALL',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_takeover_account_session ON xianyu_conversation_takeover(account_id, session_id);
+CREATE INDEX IF NOT EXISTS idx_takeover_pause_until ON xianyu_conversation_takeover(pause_until);
+
+-- 商品分组表（分组级回复/Agent 绑定）
+CREATE TABLE IF NOT EXISTS xianyu_product_group (
+    id BIGSERIAL PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    name VARCHAR(64) NOT NULL,
+    sort INTEGER DEFAULT 100,
+    agent_config_id BIGINT,
+    reply_enabled BOOLEAN,
+    remark VARCHAR(256),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_product_group_account ON xianyu_product_group(account_id);
+
+-- 外部 Agent 回复配置表（Dify / FastGPT / OpenAI 兼容 / 自定义 HTTP）
+CREATE TABLE IF NOT EXISTS xianyu_agent_config (
+    id BIGSERIAL PRIMARY KEY,
+    account_id INTEGER,
+    group_id BIGINT,
+    name VARCHAR(64) NOT NULL,
+    protocol VARCHAR(16) NOT NULL DEFAULT 'CUSTOM',
+    base_url VARCHAR(512) NOT NULL,
+    api_key VARCHAR(1024),
+    app_id VARCHAR(128),
+    response_paths VARCHAR(256),
+    timeout_ms INTEGER DEFAULT 20000,
+    priority INTEGER DEFAULT 100,
+    enabled BOOLEAN DEFAULT TRUE,
+    remark VARCHAR(256),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted INTEGER DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_agent_config_account ON xianyu_agent_config(account_id);
 
 -- 审计日志表
 CREATE TABLE IF NOT EXISTS audit_log (
@@ -1156,12 +1211,12 @@ CREATE TABLE IF NOT EXISTS cookie_refresh_schedule (
     id                  BIGSERIAL PRIMARY KEY,
     account_id          BIGINT NOT NULL,
     enabled             INTEGER DEFAULT 1,
-    interval_minutes    INTEGER DEFAULT 720,
+    interval_minutes    INTEGER DEFAULT 180,
     next_run_at         TIMESTAMP,
     last_run_at         TIMESTAMP,
     last_result         VARCHAR(16),
     last_failure_reason VARCHAR(512),
-    only_on_expired     INTEGER DEFAULT 1,
+    only_on_expired     INTEGER DEFAULT 0,
     created_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at          TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted             INTEGER DEFAULT 0,

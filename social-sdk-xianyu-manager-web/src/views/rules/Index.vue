@@ -133,6 +133,21 @@
           <el-form-item label="新消息通知">
             <el-switch v-model="autoConfig.notifyOnNewMessage" />
           </el-form-item>
+          <el-divider />
+          <el-form-item label="人工接管">
+            <el-switch v-model="autoConfig.manualTakeoverEnabled" />
+            <span style="margin-left: 8px; color: var(--text-3); font-size: 12px;">真人回复后，该会话自动回复暂停</span>
+          </el-form-item>
+          <el-form-item label="接管范围">
+            <el-radio-group v-model="autoConfig.manualTakeoverScope" :disabled="!autoConfig.manualTakeoverEnabled">
+              <el-radio label="ALL">全部暂停（关键词+AI）</el-radio>
+              <el-radio label="AI_ONLY">仅暂停 AI</el-radio>
+            </el-radio-group>
+          </el-form-item>
+          <el-form-item label="接管时长">
+            <el-input-number v-model="autoConfig.manualTakeoverMinutes" :min="1" :max="1440" :disabled="!autoConfig.manualTakeoverEnabled" />
+            <span style="margin-left: 8px;">分钟内不再自动回复</span>
+          </el-form-item>
           <el-form-item>
             <el-button type="primary" @click="saveAutoConfig" :loading="saving">保存配置</el-button>
           </el-form-item>
@@ -213,7 +228,10 @@ const autoConfig = reactive({
   idleReply: '',
   offlineReplyEnabled: false,
   offlineReply: '',
-  notifyOnNewMessage: true
+  notifyOnNewMessage: true,
+  manualTakeoverEnabled: false,
+  manualTakeoverScope: 'ALL',
+  manualTakeoverMinutes: 30
 })
 
 // ===== 创建规则对话框 =====

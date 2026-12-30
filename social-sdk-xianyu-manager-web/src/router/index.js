@@ -63,6 +63,18 @@ const routes = [
         meta: { title: '商品管理' }
       },
       {
+        path: 'product-groups',
+        name: 'ProductGroups',
+        component: () => import('@/views/productGroup/Index.vue'),
+        meta: { title: '商品分组' }
+      },
+      {
+        path: 'agents',
+        name: 'Agents',
+        component: () => import('@/views/agent/Index.vue'),
+        meta: { title: '外部 Agent 回复' }
+      },
+      {
         path: 'messages',
         name: 'Messages',
         component: () => import('@/views/messages/Index.vue'),

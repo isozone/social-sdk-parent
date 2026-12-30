@@ -44,7 +44,7 @@
 
       <!-- ===== Tab 2：商品发货配置 ===== -->
       <el-tab-pane label="商品发货配置" name="product">
-        <el-card shadow="never" style="margin: 0;">
+        <el-card shadow="never" class="tab-scroll-card" style="margin: 0;">
           <div class="card-head">
             <div class="card-head-left">
               <div class="card-chip chip-cyan"><el-icon><ShoppingBag /></el-icon></div>
@@ -85,6 +85,17 @@
               </template>
             </el-table-column>
           </el-table>
+
+          <el-pagination
+            class="task-pagination"
+            v-model:current-page="productQuery.page"
+            v-model:page-size="productQuery.size"
+            :total="productTotal"
+            :page-sizes="[20, 50, 100]"
+            layout="total, sizes, prev, pager, next"
+            @current-change="loadProductList"
+            @size-change="onProductSizeChange"
+          />
           <el-empty v-if="!productLoading && products.length === 0" description="暂无商品" />
         </el-card>
       </el-tab-pane>
@@ -109,10 +120,12 @@
 
           <el-table :data="cards" stripe v-loading="cardLoading">
             <el-table-column prop="id" label="ID" width="60" />
-            <el-table-column prop="cardContent" label="卡密内容" min-width="200" show-overflow-tooltip />
+            <el-table-column label="卡密内容" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }">{{ row.cardCode }}{{ row.cardPassword ? '|' + row.cardPassword : '' }}</template>
+            </el-table-column>
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
-                <el-tag :type="row.used ? 'info' : 'success'">{{ row.used ? '已使用' : '可用' }}</el-tag>
+                <el-tag :type="row.status === 'USED' ? 'info' : 'success'">{{ row.status === 'USED' ? '已使用' : '可用' }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="createdAt" label="添加时间" width="180">
@@ -120,10 +133,29 @@
             </el-table-column>
             <el-table-column label="操作" width="100" fixed="right">
               <template #default="{ row }">
-                <el-button size="small" type="danger" @click="deleteCard(row.id)" :disabled="row.used">删除</el-button>
+                <el-button size="small" type="danger" @click="deleteCard(row.id)" :disabled="row.status === 'USED'">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
+
+          <div class="task-toolbar">
+            <el-select v-model="cardQuery.status" placeholder="全部状态" clearable style="width: 160px;" @change="onCardQueryChange">
+              <el-option label="可用" value="AVAILABLE" />
+              <el-option label="已使用" value="USED" />
+              <el-option label="已过期" value="EXPIRED" />
+            </el-select>
+            <el-button size="small" @click="onCardQueryChange">查询</el-button>
+          </div>
+          <el-pagination
+            class="task-pagination"
+            v-model:current-page="cardQuery.page"
+            v-model:page-size="cardQuery.size"
+            :total="cardTotal"
+            :page-sizes="[20, 50, 100]"
+            layout="total, sizes, prev, pager, next"
+            @current-change="loadCards"
+            @size-change="onCardSizeChange"
+          />
 
           <el-empty v-if="!cardLoading && cards.length === 0" description="暂无卡密" />
         </el-card>
@@ -219,6 +251,27 @@
               </template>
             </el-table-column>
           </el-table>
+
+          <div class="task-toolbar">
+            <el-select v-model="taskQuery.status" placeholder="全部状态" clearable style="width: 160px;" @change="onTaskQueryChange">
+              <el-option label="待发货" value="PENDING" />
+              <el-option label="发货成功" value="SUCCESS" />
+              <el-option label="已发货" value="SHIPPED" />
+              <el-option label="发货失败" value="FAILED" />
+              <el-option label="消息已发待确认" value="MESSAGE_SENT" />
+            </el-select>
+            <el-button size="small" @click="onTaskQueryChange">查询</el-button>
+          </div>
+          <el-pagination
+            class="task-pagination"
+            v-model:current-page="taskQuery.page"
+            v-model:page-size="taskQuery.size"
+            :total="taskTotal"
+            :page-sizes="[20, 50, 100]"
+            layout="total, sizes, prev, pager, next"
+            @current-change="loadTasks"
+            @size-change="onTaskSizeChange"
+          />
 
           <el-empty v-if="!taskLoading && tasks.length === 0" description="暂无发货任务" />
         </el-card>
@@ -361,12 +414,29 @@ const saveConfig = async () => {
 
 const cards = ref([])
 const cardLoading = ref(false)
+const cardTotal = ref(0)
+const cardQuery = ref({ page: 1, size: 20, status: '' })
 const showAddCardDialog = ref(false)
 const cardText = ref('')
 const loadCards = async () => {
   cardLoading.value = true
-  try { const r = await listVirtualCards(); cards.value = r.data || [] }
-  finally { cardLoading.value = false }
+  try {
+    const r = await listVirtualCards({
+      page: cardQuery.value.page,
+      size: cardQuery.value.size,
+      status: cardQuery.value.status || undefined
+    })
+    cards.value = r.data?.records || r.data || []
+    cardTotal.value = r.data?.total ?? cards.value.length
+  } finally { cardLoading.value = false }
+}
+const onCardQueryChange = () => {
+  cardQuery.value.page = 1
+  loadCards()
+}
+const onCardSizeChange = () => {
+  cardQuery.value.page = 1
+  loadCards()
 }
 const addCards = async () => {
   const list = cardText.value.split('\n').map(s => s.trim()).filter(Boolean)
@@ -413,14 +483,24 @@ const loadStorageAccounts = async () => {
 
 const products = ref([])
 const productLoading = ref(false)
+const productTotal = ref(0)
+const productQuery = ref({ page: 1, size: 20 })
 const loadProductList = async () => {
   productLoading.value = true
   try {
-    const r = await listForVirtualShip(accounts.value[0]?.id)
-    products.value = r.data || []
+    const r = await listForVirtualShip(accounts.value[0]?.id, {
+      page: productQuery.value.page,
+      size: productQuery.value.size
+    })
+    products.value = r.data?.records || r.data || []
+    productTotal.value = r.data?.total ?? products.value.length
   } catch (e) {
     ElMessage.error('加载商品列表失败')
   } finally { productLoading.value = false }
+}
+const onProductSizeChange = () => {
+  productQuery.value.page = 1
+  loadProductList()
 }
 
 const showProductConfigDialog = ref(false)
@@ -564,10 +644,27 @@ const testShare = async (row) => {
 
 const tasks = ref([])
 const taskLoading = ref(false)
+const taskTotal = ref(0)
+const taskQuery = ref({ page: 1, size: 20, status: '' })
 const loadTasks = async () => {
   taskLoading.value = true
-  try { const r = await listVirtualShipTasks({ size: 50 }); tasks.value = r.data?.records || r.data || [] }
-  finally { taskLoading.value = false }
+  try {
+    const r = await listVirtualShipTasks({
+      page: taskQuery.value.page,
+      size: taskQuery.value.size,
+      status: taskQuery.value.status || undefined
+    })
+    tasks.value = r.data?.records || r.data || []
+    taskTotal.value = r.data?.total ?? tasks.value.length
+  } finally { taskLoading.value = false }
+}
+const onTaskQueryChange = () => {
+  taskQuery.value.page = 1
+  loadTasks()
+}
+const onTaskSizeChange = () => {
+  taskQuery.value.page = 1
+  loadTasks()
 }
 const triggerShip = async (row) => {
   try {
@@ -600,11 +697,35 @@ onMounted(() => {
 <style scoped>
 .ship-tabs {
   padding: 0;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+.ship-tabs :deep(.el-tabs__content) {
+  flex: 1;
+  min-height: 0;
+}
+.ship-tabs :deep(.el-tab-pane) {
+  height: 100%;
+  overflow-y: auto;
+}
+.tab-scroll-card {
+  min-height: 100%;
 }
 .config-form :deep(.el-form-item) {
   margin-bottom: 20px;
 }
 .tip-alert {
   margin-bottom: 16px;
+}
+.task-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.task-pagination {
+  margin-top: 12px;
+  justify-content: flex-end;
 }
 </style>

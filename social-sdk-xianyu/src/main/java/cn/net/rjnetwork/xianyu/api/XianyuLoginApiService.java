@@ -661,6 +661,58 @@ public class XianyuLoginApiService {
         session.qrCodeDataUrl = generateBase64QrImage(session.qrContent);
     }
 
+    /**
+     * 跟发扫码确认后服务端下发的「保持在线」确认链接。
+     * <p>官方登录页（havana-nlogin）在 CONFIRMED 后读取
+     * {@code keepLoginConfirmPayload.dynamicUrl} 并请求它，以此换取持久级登录票据；
+     * 请求必须携带当前登录 cookie，响应 Set-Cookie 需合并回 jar。</p>
+     * 任何失败都只降级为「拿不到持久票据」，不影响登录本身成功。
+     */
+    private void followKeepLoginConfirm(InternalQrSession session, JsonNode data) {
+        if (session == null || data == null) return;
+        JsonNode payload = data.path("keepLoginConfirmPayload");
+        if (!payload.isObject()) payload = data.path("keepLoginConfirmDialogPayload");
+        if (!payload.isObject()) payload = data.path("keepLoginConfirmSilentDialogPayload");
+        if (!payload.isObject()) {
+            System.err.println("[QR LOGIN] no keepLoginConfirmPayload in CONFIRMED response");
+            return;
+        }
+        JsonNode dyn = payload.path("dynamicUrl");
+        if (!dyn.isObject() || dyn.isEmpty()) {
+            System.err.println("[QR LOGIN] keepLoginConfirmPayload has no dynamicUrl map");
+            return;
+        }
+        java.util.Iterator<String> names = dyn.fieldNames();
+        while (names.hasNext()) {
+            String code = names.next();
+            String url = dyn.path(code).asText(null);
+            if (url == null || url.isBlank()) continue;
+            if (url.startsWith("//")) url = "https:" + url;
+            try {
+                HttpRequest req = HttpRequest.newBuilder(URI.create(url))
+                        .GET()
+                        .header("User-Agent", userAgent())
+                        .header("Accept", "application/json, text/plain, */*")
+                        .header("Origin", PASSPORT_BASE)
+                        .header("Referer", MINI_LOGIN_URL)
+                        .header("Cookie", buildCookieHeader(session.cookies))
+                        .build();
+                HttpResponse<String> r = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                mergeSetCookies(session.cookies, r);
+                long ma = scanLongestMaxAge(r);
+                if (ma > session.longestCookieMaxAgeSeconds) {
+                    session.longestCookieMaxAgeSeconds = ma;
+                }
+                System.err.println("[QR LOGIN] keepLoginConfirm followed code=" + code
+                        + " status=" + r.statusCode() + " maxAgeSec=" + ma
+                        + " url=" + url.substring(0, Math.min(120, url.length())));
+            } catch (Exception e) {
+                System.err.println("[QR LOGIN] keepLoginConfirm follow failed code=" + code
+                        + " err=" + e.getMessage());
+            }
+        }
+    }
+
     private void pollQrStatusInternal(InternalQrSession session) throws Exception {
         // 与浏览器 CDP 抓包一致的轮询参数
         // 真实 PostData: t=&ck=&ua=&appName=xianyu&appEntrance=web&_csrf_token=&umidToken=&hsiz=&
@@ -685,6 +737,11 @@ public class XianyuLoginApiService {
         body.put("umidTag", "SERVER");
         body.put("navlanguage", session.navlanguage != null ? session.navlanguage : "zh-CN");
         body.put("navUserAgent", userAgent());
+        // 2026-12-29 CDP 活体抓包（官方登录页真实发出的 generate.do / query.do）确认：
+        // 扫码流【不存在 keepLogin / notKeepLogin 字段】。「保持在线」只出现在密码/短信登录
+        // （havana-nlogin index.js: getCommonLoginData({..., keepLogin})）与手机端确认页，
+        // 因此 web 侧无法通过加参数申请长期票据；此处不得私自添加官方未发送的字段，
+        // 否则请求指纹与真实浏览器不一致，反而增加风控判定风险。
 
         String pollUrl = QUERY_QR_URL + "?appName=xianyu&fromSite=77";
         System.err.println("[SDK] pollQrStatusInternal - URL: " + pollUrl);
@@ -732,8 +789,20 @@ public class XianyuLoginApiService {
                     session.verificationUrl = data.path("iframeRedirectUrl").asText(null);
                 } else {
                     session.status = "SUCCESS";
+                    // 服务端在扫码确认后可能下发「保持在线」确认链接（keepLoginConfirmPayload.dynamicUrl）。
+                    // 官方登录页会去请求它，从而换取持久票据（实测容器 jar：unb≈3天、
+                    // sgcookie/tracknick≈365天）；此前 SDK 直接跳过该步，只拿到会话级票据，
+                    // 于是账号约 24h 即被服务端回收。
+                    followKeepLoginConfirm(session, data);
                     session.unb = session.cookies.get("unb");
                     session.cookieHeader = buildCookieHeader(session.cookies);
+                    // 客观判定服务端到底发的是长期票据还是会话级票据：
+                    // 只看 Set-Cookie 的 Max-Age / Expires，不猜字段名。
+                    session.longestCookieMaxAgeSeconds = scanLongestMaxAge(response);
+                    session.loginTicketType = session.longestCookieMaxAgeSeconds >= 7L * 24 * 3600
+                            ? "LONG_TERM" : "SHORT_OR_SESSION_ONLY";
+                    System.err.println("[QR LOGIN] ticketType=" + session.loginTicketType
+                            + " longestCookieMaxAgeSeconds=" + session.longestCookieMaxAgeSeconds);
                 }
                 break;
             default:
@@ -765,6 +834,37 @@ public class XianyuLoginApiService {
                 }
             }
         } catch (Exception ignore) {}
+    }
+
+    /** 扫描响应 Set-Cookie 中最长的 Max-Age / Expires 存活秒数（判定票据持久性用）。 */
+    private static long scanLongestMaxAge(HttpResponse<?> response) {
+        long best = 0;
+        if (response == null) return 0;
+        java.time.OffsetDateTime now = java.time.OffsetDateTime.now(java.time.ZoneOffset.UTC);
+        java.time.format.DateTimeFormatter fmt = java.time.format.DateTimeFormatter
+                .ofPattern("EEE, dd MMM yyyy HH:mm:ss zzz", java.util.Locale.US)
+                .withZone(java.time.ZoneOffset.UTC);
+        for (String sc : response.headers().allValues("set-cookie")) {
+            if (sc == null || sc.isEmpty()) continue;
+            String lower = sc.toLowerCase(java.util.Locale.ROOT);
+            int ma = lower.indexOf("max-age=");
+            if (ma > 0) {
+                try {
+                    long v = Long.parseLong(lower.substring(ma + 8).split(";")[0].trim());
+                    if (v > best) best = v;
+                } catch (Exception ignore) { }
+            }
+            int ex = lower.indexOf("expires=");
+            if (ex > 0) {
+                try {
+                    String raw = sc.substring(ex + 8).split(";")[0].trim();
+                    java.time.OffsetDateTime t = java.time.OffsetDateTime.parse(raw, fmt);
+                    long secs = java.time.Duration.between(now, t).getSeconds();
+                    if (secs > best) best = secs;
+                } catch (Exception ignore) { }
+            }
+        }
+        return best;
     }
 
     private String resolveMh5TokenCookie(Map<String, String> cookies) {
@@ -928,6 +1028,10 @@ public class XianyuLoginApiService {
         String hsiz;
         String bizParams;
         String navlanguage = "zh-CN";
+        /** 登录成功响应里最长的 cookie 存活秒数（判定长期票据 vs 会话票据）。 */
+        long longestCookieMaxAgeSeconds;
+        /** LONG_TERM / SHORT_OR_SESSION_ONLY。 */
+        String loginTicketType;
         String message;
         Instant createdAt;
         final Map<String, String> cookies = new LinkedHashMap<>();
@@ -948,6 +1052,10 @@ public class XianyuLoginApiService {
         public String cookieHeader;  // 登录成功后 Cookie
         public String unb;           // 登录成功后 unb cookie
         public String verificationUrl; // 需要验证时的跳转 URL
+        /** LONG_TERM / SHORT_OR_SESSION_ONLY：服务端是否真的给了长期票据。 */
+        public String loginTicketType;
+        /** 登录响应中最长 cookie 存活秒数，用于判断「保持在线」是否生效。 */
+        public long loginTicketMaxAgeSeconds;
         public String message;
         public Long createdAt;
 

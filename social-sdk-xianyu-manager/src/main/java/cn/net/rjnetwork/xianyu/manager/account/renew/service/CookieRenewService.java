@@ -44,8 +44,9 @@ import java.util.Optional;
  * <p>与 A2（API 续期）形成双通道：A2 优先（轻量），失败降级到 A1（浏览器刷新）。
  * 与 A3（登录续期）协作：Cookie 彻底失效时 A1 也失败 → 触发 A3 重新登录流程。</p>
  *
- * <p>刷新策略 onlyOnExpired=1（默认）：仅在健康检测判定 Cookie 失效时才刷新，
- * 避免无谓浏览器启动；onlyOnExpired=0 则定时强制刷新（用于长期保活场景）。</p>
+ * <p>默认刷新策略为每 180 分钟强制访问闲鱼网页端并提取最新 Cookie（onlyOnExpired=0），
+ * 用于抵抗闲鱼服务端约 24 小时的 session 硬 TTL；onlyOnExpired=1 仅作为可选的低资源模式，
+ * 适合明确只需要失效兜底的账号。</p>
  */
 @Service
 public class CookieRenewService {
@@ -53,6 +54,14 @@ public class CookieRenewService {
     private static final Logger log = LoggerFactory.getLogger(CookieRenewService.class);
     private static final String JOB_TYPE = "cookies_refresh";
     private static final String IM_PAGE_URL = "https://www.goofish.com/";
+
+    /** 默认每 3 小时访问一次闲鱼网页端，刷新服务端 session 与本地 Cookie。 */
+    public static final int DEFAULT_INTERVAL_MINUTES = 180;
+    /** 默认强制网页保活：0=定时强制刷新；1=仅 Cookie 失效时刷新。 */
+    public static final int DEFAULT_ONLY_ON_EXPIRED = 0;
+    /** 历史默认值，用于识别并迁移旧部署的 12 小时失效兜底计划。 */
+    private static final int LEGACY_INTERVAL_MINUTES = 720;
+    private static final int LEGACY_ONLY_ON_EXPIRED = 1;
 
     /** goofish/taobao 生态相关域名（提取 cookie 时只保留这些，过滤掉无关站点的 cookie 噪声）。 */
     private static final List<String> RELATED_DOMAINS = List.of(
@@ -89,7 +98,7 @@ public class CookieRenewService {
 
     // ==================== 计划管理 ====================
 
-    /** 为账号创建或更新刷新计划；intervalMinutes 默认 720（12 小时），onlyOnExpired 默认 1。 */
+    /** 为账号创建或更新刷新计划；默认每 180 分钟强制网页保活（onlyOnExpired=0）。 */
     @Transactional
     public CookieRefreshSchedule upsertSchedule(Long accountId, Integer intervalMinutes, Integer onlyOnExpired) {
         CookieRefreshSchedule schedule = scheduleMapper.selectByAccountId(accountId);
@@ -100,9 +109,9 @@ public class CookieRenewService {
             schedule.setEnabled(1);
         }
         if (intervalMinutes != null && intervalMinutes > 0) schedule.setIntervalMinutes(intervalMinutes);
-        if (schedule.getIntervalMinutes() == null) schedule.setIntervalMinutes(720);
+        if (schedule.getIntervalMinutes() == null) schedule.setIntervalMinutes(DEFAULT_INTERVAL_MINUTES);
         if (onlyOnExpired != null) schedule.setOnlyOnExpired(onlyOnExpired);
-        if (schedule.getOnlyOnExpired() == null) schedule.setOnlyOnExpired(1);
+        if (schedule.getOnlyOnExpired() == null) schedule.setOnlyOnExpired(DEFAULT_ONLY_ON_EXPIRED);
         schedule.setNextRunAt(LocalDateTime.now().plusMinutes(schedule.getIntervalMinutes()));
         if (isNew) scheduleMapper.insert(schedule);
         else scheduleMapper.updateById(schedule);
@@ -128,7 +137,7 @@ public class CookieRenewService {
      * @return 批次日志主键
      */
     public Long runBatch(String triggerSource, boolean onlyExpiredOnly) {
-        // 0. 闭环兜底：为尚无刷新计划的账号自动补建默认计划（720 分钟 / onlyOnExpired=1）。
+        // 0. 闭环兜底：为尚无刷新计划的账号自动补建默认计划（180 分钟 / 强制网页保活）。
         //    否则 QR 登录的账号永远不进 collectCandidates，cookie 失效后无人续期。
         ensureSchedules();
         // 1. 收集待刷新账号：enabled=1 且（nextRunAt 已到 或 onlyOnExpired=1 且已失效）
@@ -215,10 +224,16 @@ public class CookieRenewService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RenewResult renewOne(XianyuAccount account) {
-        // 熔断器检查：账号已在风控冷却中则跳过
+        // 熔断器检查：账号已在风控冷却中则跳过。
+        // 例外：容器 jar 里已存在持久级登录票据（人工扫码刚完成）时必须绕过熔断强制收割，
+        // 否则有效登录态躺在浏览器里却永远不写回数据库，账号会一直显示过期（实测发生过）。
         if (!circuitBreaker.allowRequest(account.getId(), "COOKIE_RENEW")) {
-            log.debug("[A1] account {} in circuit-break, skip", account.getId());
-            return RenewResult.SKIPPED;
+            if (!containerHasPersistentTicket(account)) {
+                log.debug("[A1] account {} in circuit-break, skip", account.getId());
+                return RenewResult.SKIPPED;
+            }
+            log.warn("[A1] account {} 处于熔断冷却，但容器内存在持久登录票据，绕过熔断强制收割回写",
+                    account.getId());
         }
 
         // 1. 检测当前 Cookie 是否真失效（onlyOnExpired=1 时跳过未失效账号）
@@ -270,14 +285,22 @@ public class CookieRenewService {
         // 5. 校验新 Cookie 有效性
         XianyuLoginApiService.LoginStatusResult verify = new XianyuLoginApiService(newCookie).checkLoginStatus(newCookie);
         if (verify == null || !verify.loggedIn) {
-            circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "新 Cookie 校验未通过");
-            // 仅「真正登录态失效」才推送 ACCOUNT_COOKIE_EXPIRED；
-            // 可恢复签名错误（TOKEN_EXOIRED / ILLEGAL_REQUEST / TOKEN_EMPTY 等）只是 _m_h5_tk 抖动，
-            // 登录 cookie 本体仍健康，误推送会让用户以为 cookie 过期。
-            if (isRealLoginExpired(verify)) {
-                publishLoginExpired(account);
+            // 关键补丁：MTOP 探测可能因 _m_h5_tk 抖动/限流误判未登录，但浏览器 jar 里
+            // 已拿到 unb + sgcookie/tracknick 这类持久登录票据（人工扫码「保持在线」的结果）。
+            // 此时必须收割回写，而不是累计失败把恢复路径熔断掉。
+            if (hasPersistentTicket(newCookie)) {
+                log.warn("[A1] account {} MTOP 探测判定未登录，但容器 cookie 含持久登录票据，按有效票据收割回写",
+                        account.getId());
+            } else {
+                circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "新 Cookie 校验未通过");
+                // 仅「真正登录态失效」才推送 ACCOUNT_COOKIE_EXPIRED；
+                // 可恢复签名错误（TOKEN_EXOIRED / ILLEGAL_REQUEST / TOKEN_EMPTY 等）只是 _m_h5_tk 抖动，
+                // 登录 cookie 本体仍健康，误推送会让用户以为 cookie 过期。
+                if (isRealLoginExpired(verify)) {
+                    publishLoginExpired(account);
+                }
+                return RenewResult.FAILED;
             }
-            return RenewResult.FAILED;
         }
 
         // 6. 写回加密 Cookie + 恢复 ACTIVE
@@ -335,6 +358,41 @@ public class CookieRenewService {
             return RenewResult.FAILED;
         } catch (Exception e) {
             return RenewResult.FAILED;
+        }
+    }
+
+    /**
+     * 判断 cookie header 是否携带「保持在线」级别的持久登录票据。
+     * <p>实测依据（CDP 读取容器 jar）：完成扫码并确认保持在线后，jar 内会出现
+     * {@code unb}（约 3 天）+ {@code sgcookie}/{@code tracknick}（约 365 天）；
+     * 仅有会话级 {@code cookie2} 而缺持久票据时，账号会在约 24h 内被服务端回收。</p>
+     */
+    static boolean hasPersistentTicket(String cookieHeader) {
+        if (cookieHeader == null || cookieHeader.isBlank()) {
+            return false;
+        }
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (String part : cookieHeader.split(";")) {
+            String p = part.trim();
+            int eq = p.indexOf('=');
+            if (eq > 0) {
+                names.add(p.substring(0, eq));
+            }
+        }
+        return names.contains("unb")
+                && (names.contains("sgcookie") || names.contains("tracknick"));
+    }
+
+    /** 容器 jar 内当前是否已存在持久登录票据（用于熔断绕过判定）。 */
+    private boolean containerHasPersistentTicket(XianyuAccount account) {
+        try {
+            return extractCookieViaCdp(account)
+                    .map(CookieRenewService::hasPersistentTicket)
+                    .orElse(false);
+        } catch (Exception e) {
+            log.debug("[A1] containerHasPersistentTicket failed for account {}: {}",
+                    account.getId(), e.getMessage());
+            return false;
         }
     }
 
@@ -557,13 +615,17 @@ public class CookieRenewService {
     // ==================== 批次日志辅助 ====================
 
     /**
-     * 为所有非 DISABLED 且尚无刷新计划的账号自动补建默认计划（12 小时 / 仅失效时刷新）。
-     * <p>此前计划只能通过管理端 /schedule 手工创建，QR 登录的账号没有任何计划，
-     * A1 批次永远扫不到它们 —— cookie 失效后无人续期，这是「cookie 总是自己失效」的根因之一。</p>
+     * 为所有非 DISABLED 且尚无刷新计划的账号自动补建默认计划（180 分钟 / 强制网页保活）。
+     * <p>同时把历史默认计划（720 分钟 / onlyOnExpired=1）迁移为新的 3 小时网页保活策略；
+     * 用户显式自定义的非默认计划保持不变。</p>
      */
     private void ensureSchedules() {
         try {
             List<CookieRefreshSchedule> existing = scheduleMapper.selectList(null);
+            int migrated = migrateLegacySchedules(existing);
+            if (migrated > 0) {
+                log.info("[A1] ensureSchedules: migrated {} legacy cookie refresh schedules to 180m/forced-web", migrated);
+            }
             java.util.Set<Long> covered = existing.stream()
                     .map(CookieRefreshSchedule::getAccountId)
                     .collect(java.util.stream.Collectors.toSet());
@@ -575,8 +637,8 @@ public class CookieRenewService {
                 CookieRefreshSchedule s = new CookieRefreshSchedule();
                 s.setAccountId(a.getId());
                 s.setEnabled(1);
-                s.setIntervalMinutes(720);
-                s.setOnlyOnExpired(1);
+                s.setIntervalMinutes(DEFAULT_INTERVAL_MINUTES);
+                s.setOnlyOnExpired(DEFAULT_ONLY_ON_EXPIRED);
                 s.setNextRunAt(LocalDateTime.now());
                 scheduleMapper.insert(s);
                 created++;
@@ -587,6 +649,38 @@ public class CookieRenewService {
         } catch (Exception e) {
             log.warn("[A1] ensureSchedules failed: {}", e.getMessage());
         }
+    }
+
+    /**
+     * 迁移历史默认计划。仅匹配旧默认值 720/1（或空值），不覆盖用户自定义计划。
+     * 包级可见以便单元测试验证迁移规则。
+     */
+    int migrateLegacySchedules(List<CookieRefreshSchedule> schedules) {
+        if (schedules == null || schedules.isEmpty()) {
+            return 0;
+        }
+        int migrated = 0;
+        LocalDateTime now = LocalDateTime.now();
+        for (CookieRefreshSchedule schedule : schedules) {
+            if (schedule == null || schedule.getAccountId() == null) {
+                continue;
+            }
+            boolean legacyInterval = schedule.getIntervalMinutes() == null
+                    || schedule.getIntervalMinutes() == LEGACY_INTERVAL_MINUTES;
+            boolean legacyOnlyOnExpired = schedule.getOnlyOnExpired() == null
+                    || schedule.getOnlyOnExpired() == LEGACY_ONLY_ON_EXPIRED;
+            if (!legacyInterval || !legacyOnlyOnExpired) {
+                continue;
+            }
+            schedule.setIntervalMinutes(DEFAULT_INTERVAL_MINUTES);
+            schedule.setOnlyOnExpired(DEFAULT_ONLY_ON_EXPIRED);
+            // 迁移后立即进入下一轮 10 分钟扫描，尽快建立第一次网页保活，不等旧的下一次 12 小时计划。
+            schedule.setNextRunAt(now);
+            schedule.setUpdatedAt(now);
+            scheduleMapper.updateById(schedule);
+            migrated++;
+        }
+        return migrated;
     }
 
     private List<XianyuAccount> collectCandidates(boolean onlyExpiredOnly) {
@@ -606,11 +700,10 @@ public class CookieRenewService {
         schedule.setLastRunAt(LocalDateTime.now());
         schedule.setLastResult(result.name());
         schedule.setLastFailureReason(result == RenewResult.FAILED ? "见批次明细" : null);
-        // 保活间隔默认 90 分钟：闲鱼服务端 session TTL 约半天，12h 一轮撑不过去。
-        // 失败退避 15 分钟（而非小时级）：保活失败多意味会话濒死，拖越久越死；
-        // 只有 long 退避才会把"续命窗口"整个错过（曾致 22h 无一次有效续期）
+        // 默认每 180 分钟强制网页保活：闲鱼服务端 session 有约 24h 硬 TTL，12h 一轮撑不过去。
+        // 失败退避 15 分钟，避免续命窗口被长退避错过。
         int interval = schedule.getIntervalMinutes() != null && schedule.getIntervalMinutes() > 0
-                ? schedule.getIntervalMinutes() : 90;
+                ? schedule.getIntervalMinutes() : DEFAULT_INTERVAL_MINUTES;
         schedule.setNextRunAt(LocalDateTime.now().plusMinutes(result == RenewResult.FAILED ? 15 : interval));
         scheduleMapper.updateById(schedule);
     }

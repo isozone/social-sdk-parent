@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS xianyu_product (
     original_price REAL,
     stock INTEGER DEFAULT 0,
     status VARCHAR(16) DEFAULT 'DRAFT',
+    group_id BIGINT,
     category_id VARCHAR(64),
     images TEXT,
     description TEXT,
@@ -220,9 +221,63 @@ CREATE TABLE IF NOT EXISTS xianyu_auto_reply_config (
     -- 全局配置
     notify_on_new_message TINYINT(1) DEFAULT 1,
     include_chat_history TINYINT(1) DEFAULT 1,
+    -- 人工接管（真人回复后暂停该会话自动回复，对齐 Ydisks-Xianyu-Helper）
+    manual_takeover_enabled TINYINT(1) DEFAULT 0,
+    manual_takeover_scope VARCHAR(16) DEFAULT 'ALL',
+    manual_takeover_minutes INTEGER DEFAULT 30,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     deleted INTEGER DEFAULT 0
+);
+
+-- 人工接管会话表：真人回复后该会话自动回复暂停至 pause_until
+CREATE TABLE IF NOT EXISTS xianyu_conversation_takeover (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    session_id VARCHAR(128) NOT NULL,
+    pause_until DATETIME NOT NULL,
+    scope VARCHAR(16) DEFAULT 'ALL',
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted INTEGER DEFAULT 0,
+    INDEX idx_takeover_account_session (account_id, session_id),
+    INDEX idx_takeover_pause_until (pause_until)
+);
+
+-- 商品分组表（分组级回复/Agent 绑定）
+CREATE TABLE IF NOT EXISTS xianyu_product_group (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    name VARCHAR(64) NOT NULL,
+    sort INTEGER DEFAULT 100,
+    agent_config_id BIGINT,
+    reply_enabled TINYINT(1),
+    remark VARCHAR(256),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted INTEGER DEFAULT 0,
+    INDEX idx_product_group_account (account_id)
+);
+
+-- 外部 Agent 回复配置表（Dify / FastGPT / OpenAI 兼容 / 自定义 HTTP）
+CREATE TABLE IF NOT EXISTS xianyu_agent_config (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT,
+    group_id BIGINT,
+    name VARCHAR(64) NOT NULL,
+    protocol VARCHAR(16) NOT NULL DEFAULT 'CUSTOM',
+    base_url VARCHAR(512) NOT NULL,
+    api_key VARCHAR(1024),
+    app_id VARCHAR(128),
+    response_paths VARCHAR(256),
+    timeout_ms INTEGER DEFAULT 20000,
+    priority INTEGER DEFAULT 100,
+    enabled TINYINT(1) DEFAULT 1,
+    remark VARCHAR(256),
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+    deleted INTEGER DEFAULT 0,
+    INDEX idx_agent_config_account (account_id)
 );
 
 -- 审计日志表
@@ -1157,12 +1212,12 @@ CREATE TABLE IF NOT EXISTS cookie_refresh_schedule (
     id                  BIGINT AUTO_INCREMENT PRIMARY KEY,
     account_id          BIGINT NOT NULL,
     enabled             INTEGER DEFAULT 1,
-    interval_minutes    INTEGER DEFAULT 720,
+    interval_minutes    INTEGER DEFAULT 180,
     next_run_at         DATETIME,
     last_run_at         DATETIME,
     last_result         VARCHAR(16),
     last_failure_reason VARCHAR(512),
-    only_on_expired     INTEGER DEFAULT 1,
+    only_on_expired     INTEGER DEFAULT 0,
     created_at          DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at          DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
     deleted             INTEGER DEFAULT 0,

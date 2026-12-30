@@ -11,6 +11,7 @@ import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualCardPool;
 import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualShipConfig;
 import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualShipTask;
 import cn.net.rjnetwork.xianyu.manager.virtual.service.VirtualShipService;
+import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
@@ -49,14 +50,16 @@ public class VirtualShipController {
     }
 
     /**
-     * 查询卡密池
-     * GET /api/virtual/cards?productId=1&status=AVAILABLE
+     * 分页查询卡密池
+     * GET /api/virtual-ship/cards?productId=1&status=AVAILABLE&page=1&size=20
      */
     @GetMapping("/cards")
-    public ApiResponse<List<VirtualCardPool>> listCards(
+    public ApiResponse<Page<VirtualCardPool>> listCards(
             @RequestParam(required = false) Long productId,
-            @RequestParam(required = false) String status) {
-        return ApiResponse.ok(shipService.listCards(productId, status));
+            @RequestParam(required = false) String status,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(shipService.pageCards(productId, status, page, size));
     }
 
     /**
@@ -95,15 +98,15 @@ public class VirtualShipController {
     // ==================== 发货任务 ====================
 
     /**
-     * 查询发货任务列表
-     * GET /api/virtual/tasks?status=PENDING&page=1&size=20
+     * 分页查询发货任务列表
+     * GET /api/virtual-ship/tasks?status=PENDING&page=1&size=20
      */
     @GetMapping("/tasks")
-    public ApiResponse<List<VirtualShipTask>> listTasks(
+    public ApiResponse<Page<VirtualShipTask>> listTasks(
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(shipService.listTasks(status, page, size));
+        return ApiResponse.ok(shipService.pageTasks(status, page, size));
     }
 
     /**

@@ -33,8 +33,9 @@
             <el-option v-for="a in accounts" :key="a.id" :label="a.accountName" :value="a.id" />
           </el-select>
           <el-input v-model="filters.keyword" placeholder="搜索标题关键词" clearable prefix-icon="Search" />
-          <el-select v-model="filters.status" placeholder="全部状态" clearable style="width: 130px;">
+          <el-select v-model="filters.status" :placeholder="activeTab === 'xianyu' ? '在售（默认）' : '全部状态'" clearable style="width: 130px;">
             <template v-if="activeTab === 'xianyu'">
+              <el-option label="全部状态" value="" />
               <el-option label="在售" value="ON_SALE" />
               <el-option label="下架" value="OFF_SALE" />
               <el-option label="草稿" value="DRAFT" />
@@ -104,6 +105,16 @@
           <el-table-column prop="status" label="状态" width="90">
             <template #default="{ row }">
               <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="发货配置" width="160">
+            <template #default="{ row }">
+              <el-tag size="small" :type="isDeliveryConfigured(row) ? 'success' : 'warning'">
+                {{ isDeliveryConfigured(row) ? '已配置' : '未配置' }}
+              </el-tag>
+              <el-button size="small" link type="primary" @click="openXianyuDelivery(row)">
+                {{ isDeliveryConfigured(row) ? '修改' : '配置发货' }}
+              </el-button>
             </template>
           </el-table-column>
           <el-table-column prop="viewCount" label="浏览" width="70" />
@@ -540,6 +551,50 @@
       </template>
     </el-dialog>
 
+    <!-- 闲鱼商品发货配置 -->
+    <el-dialog v-model="showXianyuDeliveryDialog" title="配置商品发货信息" width="640px" :close-on-click-modal="false">
+      <el-form label-width="120px">
+        <el-form-item label="商品">
+          <span style="font-weight: 600;">{{ xianyuDeliveryForm.title }}</span>
+        </el-form-item>
+        <el-form-item label="商品类型">
+          <el-radio-group v-model="xianyuDeliveryForm.goodsType">
+            <el-radio-button value="VIRTUAL">虚拟商品</el-radio-button>
+            <el-radio-button value="PHYSICAL">实物商品</el-radio-button>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="发货类型" v-if="xianyuDeliveryForm.goodsType === 'VIRTUAL'">
+          <el-select v-model="xianyuDeliveryForm.deliverType" style="width: 100%;" @change="onXianyuDeliverTypeChange">
+            <el-option label="卡密" value="CARD" />
+            <el-option label="账号" value="ACCOUNT" />
+            <el-option label="链接文本" value="LINK" />
+            <el-option label="网盘文件" value="FILE" />
+          </el-select>
+        </el-form-item>
+        <template v-if="xianyuDeliveryForm.goodsType === 'VIRTUAL' && xianyuDeliveryForm.deliverType">
+          <el-form-item label="发货链接" v-if="xianyuDeliveryForm.deliverType === 'LINK'">
+            <el-input v-model="xianyuDeliverForm.link" placeholder="https://pan.quark.cn/s/xxx" />
+          </el-form-item>
+          <el-form-item label="卡密列表" v-if="xianyuDeliveryForm.deliverType === 'CARD'">
+            <el-input v-model="xianyuDeliverForm.cardsText" type="textarea" :rows="4" placeholder="每行一条，格式：卡号|密码" />
+          </el-form-item>
+          <el-form-item label="账号列表" v-if="xianyuDeliveryForm.deliverType === 'ACCOUNT'">
+            <el-input v-model="xianyuDeliverForm.accountsText" type="textarea" :rows="4" placeholder="每行一个，格式：账号|密码|服务器" />
+          </el-form-item>
+          <el-form-item label="文件路径" v-if="xianyuDeliveryForm.deliverType === 'FILE'">
+            <el-input v-model="xianyuDeliverForm.filePath" placeholder="/data/files/xxx.zip" />
+          </el-form-item>
+          <el-form-item label="发货消息模板">
+            <el-input v-model="xianyuDeliverForm.message" type="textarea" :rows="4" placeholder="留空使用默认发货话术" />
+          </el-form-item>
+        </template>
+      </el-form>
+      <template #footer>
+        <el-button @click="showXianyuDeliveryDialog = false">取消</el-button>
+        <el-button type="primary" :loading="xianyuDeliverySaving" @click="saveXianyuDelivery">保存</el-button>
+      </template>
+    </el-dialog>
+
   <!-- 商品详情抽屉 -->
   <el-drawer v-model="showDetailDrawer" :title="detail && detail._source === 'local' ? '本地商品详情' : '商品详情'" size="50%" direction="rtl">
     <div v-if="detail" style="padding: 0 20px 20px;">
@@ -663,9 +718,14 @@ const videoFileList = ref([])
 const localImageFileList = ref([])
 const aiLoading = ref(false)
 const aiActiveTab = ref('title')
-const filters = ref({ accountId: null, keyword: '', status: '' })
+const filters = ref({ accountId: null, keyword: '', status: 'ON_SALE' })
 const pagination = ref({ page: 1, size: 20, total: 0 })
 const localFormRef = ref(null)
+
+const showXianyuDeliveryDialog = ref(false)
+const xianyuDeliverySaving = ref(false)
+const xianyuDeliveryForm = ref({ id: null, title: '', goodsType: 'VIRTUAL', deliverType: 'CARD', deliverContentTemplate: '' })
+const xianyuDeliverForm = reactive({ link: '', cardsText: '', accountsText: '', filePath: '', message: '' })
 
 const localForm = reactive({
   id: null,
@@ -761,6 +821,82 @@ function parseDeliverJson(str) {
   } catch { /* fallthrough */ }
   // 旧格式：整体当消息模板
   deliverForm.message = str
+}
+
+const isDeliveryConfigured = (row) => Boolean(row.deliverType && row.deliverContentTemplate)
+
+const onXianyuDeliverTypeChange = () => {
+  Object.assign(xianyuDeliverForm, { link: '', cardsText: '', accountsText: '', filePath: '', message: '' })
+  xianyuDeliverForm.message = deliverMessageDefaults[xianyuDeliveryForm.value.deliverType] || ''
+}
+
+const parseXianyuDeliverJson = (str) => {
+  Object.assign(xianyuDeliverForm, { link: '', cardsText: '', accountsText: '', filePath: '', message: '' })
+  if (!str) return
+  try {
+    const obj = JSON.parse(str)
+    if (obj && typeof obj === 'object' && !Array.isArray(obj) && obj.type) {
+      xianyuDeliverForm.link = obj.link || ''
+      xianyuDeliverForm.cardsText = Array.isArray(obj.cards) ? obj.cards.join('\n') : ''
+      xianyuDeliverForm.accountsText = Array.isArray(obj.accounts) ? obj.accounts.join('\n') : ''
+      xianyuDeliverForm.filePath = obj.filePath || ''
+      xianyuDeliverForm.message = obj.message || ''
+      return
+    }
+  } catch { /* fallthrough */ }
+  xianyuDeliverForm.message = str
+}
+
+const openXianyuDelivery = (row) => {
+  xianyuDeliveryForm.value = {
+    id: row.id,
+    title: row.title,
+    goodsType: row.goodsType || 'VIRTUAL',
+    deliverType: row.deliverType || 'CARD',
+    deliverContentTemplate: row.deliverContentTemplate || ''
+  }
+  parseXianyuDeliverJson(row.deliverContentTemplate || '')
+  showXianyuDeliveryDialog.value = true
+}
+
+const buildXianyuDeliverJson = () => {
+  const t = xianyuDeliveryForm.value.deliverType
+  if (!t) return ''
+  const obj = { type: t, message: xianyuDeliverForm.message || '' }
+  if (t === 'LINK') obj.link = xianyuDeliverForm.link || ''
+  else if (t === 'CARD') obj.cards = xianyuDeliverForm.cardsText.split('\n').map(s => s.trim()).filter(Boolean)
+  else if (t === 'ACCOUNT') obj.accounts = xianyuDeliverForm.accountsText.split('\n').map(s => s.trim()).filter(Boolean)
+  else if (t === 'FILE') obj.filePath = xianyuDeliverForm.filePath || ''
+  return JSON.stringify(obj)
+}
+
+const saveXianyuDelivery = async () => {
+  const isVirtual = xianyuDeliveryForm.value.goodsType === 'VIRTUAL'
+  const t = xianyuDeliveryForm.value.deliverType
+  if (isVirtual && !t) return ElMessage.warning('请选择发货类型')
+  if (isVirtual && t === 'CARD' && !xianyuDeliverForm.cardsText.trim()) return ElMessage.warning('请填写卡密列表（每行一条）')
+  if (isVirtual && t === 'ACCOUNT' && !xianyuDeliverForm.accountsText.trim()) return ElMessage.warning('请填写账号列表（每行一个）')
+  if (isVirtual && t === 'LINK' && !xianyuDeliverForm.link.trim()) return ElMessage.warning('请填写发货链接')
+  if (isVirtual && t === 'FILE' && !xianyuDeliverForm.filePath.trim()) return ElMessage.warning('请填写文件路径')
+  xianyuDeliverySaving.value = true
+  try {
+    const res = await api.put(`/products/${xianyuDeliveryForm.value.id}/virtual-ship-config`, {
+      goodsType: xianyuDeliveryForm.value.goodsType,
+      deliverType: isVirtual ? t : null,
+      deliverContentTemplate: isVirtual ? buildXianyuDeliverJson() : null
+    })
+    if (res.success) {
+      ElMessage.success('发货配置已保存')
+      showXianyuDeliveryDialog.value = false
+      await loadProducts()
+    } else {
+      ElMessage.error(res.message || '保存失败')
+    }
+  } catch (e) {
+    ElMessage.error(e?.response?.data?.message || '保存失败')
+  } finally {
+    xianyuDeliverySaving.value = false
+  }
 }
 
 const batchForm = reactive({
@@ -895,6 +1031,7 @@ const poolCount = (row) => {
 watch(activeTab, (tab) => {
   pagination.value.page = 1
   pagination.value.total = 0
+  filters.value.status = tab === 'xianyu' ? 'ON_SALE' : ''
   if (tab === 'xianyu') loadProducts()
   else loadLocalProducts()
 })
@@ -906,7 +1043,7 @@ watch(() => filters.value.status, () => { pagination.value.page = 1 })
 
 // 重置筛选条件并刷新（一键清账号/关键词/状态，回第 1 页）
 function handleResetFilters() {
-  filters.value = { accountId: null, keyword: '', status: '' }
+  filters.value = { accountId: null, keyword: '', status: activeTab.value === 'xianyu' ? 'ON_SALE' : '' }
   pagination.value.page = 1
   if (activeTab.value === 'xianyu') loadProducts()
   else loadLocalProducts()
@@ -1324,8 +1461,17 @@ async function shelfOff(row) {
     if (res.success) {
       ElMessage.success('已下架')
       await loadProducts()
+    } else {
+      await ElMessageBox.alert(res.message || '下架失败，请稍后重试。', '无法下架商品', {
+        type: 'warning', confirmButtonText: '知道了'
+      })
     }
-  } catch (e) {}
+  } catch (e) {
+    const message = e?.response?.data?.message || e?.message || '下架失败，请稍后重试。'
+    await ElMessageBox.alert(message, '无法下架商品', {
+      type: 'warning', confirmButtonText: '知道了'
+    })
+  }
 }
 
 function editPrice(row) {

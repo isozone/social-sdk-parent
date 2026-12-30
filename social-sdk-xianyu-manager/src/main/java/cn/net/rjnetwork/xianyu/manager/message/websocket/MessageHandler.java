@@ -75,6 +75,7 @@ public class MessageHandler {
                 setAccountId(accountId);
                 setSessionId(sessionId);
                 setContent(content);
+                setManualReply(true);
             }});
         } catch (Exception e) {
             logger.error("Failed to handle send message", e);

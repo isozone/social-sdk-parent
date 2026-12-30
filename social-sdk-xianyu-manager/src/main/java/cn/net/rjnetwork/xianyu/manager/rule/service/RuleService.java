@@ -476,6 +476,9 @@ public class RuleService {
             config.setIdleTimeoutMinutes(30);
             config.setNotifyOnNewMessage(true);
             config.setIncludeChatHistory(true);
+            config.setManualTakeoverEnabled(false);
+            config.setManualTakeoverScope("ALL");
+            config.setManualTakeoverMinutes(30);
             config.setCreatedAt(LocalDateTime.now());
             config.setUpdatedAt(LocalDateTime.now());
             autoReplyConfigMapper.insert(config);
@@ -507,6 +510,9 @@ public class RuleService {
             if (formData.getOfflineReply() != null) existing.setOfflineReply(formData.getOfflineReply());
             if (formData.getNotifyOnNewMessage() != null) existing.setNotifyOnNewMessage(formData.getNotifyOnNewMessage());
             if (formData.getIncludeChatHistory() != null) existing.setIncludeChatHistory(formData.getIncludeChatHistory());
+            if (formData.getManualTakeoverEnabled() != null) existing.setManualTakeoverEnabled(formData.getManualTakeoverEnabled());
+            if (formData.getManualTakeoverScope() != null) existing.setManualTakeoverScope(formData.getManualTakeoverScope());
+            if (formData.getManualTakeoverMinutes() != null) existing.setManualTakeoverMinutes(formData.getManualTakeoverMinutes());
             existing.setUpdatedAt(LocalDateTime.now());
             autoReplyConfigMapper.updateById(existing);
             return existing;

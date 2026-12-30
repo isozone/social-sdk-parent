@@ -23,7 +23,7 @@ public class CookieRefreshSchedule extends BaseEntity {
     private Long accountId;
     /** 启用开关：0=停用 1=启用 */
     private Integer enabled;
-    /** 刷新间隔（分钟），默认 720（12 小时） */
+    /** 刷新间隔（分钟），默认 180（3 小时） */
     private Integer intervalMinutes;
     /** 下次执行时间 */
     private LocalDateTime nextRunAt;
@@ -33,6 +33,6 @@ public class CookieRefreshSchedule extends BaseEntity {
     private String lastResult;
     /** 上次失败原因 */
     private String lastFailureReason;
-    /** 是否仅在健康检测失效时才刷新：0=定时刷新 1=失效触发（默认 1，减少无谓刷新） */
+    /** 是否仅在健康检测失效时才刷新：0=定时强制网页保活（默认） 1=仅失效触发 */
     private Integer onlyOnExpired;
 }

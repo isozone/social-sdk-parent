@@ -101,6 +101,24 @@ public class MessageService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private cn.net.rjnetwork.xianyu.manager.cs.engine.AiCsEngine aiCsEngine;
 
+    /** 人工接管服务（可选注入）：真人回复后按配置暂停该会话自动回复（对齐 Ydisks-Xianyu-Helper）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private ConversationTakeoverService conversationTakeoverService;
+
+    /** 商品分组服务（可选注入）：按会话商品定位分组级回复策略与 Agent 绑定。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private cn.net.rjnetwork.xianyu.manager.product.service.ProductGroupService productGroupService;
+
+    /** 外部 Agent 配置与客户端（可选注入）：关键词未命中时优先转外部 Agent。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private cn.net.rjnetwork.xianyu.manager.agent.service.AgentConfigService agentConfigService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.net.rjnetwork.xianyu.manager.agent.service.AgentReplyClient agentReplyClient;
+
     /** Spring 注入 AutoShipService（@Lazy 避启动期循环依赖：AutoShipService 已注入本 MessageService）。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     public void setAutoShipService(@org.springframework.context.annotation.Lazy
@@ -1628,6 +1646,11 @@ public class MessageService {
         msg.setCreatedAt(LocalDateTime.now());
         msg.setUpdatedAt(LocalDateTime.now());
         messageMapper.insert(msg);
+        // 人工接管：仅客服真人显式发送（manualReply=true）时触发。
+        // 不能用 autoReply=false 判断：虚拟发货等系统消息也复用该标记，会误暂停会话。
+        if (conversationTakeoverService != null && Boolean.TRUE.equals(request.getManualReply())) {
+            conversationTakeoverService.markTakeover(request.getAccountId(), msg.getSessionId());
+        }
         return msg;
     }
 
@@ -1805,9 +1828,56 @@ public class MessageService {
         if (buyerId != null && buyerId.contains("@")) {
             buyerId = buyerId.split("@")[0].trim();
         }
+        // 人工接管：客服真人回复过该会话后，按配置在暂停窗口内抑制自动回复（对齐 Ydisks-Xianyu-Helper）。
+        //   ALL      → 关键词规则与 AI 兜底全部跳过（完全交还人工）；
+        //   AI_ONLY  → 仅跳过 AI 兜底，关键词精准问答照常放行。
+        String takeoverScope = conversationTakeoverService != null
+                ? conversationTakeoverService.pausedScope(accountId, incomingMessage.getSessionId())
+                : null;
+        if (ConversationTakeoverService.SCOPE_ALL.equals(takeoverScope)) {
+            log.info("[人工接管] 账号 {} 会话 {} 接管中，跳过关键词与 AI 自动回复", accountId, incomingMessage.getSessionId());
+            return null;
+        }
         String reply = ruleService.autoReply(accountId, incomingMessage.getContent(), incomingMessage.getSessionId(), buyerId);
+
+        // 商品分组：定位本次会话关联商品的分组，取分组级回复策略与 Agent 绑定。
+        Long groupId = null;
+        if (productGroupService != null && incomingMessage.getBizItemId() != null
+                && !incomingMessage.getBizItemId().isBlank()) {
+            try {
+                cn.net.rjnetwork.xianyu.manager.product.model.XianyuProductGroup g =
+                        productGroupService.resolveByItemId(accountId, incomingMessage.getBizItemId());
+                if (g != null) {
+                    groupId = g.getId();
+                    if (Boolean.FALSE.equals(g.getReplyEnabled())) {
+                        log.info("[商品分组] 分组「{}」已关闭自动回复，跳过 AI/Agent 兜底", g.getName());
+                        return null;
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("[商品分组] 解析分组失败(忽略): {}", e.getMessage());
+            }
+        }
+
+        // 外部 Agent 回复（对齐 Ydisks-Xianyu-Helper）：关键词未命中时先问外部 Agent，
+        // 分组绑定的 Agent 优先于账号/全局配置；Agent 无结果再落内置 AI 客服。
+        if ((reply == null || reply.isBlank()) && takeoverScope == null
+                && agentConfigService != null && agentReplyClient != null) {
+            try {
+                cn.net.rjnetwork.xianyu.manager.agent.model.XianyuAgentConfig agentCfg =
+                        agentConfigService.resolve(accountId, groupId);
+                if (agentCfg != null) {
+                    reply = agentReplyClient.reply(agentCfg, incomingMessage.getContent(),
+                            incomingMessage.getSessionId(), buyerId);
+                }
+            } catch (Exception e) {
+                log.warn("[Agent] 外部 Agent 回复异常(回退 AI): {}", e.getMessage());
+            }
+        }
+
         // 规则/关键词/AI 接管/兜底均未命中 → AI 客服 AUTO 模式接管（此前 AiCsEngine 从未接入真实消息链路）
-        if ((reply == null || reply.isBlank()) && aiCsEngine != null
+        // 人工接管(AI_ONLY)期间跳过 AI 兜底，把对话交还真人。
+        if ((reply == null || reply.isBlank()) && takeoverScope == null && aiCsEngine != null
                 && aiCsEngine.isAutoReplyEnabled(accountId)) {
             reply = aiCsAutoReply(accountId, incomingMessage);
         }

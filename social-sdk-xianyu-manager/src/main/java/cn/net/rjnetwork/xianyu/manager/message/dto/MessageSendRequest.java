@@ -14,4 +14,6 @@ public class MessageSendRequest {
     private String content;
     /** 是否自动回复消息，用于本地消息标记和审计。 */
     private Boolean autoReply;
+    /** 是否客服真人手动发送；仅此显式标记触发人工接管，避免发货等系统消息误暂停机器人。 */
+    private Boolean manualReply;
 }

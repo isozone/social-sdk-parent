@@ -117,7 +117,7 @@ public class ScheduledTasks {
     // ======================== Cookie 浏览器刷新定时链路（A1） ========================
 
     /** 每 10 分钟扫描刷新计划到期 / Cookie 失效的账号，启动 Chrome 容器刷新 Cookie。
-     *  默认 onlyExpiredOnly=true：仅刷新健康检测失效的账号，避免无谓浏览器启动。
+     *  默认计划为每 180 分钟强制网页保活；onlyOnExpired=1 的自定义计划仍只刷失效账号。
      */
     @Scheduled(cron = "0 0/10 * * * *")
     public void runCookieRefresh() {
@@ -232,7 +232,8 @@ public class ScheduledTasks {
                 scheduledIdentities().eq(XianyuAccount::getId, queued.getId())));
     }
 
-    @Scheduled(cron = "0 0/30 * * * *")
+    /** 每 30 分钟同步商品，错峰到第 5/35 分钟：避开第 0 分钟 Token 续期把 OFFLINE 恢复为 ACTIVE 的竞态。 */
+    @Scheduled(cron = "0 5/30 * * * *")
     public void autoSyncProducts() {
         log.info("[Schedule] auto-sync products start");
         List<XianyuAccount> accounts = accountMapper.selectList(scheduledIdentities());
@@ -240,8 +241,8 @@ public class ScheduledTasks {
             try {
                 if (!readyAtDispatch(acc)) continue;
                 ProductService.SyncResult r = productService.syncFromXianyu(acc.getId());
-                log.info("[Schedule] sync account {}: synced={} ins={} upd={}",
-                        acc.getId(), r.synced, r.inserted, r.updated);
+                log.info("[Schedule] sync account {}: synced={} ins={} upd={} down={}",
+                        acc.getId(), r.synced, r.inserted, r.updated, r.takenDown);
             } catch (Exception e) {
                 log.warn("[Schedule] sync failed account {}: {}", acc.getId(), e.getMessage());
             }

@@ -30,4 +30,9 @@ public class XianyuAutoReplyConfig extends BaseEntity {
     // ===== 全局配置 =====
     private Boolean notifyOnNewMessage;  // 新消息通知管理员
     private Boolean includeChatHistory;  // AI 回复时是否带上历史上下文
+
+    // ===== 人工接管 =====
+    private Boolean manualTakeoverEnabled;   // 真人回复后是否暂停该会话自动回复
+    private String manualTakeoverScope;      // 接管范围：ALL（关键词+AI全停）/ AI_ONLY（仅停AI）
+    private Integer manualTakeoverMinutes;   // 接管暂停时长（分钟），到期自动恢复
 }

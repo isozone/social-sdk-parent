@@ -726,13 +726,18 @@ public class VirtualShipService {
     // ======================================================================
 
     public List<VirtualShipTask> listTasks(String status, int page, int size) {
+        return pageTasks(status, page, size).getRecords();
+    }
+
+    /** 分页查询发货任务，保留 total/current/size 等分页元数据供管理端使用。 */
+    public com.baomidou.mybatisplus.extension.plugins.pagination.Page<VirtualShipTask> pageTasks(
+            String status, int page, int size) {
         LambdaQueryWrapper<VirtualShipTask> wrapper = new LambdaQueryWrapper<>();
         if (status != null && !status.isBlank()) wrapper.eq(VirtualShipTask::getStatus, status);
         wrapper.orderByDesc(VirtualShipTask::getCreatedAt);
-        // 用 Page 分页
         com.baomidou.mybatisplus.extension.plugins.pagination.Page<VirtualShipTask> p =
                 new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
-        return shipTaskMapper.selectPage(p, wrapper).getRecords();
+        return shipTaskMapper.selectPage(p, wrapper);
     }
 
     /**
@@ -806,6 +811,18 @@ public class VirtualShipService {
         if (status != null && !status.isBlank()) wrapper.eq(VirtualCardPool::getStatus, status);
         wrapper.orderByDesc(VirtualCardPool::getCreatedAt);
         return cardPoolMapper.selectList(wrapper);
+    }
+
+    /** 分页查询卡密池，保留 total/current/size 等分页元数据供管理端使用。 */
+    public com.baomidou.mybatisplus.extension.plugins.pagination.Page<VirtualCardPool> pageCards(
+            Long productId, String status, int page, int size) {
+        LambdaQueryWrapper<VirtualCardPool> wrapper = new LambdaQueryWrapper<>();
+        if (productId != null) wrapper.eq(VirtualCardPool::getProductId, productId);
+        if (status != null && !status.isBlank()) wrapper.eq(VirtualCardPool::getStatus, status);
+        wrapper.orderByDesc(VirtualCardPool::getCreatedAt);
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<VirtualCardPool> p =
+                new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
+        return cardPoolMapper.selectPage(p, wrapper);
     }
 
     public int deleteCard(Long id) {

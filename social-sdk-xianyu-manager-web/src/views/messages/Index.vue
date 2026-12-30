@@ -43,7 +43,7 @@
               </el-badge>
               <div class="session-info">
                 <div class="session-row-1">
-                  <span class="name">{{ s.counterpartyName || s.counterpartyId || '未知用户' }}</span>
+                  <span class="name">{{ s.counterpartyName || s.counterpartyId || '未知用户' }}<span v-if="takeoverMap[s.sessionId]" class="tag-takeover">人工接管</span></span>
                   <span class="time">{{ formatTime(s.lastTime) }}</span>
                 </div>
                 <div class="session-row-2">
@@ -71,6 +71,10 @@
             <div class="chat-title">
               <span class="name">{{ selectedSessionData.counterpartyName || '未选择会话' }}</span>
               <span class="status" v-if="selectedSessionData.lastTime">最后消息 {{ formatTime(selectedSessionData.lastTime) }}</span>
+            </div>
+            <div class="chat-header-actions" v-if="takeoverMap[selectedSession]">
+              <span class="tag-takeover">人工接管中{{ takeoverMap[selectedSession] ? '，至 ' + formatTime(takeoverMap[selectedSession]) : '' }}</span>
+              <el-button size="small" type="warning" plain @click="releaseSessionTakeover">解除接管</el-button>
             </div>
           </div>
           <div class="chat-header empty" v-else>
@@ -170,6 +174,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Loading, Search } from '@element-plus/icons-vue'
 import api from '@/api/request'
+import { listPausedTakeovers, releaseTakeover } from '@/api/takeover'
 const route = useRoute()
 
 const accounts = ref([])
@@ -299,6 +304,9 @@ const sessionLastTimeCache = ref({})
 // 未读会话 id 集合
 const unreadSet = ref(new Set())
 
+// 人工接管：当前账号处于自动回复暂停中的会话集合（sessionId -> pauseUntil 文本）
+const takeoverMap = ref({})
+
 // ==================== 工具函数 ====================
 
 function formatTime(t) {
@@ -413,6 +421,7 @@ async function loadSessions() {
     }
     unreadSet.value = newUnread
     sessions.value = list
+    loadTakeovers()
     // 保持之前选中的会话，或选第一个
     if (prevSelected && list.find(s => s.sessionId === prevSelected)) {
       const found = list.find(s => s.sessionId === prevSelected)
@@ -515,12 +524,15 @@ async function handleSend() {
     await api.post('/messages/send', {
       accountId: selectedAccount.value,
       sessionId: selectedSession.value,
-      content: newMessage.value.trim()
+      content: newMessage.value.trim(),
+      manualReply: true
     })
     ElMessage.success('已发送')
     newMessage.value = ''
     // 本地刷新一下历史，看能不能拿到
     await loadHistory()
+    // 真人手动发送会触发后端人工接管，刷新接管状态
+    loadTakeovers()
   } catch (e) {
     ElMessage.error(e?.response?.data?.message || '发送失败')
   } finally {
@@ -561,6 +573,37 @@ function stopPolling() {
   if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null }
 }
 
+// 人工接管：拉取当前账号处于暂停中的会话集合（sessionId -> pauseUntil）
+async function loadTakeovers() {
+  if (!selectedAccount.value) { takeoverMap.value = {}; return }
+  try {
+    const res = await listPausedTakeovers(selectedAccount.value)
+    const m = {}
+    if (res && res.success && Array.isArray(res.data)) {
+      for (const it of res.data) { if (it && it.sessionId) m[it.sessionId] = it.pauseUntil || '' }
+    }
+    takeoverMap.value = m
+  } catch (e) {
+    // 拉取失败不影响消息列表
+  }
+}
+
+// 解除当前会话的人工接管，立即恢复自动回复
+async function releaseSessionTakeover() {
+  if (!selectedAccount.value || !selectedSession.value) return
+  try {
+    const res = await releaseTakeover({ accountId: selectedAccount.value, sessionId: selectedSession.value })
+    if (res && res.success) {
+      ElMessage.success('已解除接管，自动回复恢复')
+      loadTakeovers()
+    } else {
+      ElMessage.error((res && res.message) || '解除失败')
+    }
+  } catch (e) {
+    ElMessage.error((e && e.response && e.response.data && e.response.data.message) || '解除失败')
+  }
+}
+
 // 选中账号后启动轮询
 watch(selectedAccount, (val) => {
   if (val) {
@@ -568,6 +611,7 @@ watch(selectedAccount, (val) => {
     startPolling()
   } else {
     stopPolling()
+    takeoverMap.value = {}
   }
 })
 
@@ -738,6 +782,17 @@ onUnmounted(() => {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.tag-takeover {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(230, 162, 60, 0.14);
+  color: var(--color-warning);
+  font-size: 11px;
+  line-height: 18px;
+  vertical-align: middle;
+}
 .session-row-1 .time {
   font-size: 11px;
   color: var(--text-3);
@@ -782,7 +837,18 @@ onUnmounted(() => {
   padding: 14px 20px;
   background: var(--bg-surface-1);
   border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
 }
+.chat-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.chat-header-actions .tag-takeover { margin-left: 0; }
 .chat-header.empty {
   display: flex;
   align-items: center;
