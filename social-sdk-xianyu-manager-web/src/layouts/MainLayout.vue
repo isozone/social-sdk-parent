@@ -371,6 +371,7 @@ const menuGroups = [
       { path: '/app/virtual-ship', title: '虚拟发货', icon: 'Switch' },
       { path: '/app/cloud-storage', title: '网盘存储', icon: 'UploadFilled' },
       { path: '/app/tasks', title: '监控任务', icon: 'Timer' },
+      { path: '/app/task-center', title: '任务中心', icon: 'SetUp' },
       { path: '/app/delivery-rules', title: '发货匹配规则', icon: 'Switch' }
     ]
   },

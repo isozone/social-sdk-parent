@@ -75,6 +75,12 @@ const routes = [
         meta: { title: '外部 Agent 回复' }
       },
       {
+        path: 'task-center',
+        name: 'TaskCenter',
+        component: () => import('@/views/taskCenter/Index.vue'),
+        meta: { title: '任务中心' }
+      },
+      {
         path: 'messages',
         name: 'Messages',
         component: () => import('@/views/messages/Index.vue'),

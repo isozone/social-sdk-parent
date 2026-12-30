@@ -141,5 +141,14 @@ public class ScheduledTaskService {
         register("autoSyncOrders", "订单定时拉取", "sync", "0 0/2 * * * *");
         register("autoSyncCollects", "收藏定时拉取", "sync", "0 0/30 * * * *");
         register("runMonitorTasks", "监控任务执行", "monitor", "0/30 * * * * *");
+        // 此前漏注册的自动化任务：任务中心里看不到也就无法启停，一并补齐（与 ScheduledTasks 上的 cron 保持一致）
+        register("runPolish", "商品自动擦亮", "maintenance", "0 0 17 * * *");
+        register("runAutoRate", "自动评价", "maintenance", "0 0 11 * * *");
+        register("runRedFlower", "自动送小红花", "maintenance", "0 0 9 * * *");
+        register("runCloseNotice", "关闭提醒", "maintenance", "0 0 0/1 * * *");
+        register("runRefundMonitor", "退款监听", "monitor", "0 0/15 * * * *");
+        register("runSessionKeepalive", "会话保活探测", "renew", "0 0 * * * *");
+        register("runShipAckTimeout", "发货确认超时处理", "ship", "0 0/2 * * * *");
+        register("hourlyStats", "整点统计与缓存清理", "maintenance", "0 0 * * * *");
     }
 }

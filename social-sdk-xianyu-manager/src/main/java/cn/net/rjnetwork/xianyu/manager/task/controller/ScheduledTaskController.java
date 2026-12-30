@@ -2,8 +2,10 @@ package cn.net.rjnetwork.xianyu.manager.task.controller;
 
 import cn.net.rjnetwork.xianyu.manager.common.ApiResponse;
 import cn.net.rjnetwork.xianyu.manager.task.model.ScheduledTask;
+import cn.net.rjnetwork.xianyu.manager.task.ScheduledTasks;
 import cn.net.rjnetwork.xianyu.manager.task.service.ScheduledTaskService;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
+import org.springframework.context.ApplicationContext;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.Map;
@@ -18,9 +20,11 @@ import java.util.Map;
 public class ScheduledTaskController {
 
     private final ScheduledTaskService scheduledTaskService;
+    private final ApplicationContext context;
 
-    public ScheduledTaskController(ScheduledTaskService scheduledTaskService) {
+    public ScheduledTaskController(ScheduledTaskService scheduledTaskService, ApplicationContext context) {
         this.scheduledTaskService = scheduledTaskService;
+        this.context = context;
     }
 
     /** 分页查询任务列表，可选 category/enabled 过滤。 */
@@ -51,19 +55,40 @@ public class ScheduledTaskController {
         return ApiResponse.ok(scheduledTaskService.updateCron(taskKey, cron));
     }
 
-    /** 手动触发一次任务执行。返回执行结果摘要。 */
+    /**
+     * 手动触发一次任务执行。
+     * <p>直接反射调用 {@code ScheduledTasks} 上的同名方法，因此会经过
+     * {@code ScheduledTaskGateAspect} 的闸门与执行记录（停用中同样会被跳过）。</p>
+     */
     @PostMapping("/{taskKey}/run")
     public ApiResponse<Map<String, Object>> triggerManually(@PathVariable String taskKey) {
-        // 手动触发逻辑由 ScheduledTasks 提供 Runnable 注册表（避免本 Controller 反向调 ScheduledTasks 私有方法）
-        // 这里先返回当前任务状态，前端可同时调对应任务的专用 run 接口（如 /api/account/cookie-renew/run）
         ScheduledTask row = scheduledTaskService.get(taskKey);
         if (row == null) return ApiResponse.fail("NOT_FOUND", "任务未注册");
-        return ApiResponse.ok(Map.of(
-                "taskKey", taskKey,
-                "taskName", row.getTaskName() == null ? "" : row.getTaskName(),
-                "lastRunAt", row.getLastRunAt() == null ? "" : row.getLastRunAt().toString(),
-                "lastResult", row.getLastResult() == null ? "" : row.getLastResult(),
-                "hint", "请调对应任务的专用 run 接口（如 /api/account/cookie-renew/run）执行"
-        ));
+        if (!scheduledTaskService.shouldRun(taskKey)) {
+            return ApiResponse.fail("DISABLED", "任务当前为停用状态，请先在任务中心启用");
+        }
+
+        long t0 = System.currentTimeMillis();
+        java.lang.reflect.Method target = null;
+        for (java.lang.reflect.Method m : ScheduledTasks.class.getMethods()) {
+            if (m.getName().equals(taskKey) && m.getParameterCount() == 0) {
+                target = m;
+                break;
+            }
+        }
+        if (target == null) return ApiResponse.fail("NO_METHOD", "未找到可执行的任务方法：" + taskKey);
+
+        try {
+            ScheduledTasks bean = context.getBean(ScheduledTasks.class);
+            target.invoke(bean);
+            return ApiResponse.ok(Map.of(
+                    "taskKey", taskKey,
+                    "taskName", row.getTaskName() == null ? "" : row.getTaskName(),
+                    "result", "SUCCESS",
+                    "durationMs", System.currentTimeMillis() - t0));
+        } catch (Exception e) {
+            Throwable cause = e.getCause() != null ? e.getCause() : e;
+            return ApiResponse.fail("RUN_FAILED", cause.getClass().getSimpleName() + ": " + cause.getMessage());
+        }
     }
 }
