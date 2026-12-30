@@ -297,7 +297,13 @@ public class OpenListClient {
         conn.setRequestMethod("POST");
         conn.setDoOutput(true);
         conn.setRequestProperty("Content-Type", "application/json");
-        conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        // 关键修复：登录接口自身不能触发 requireToken()，否则形成
+        // login() -> postJson() -> requireToken() -> login() 无限递归，
+        // 表现为 java.lang.StackOverflowError（Handler dispatch failed），
+        // OpenList 所有文件/存储接口因此从未可用。
+        if (!endpoint.startsWith("/api/auth/")) {
+            conn.setRequestProperty("Authorization", "Bearer " + requireToken());
+        }
         conn.setConnectTimeout(10000);
         conn.setReadTimeout(30000);
 
