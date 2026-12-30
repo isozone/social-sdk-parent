@@ -56,7 +56,7 @@
           <el-button v-if="activeTab === 'xianyu'" type="primary" :disabled="!filters.accountId" :loading="syncing" @click="handleSyncFromXianyu">
             <el-icon><Refresh /></el-icon> 同步闲鱼
           </el-button>
-          <el-button v-if="activeTab === 'xianyu'" type="primary" plain @click="showAiOptimizeDialog = true">
+          <el-button v-if="activeTab === 'xianyu'" type="primary" plain @click="openAiOptimize">
             <el-icon><MagicStick /></el-icon> AI 优化文案
           </el-button>
           <el-button v-if="activeTab === 'local'" type="primary" :loading="batchPublishing" @click="handleBatchPublish">
@@ -306,53 +306,8 @@
     </el-dialog>
 
     <!-- AI 优化文案对话框 -->
-    <el-dialog v-model="showAiOptimizeDialog" title="AI 商品文案优化" width="600px">
-      <el-form :model="aiForm" label-width="90px">
-        <el-form-item label="AI 模型">
-          <el-select v-model="aiForm.modelId" placeholder="选择 AI 模型" style="width: 100%;">
-            <el-option v-for="m in aiModels" :key="m.id" :label="`${m.modelName} (${m.providerName})`" :value="m.id" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="商品名">
-          <el-input v-model="aiForm.productTitle" placeholder="如：iPhone 15 Pro 256G 原色钛金属" />
-        </el-form-item>
-        <el-form-item label="关键词">
-          <el-input v-model="aiForm.keywordsRaw" placeholder="逗号分隔，如：iPhone,15 Pro,256G,原色钛金属" style="width: 100%;" />
-        </el-form-item>
-        <el-form-item label="成色">
-          <el-select v-model="aiForm.condition" style="width: 150px;">
-            <el-option label="全新" value="全新" />
-            <el-option label="九成新" value="九成新" />
-            <el-option label="八成新" value="八成新" />
-            <el-option label="七成新" value="七成新" />
-          </el-select>
-        </el-form-item>
-      </el-form>
-
-      <el-divider />
-      <el-tabs v-model="aiActiveTab">
-        <el-tab-pane label="📝 标题优化" name="title">
-          <el-input v-model="aiResult.title" type="textarea" :rows="3" readonly />
-          <el-button type="primary" size="small" style="margin-top: 8px;" @click="optimizeTitle" :loading="aiLoading">生成标题</el-button>
-        </el-tab-pane>
-        <el-tab-pane label="📄 描述优化" name="desc">
-          <el-input v-model="aiResult.description" type="textarea" :rows="6" readonly />
-          <el-button type="primary" size="small" style="margin-top: 8px;" @click="optimizeDesc" :loading="aiLoading">生成描述</el-button>
-        </el-tab-pane>
-        <el-tab-pane label="🏷️ 关键词提取" name="kw">
-          <div style="min-height: 50px;">
-            <el-tag v-for="kw in aiResult.keywords" :key="kw" style="margin: 4px;">{{ kw }}</el-tag>
-            <span v-if="!aiResult.keywords.length" style="color: var(--text-3);">暂无关键词</span>
-          </div>
-          <el-button type="primary" size="small" style="margin-top: 8px;" @click="extractKeywords" :loading="aiLoading">提取关键词</el-button>
-        </el-tab-pane>
-      </el-tabs>
-
-      <template #footer>
-        <el-button @click="showAiOptimizeDialog = false">关闭</el-button>
-        <el-button type="success" @click="useAiResult" v-if="aiResult.title">应用为商品信息</el-button>
-      </template>
-    </el-dialog>
+    <!-- AI 文案优化弹窗（已拆分为独立组件） -->
+    <AiOptimizeDialog ref="aiOptimizeRef" :models="aiModels" @apply="onAiApply" />
 
     <!-- 创建商品对话框 -->
     <el-dialog v-model="showCreateDialog" title="创建商品" width="600px">
@@ -571,7 +526,7 @@ import { Refresh, MagicStick, VideoPlay, Link, Plus, UploadFilled, Download, Doc
 import api from '@/api/request'
 import ProductDetailDrawer from './drawer/ProductDetailDrawer.vue'
 import XianyuDeliveryDialog from './dialogs/XianyuDeliveryDialog.vue'
-import { optimizeTitle as optimizeTitleApi, optimizeDescription as optimizeDescriptionApi, extractKeywords as extractKeywordsApi } from '@/api/ai'
+import AiOptimizeDialog from './dialogs/AiOptimizeDialog.vue'
 
 const products = ref([])
 const localProducts = ref([])
@@ -589,14 +544,11 @@ const showImportDialog = ref(false)
 const showBatchShippingDialog = ref(false)
 const batchShippingMode = ref('NONE')
 const batchShippingLoading = ref(false)
-const showAiOptimizeDialog = ref(false)
 const showDetailDrawer = ref(false)
 const detail = ref(null)
 const imageFileList = ref([])
 const videoFileList = ref([])
 const localImageFileList = ref([])
-const aiLoading = ref(false)
-const aiActiveTab = ref('title')
 const filters = ref({ accountId: null, keyword: '', status: 'ON_SALE' })
 const pagination = ref({ page: 1, size: 20, total: 0 })
 const localFormRef = ref(null)
@@ -700,6 +652,19 @@ function parseDeliverJson(str) {
 
 const openXianyuDelivery = (row) => xianyuDeliveryRef.value?.open(row)
 const xianyuDeliveryRef = ref(null)
+const aiOptimizeRef = ref(null)
+function openAiOptimize() {
+  aiOptimizeRef.value?.open({
+    productTitle: createForm.value?.title || '',
+    modelId: aiModels.value[0]?.id
+  })
+}
+function onAiApply(payload) {
+  if (payload.title) createForm.value.title = payload.title
+  if (payload.description) createForm.value.description = payload.description
+  showCreateDialog.value = true
+  ElMessage.success('已应用 AI 生成内容')
+}
 
 const isDeliveryConfigured = (row) => Boolean(row.deliverType && row.deliverContentTemplate)
 
@@ -816,8 +781,6 @@ const createForm = ref({ accountId: null, title: '', price: 0, originalPrice: 0,
 const categoryTree = ref([])
 const categoryTreeLoading = ref(false)
 const categoryTreeLoadedAccountId = ref(null)
-const aiForm = ref({ modelId: null, productTitle: '', keywordsRaw: '', condition: '九成新' })
-const aiResult = ref({ title: '', description: '', keywords: [] })
 
 const localStatusType = (s) => ({ DRAFT: 'info', PENDING: 'primary', PUBLISHING: 'warning', PUBLISHED: 'success', FAILED: 'danger' }[s] || 'info')
 const localStatusLabel = (s) => ({ DRAFT: '草稿', PENDING: '待发布', PUBLISHING: '发布中', PUBLISHED: '已发布', FAILED: '失败' }[s] || s)
@@ -1334,69 +1297,6 @@ async function deleteProduct(row) {
   }
 }
 
-const parseKeywords = () =>
-  (aiForm.value.keywordsRaw || '').split(/[,，、\s]+/).map(s => s.trim()).filter(Boolean)
-
-async function optimizeTitle() {
-  if (!aiForm.value.productTitle) return ElMessage.warning('请填写商品名')
-  aiLoading.value = true
-  try {
-    const res = await optimizeTitleApi(
-      aiForm.value.modelId,
-      aiForm.value.productTitle,
-      parseKeywords(),
-      aiForm.value.condition
-    )
-    if (res.success) {
-      aiResult.value.title = res.data?.generatedTitle || res.data?.title || res.data || ''
-      ElMessage.success('标题已生成')
-    }
-  } finally { aiLoading.value = false }
-}
-
-async function optimizeDesc() {
-  if (!aiForm.value.productTitle) return ElMessage.warning('请填写商品名')
-  aiLoading.value = true
-  try {
-    const res = await optimizeDescriptionApi(
-      aiForm.value.modelId,
-      aiForm.value.productTitle,
-      parseKeywords(),
-      aiForm.value.condition
-    )
-    if (res.success) {
-      aiResult.value.description = res.data?.optimizedDescription || res.data?.description || res.data || ''
-      ElMessage.success('描述已生成')
-    }
-  } finally { aiLoading.value = false }
-}
-
-async function extractKeywords() {
-  if (!aiForm.value.productTitle) return ElMessage.warning('请填写商品名')
-  aiLoading.value = true
-  try {
-    const res = await extractKeywordsApi(aiForm.value.modelId, aiForm.value.productTitle)
-    if (res.success) {
-      aiResult.value.keywords = Array.isArray(res.data) ? res.data : (res.data?.keywords || [])
-      ElMessage.success(`已提取 ${aiResult.value.keywords.length} 个关键词`)
-    }
-  } finally { aiLoading.value = false }
-}
-
-function useAiResult() {
-  if (aiResult.value.title) createForm.value.title = aiResult.value.title
-  if (aiResult.value.description) createForm.value.description = aiResult.value.description
-  showAiOptimizeDialog.value = false
-  showCreateDialog.value = true
-  ElMessage.success('已应用 AI 生成内容')
-}
-
-async function loadAiModels() {
-  try {
-    const res = await api.get('/ai/models', { params: { size: 100 } })
-    aiModels.value = (res.data?.records || []).filter(m => m.enabled !== false)
-  } catch {}
-}
 
 async function viewDetail(row, source) {
   detail.value = null
