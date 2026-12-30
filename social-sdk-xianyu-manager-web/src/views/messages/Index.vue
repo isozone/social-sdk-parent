@@ -1172,4 +1172,142 @@ onUnmounted(() => {
   font-size: 12px;
   font-weight: 400;
 }
+
+/* ============ 细化：工具栏 / 左栏头部 / 快捷话术 / JSON 卡片气泡 ============ */
+
+/* 1) 顶部工具栏：统一节奏，避免控件粘连与高度跳动 */
+.top-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  margin-bottom: var(--space-3);
+}
+.top-toolbar :deep(.el-select),
+.top-toolbar :deep(.el-input) { max-width: 240px; }
+.countdown-tag {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  background: var(--bg-surface-2);
+  border-color: var(--border-hairline);
+}
+
+/* 2) 会话列表头部：标题与信息数分行，搜索框内聚，弱化分隔线噪音 */
+.session-list-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: var(--space-3) var(--space-4) var(--space-2);
+  border-bottom: none;
+}
+.session-list-header .title {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  color: var(--text-2);
+}
+.session-search {
+  padding: 0 var(--space-3) var(--space-3);
+}
+.session-search :deep(.el-input__wrapper) {
+  background: var(--bg-surface-2);
+  box-shadow: none;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  transition: border-color .14s ease, background-color .14s ease;
+}
+.session-search :deep(.el-input__wrapper:hover) { background: var(--bg-surface-3); }
+.session-search :deep(.el-input__wrapper.is-focus) {
+  border-color: var(--brand);
+  background: var(--bg-surface-1);
+}
+
+/* 3) 快捷话术条：压成一行工具条，说明文字降级为次要提示 */
+.quick-reply-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: nowrap;
+  padding: var(--space-2) var(--space-3);
+  margin-bottom: var(--space-2);
+}
+.quick-reply-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  font-size: 12px;
+  color: var(--text-3);
+}
+.quick-reply-bar :deep(.el-select) { width: 260px; flex-shrink: 0; }
+.quick-reply-tip {
+  font-size: 12px;
+  color: var(--text-3);
+  opacity: .8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 4) JSON 卡片气泡：跟随主题表面与边框，按钮不再像贴皮广告 */
+.chat-messages .bubble-card {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-surface-1);
+  overflow: hidden;
+}
+.chat-messages .msg-wrapper.mine .bubble-card {
+  border-color: rgba(255, 255, 255, .28);
+  background: var(--brand-hover);
+}
+.chat-messages .card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-1);
+  line-height: 1.4;
+}
+.chat-messages .msg-wrapper.mine .card-title { color: #ffffff; }
+.chat-messages .card-subtitle,
+.chat-messages .card-desc {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.5;
+}
+.chat-messages .msg-wrapper.mine .card-subtitle,
+.chat-messages .msg-wrapper.mine .card-desc { color: rgba(255, 255, 255, .85); }
+.chat-messages .card-left-img {
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-hairline);
+  object-fit: cover;
+}
+.chat-messages .card-btn {
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+}
+.chat-messages .card-raw {
+  background: var(--bg-surface-2);
+  color: var(--text-2);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+.chat-messages .msg-wrapper.mine .card-raw {
+  background: rgba(255, 255, 255, .14);
+  color: #ffffff;
+}
+.chat-messages .bubble-img {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-hairline);
+}
+.chat-messages .auto-reply-tag {
+  margin-top: var(--space-1);
+  font-size: 11px;
+}
 </style>
