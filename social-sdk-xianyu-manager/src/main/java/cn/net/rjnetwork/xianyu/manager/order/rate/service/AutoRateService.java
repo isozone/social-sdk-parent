@@ -8,6 +8,7 @@ import cn.net.rjnetwork.xianyu.manager.batch.service.BatchJobService;
 import cn.net.rjnetwork.xianyu.manager.circuit.CircuitBreakerService;
 import cn.net.rjnetwork.xianyu.manager.order.mapper.OrderMapper;
 import cn.net.rjnetwork.xianyu.manager.order.model.XianyuOrder;
+import cn.net.rjnetwork.xianyu.manager.order.rate.model.CommentTemplate;
 import cn.net.rjnetwork.xianyu.manager.order.rate.mapper.AutoRateConfigMapper;
 import cn.net.rjnetwork.xianyu.manager.order.rate.mapper.ScheduledRateLogMapper;
 import cn.net.rjnetwork.xianyu.manager.order.rate.model.AutoRateConfig;
@@ -55,6 +56,9 @@ public class AutoRateService {
     private final ScheduledRateLogMapper logMapper;
     private final CircuitBreakerService circuitBreaker;
     private final BatchJobService batchJobService;
+    /** 评价模板服务（BOT-B1）：多条模板随机选用替代单条固定话术；可选注入避免构造期循环依赖。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CommentTemplateService commentTemplateService;
     @org.springframework.beans.factory.annotation.Autowired
     private cn.net.rjnetwork.xianyu.manager.sdk.XianyuMtopClientFactory xianyuMtopClientFactory;
 
@@ -156,7 +160,27 @@ public class AutoRateService {
             return RateResult.SKIPPED;
         }
         String rateLevel = Optional.ofNullable(config.getRateLevel()).orElse("GOOD");
-        String feedback = renderFeedback(config, order, account);
+        // BOT-B1 评价模板优先：按 rateLevel 映射到模板分类，随机选一条启用模板；
+        // 命中则替换 {商品名}/{买家昵称}/{订单号}/{账号名} 占位符，未命中回退到单条配置话术。
+        // 「选用」与「记数」分离：此处只选取，评价真实成功后再 recordUse 写 useCount。
+        Long chosenTemplateId = null;
+        String feedback;
+        if (commentTemplateService != null) {
+            CommentTemplate chosen = commentTemplateService.pick(
+                    order.getAccountId(), CommentTemplateService.categoryForRateLevel(rateLevel));
+            if (chosen != null) {
+                chosenTemplateId = chosen.getId();
+                feedback = commentTemplateService.render(chosen,
+                        order.getItemTitle(),
+                        Optional.ofNullable(order.getCounterpartyName()).orElse(order.getBuyerId()),
+                        String.valueOf(order.getOrderId()),
+                        Optional.ofNullable(account.getDisplayName()).orElse(account.getAccountName()));
+            } else {
+                feedback = renderFeedback(config, order, account);
+            }
+        } else {
+            feedback = renderFeedback(config, order, account);
+        }
         try {
             XianyuMtopApiClient apiClient = xianyuMtopClientFactory.create(account);
             if (account.getImCookieHeader() != null && !account.getImCookieHeader().isBlank()) {
@@ -178,6 +202,10 @@ public class AutoRateService {
             config.setLastRunAt(LocalDateTime.now());
             configMapper.updateById(config);
             circuitBreaker.recordSuccess(order.getAccountId(), "AUTO_RATE");
+            // 评价真实成功后再记模板使用次数（预览/选取阶段不写 useCount）
+            if (chosenTemplateId != null && commentTemplateService != null) {
+                commentTemplateService.recordUse(chosenTemplateId);
+            }
             return RateResult.SUCCESS;
         } catch (Exception e) {
             circuitBreaker.recordFailure(order.getAccountId(), "AUTO_RATE",
@@ -191,9 +219,12 @@ public class AutoRateService {
     private String renderFeedback(AutoRateConfig config, XianyuOrder order, XianyuAccount account) {
         String tpl = (config.getFeedbackTemplate() == null || config.getFeedbackTemplate().isBlank())
                 ? DEFAULT_FEEDBACK : config.getFeedbackTemplate();
-        return tpl.replace("{itemTitle}", Optional.ofNullable(order.getItemTitle()).orElse(""))
-                .replace("{buyerNick}", Optional.ofNullable(order.getCounterpartyName()).orElse(""))
-                .replace("{accountName}", Optional.ofNullable(account.getDisplayName()).orElse(account.getAccountName()));
+        // 统一走 TemplatePlaceholder：中英文占位符 + {订单号}/{orderId} 一并支持
+        return cn.net.rjnetwork.xianyu.manager.common.template.TemplatePlaceholder.render(tpl,
+                Optional.ofNullable(order.getItemTitle()).orElse(""),
+                Optional.ofNullable(order.getCounterpartyName()).orElse(""),
+                order.getOrderId() == null ? "" : String.valueOf(order.getOrderId()),
+                Optional.ofNullable(account.getDisplayName()).orElse(account.getAccountName()));
     }
 
     private boolean isProductAllowed(AutoRateConfig config, Long productId) {

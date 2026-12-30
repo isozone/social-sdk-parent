@@ -64,6 +64,10 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing.id ? '编辑回复' : '新建回复'" width="560px">
+      <div v-if="previewText" style="margin-bottom: 12px; padding: 10px; background: #f5f7fa; border-radius: 6px; border-left: 3px solid #409eff">
+        <div style="font-size: 12px; color: #909399; margin-bottom: 4px">预览结果</div>
+        <div style="white-space: pre-wrap; line-height: 1.6">{{ previewText }}</div>
+      </div>
       <el-form :model="editing" label-width="100px">
         <el-form-item label="账号">
           <el-select v-model="editing.accountId" placeholder="必选账号" filterable style="width: 100%">
@@ -84,7 +88,7 @@
           </el-select>
         </el-form-item>
         <el-form-item label="回复内容">
-          <el-input v-model="editing.replyContent" type="textarea" :rows="4" placeholder="支持占位符：{商品名} {买家昵称}" />
+          <el-input v-model="editing.replyContent" type="textarea" :rows="4" placeholder="支持占位符：{商品名} {买家昵称} {订单号} {账号名}" />
         </el-form-item>
         <el-form-item label="优先级">
           <el-input-number v-model="editing.priority" :min="0" :max="9999" style="width: 100%" />
@@ -98,6 +102,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :loading="previewing" @click="onPreview">预览</el-button>
         <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
       </template>
     </el-dialog>
@@ -108,7 +113,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import api from '@/api/request.js'
-import { listItemReplies, createItemReply, updateItemReply, deleteItemReply, toggleItemReplyEnabled } from '@/api/bot.js'
+import { listItemReplies, createItemReply, updateItemReply, deleteItemReply, toggleItemReplyEnabled, previewItemReply } from '@/api/bot.js'
 
 const accounts = ref([])
 const rows = ref([])
@@ -120,6 +125,8 @@ const filter = reactive({ accountId: null, itemId: '', triggerScene: '' })
 const dialogVisible = ref(false)
 const editing = reactive({})
 const saving = ref(false)
+const previewing = ref(false)
+const previewText = ref('')
 
 const accountName = (id) => {
   const a = accounts.value.find(x => x.id === id)
@@ -156,6 +163,27 @@ async function onSave() {
     if (res.success) { ElMessage.success('已保存'); dialogVisible.value = false; await loadList() }
     else ElMessage.error(res.message || '保存失败')
   } catch (e) {} finally { saving.value = false }
+}
+
+async function onPreview() {
+  previewing.value = true
+  previewText.value = ''
+  if (!editing.accountId || !editing.itemId) { ElMessage.warning('请先选择账号和商品ID'); return }
+  try {
+    const res = await previewItemReply({
+      accountId: editing.accountId,
+      itemId: editing.itemId,
+      triggerScene: editing.triggerScene,
+      buyerNick: undefined
+    })
+    if (res.success) {
+      previewText.value = res.data || '（无可用回复，未命中预览）'
+    } else {
+      ElMessage.error(res.message || '预览失败')
+    }
+  } catch (e) {
+    ElMessage.error('预览失败')
+  } finally { previewing.value = false }
 }
 
 async function onToggle(row) {

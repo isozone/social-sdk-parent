@@ -126,6 +126,10 @@ public class MessageService {
         this.autoShipService = autoShipService;
     }
 
+    /** 商品专属回复服务（BOT-D1）：发送成功后记录 useCount，保证统计只反映实际使用。可选注入避免循环依赖。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.net.rjnetwork.xianyu.manager.product.reply.service.ItemReplyService itemReplyService;
+
     /** 返回会话摘要：sessionId、对方昵称、头像、最后消息时间、未读数（从缓存的 session 列表补） */
     public List<Map<String, Object>> listSessionSummaries(Long accountId) {
         // 先从本地库按 account 维度统计会话信息
@@ -1756,6 +1760,12 @@ public class MessageService {
         snapshot.setContent(incomingMessage.getContent());
         snapshot.setDirection(incomingMessage.getDirection());
         snapshot.setMessageTime(incomingMessage.getMessageTime());
+        // 透传业务关联键，供异步自动回复里做 商品/订单 上下文解析与 首次咨询 判定
+        snapshot.setMsgId(incomingMessage.getMsgId());
+        snapshot.setMsgType(incomingMessage.getMsgType());
+        snapshot.setBizItemId(incomingMessage.getBizItemId());
+        snapshot.setBizOrderId(incomingMessage.getBizOrderId());
+        snapshot.setBizBuyerId(incomingMessage.getBizBuyerId());
 
         autoReplyExecutor.execute(() -> {
             try {
@@ -1838,7 +1848,21 @@ public class MessageService {
             log.info("[人工接管] 账号 {} 会话 {} 接管中，跳过关键词与 AI 自动回复", accountId, incomingMessage.getSessionId());
             return null;
         }
-        String reply = ruleService.autoReply(accountId, incomingMessage.getContent(), incomingMessage.getSessionId(), buyerId);
+        // 商品专属回复场景：本会话首条买家消息 → FIRST_INQUIRY（BOT-D1）；非首条只走常规三层
+        String itemReplyScene = null;
+        if (incomingMessage.getBizItemId() != null && !incomingMessage.getBizItemId().isBlank()) {
+            try {
+                int incomingCount = messageMapper.countIncomingBySession(accountId, incomingMessage.getSessionId());
+                if (incomingCount <= 1) itemReplyScene = "FIRST_INQUIRY";
+            } catch (Exception e) {
+                log.debug("[商品专属回复] 统计会话消息数失败(忽略): {}", e.getMessage());
+            }
+        }
+        cn.net.rjnetwork.xianyu.manager.rule.service.RuleService.ReplyDecision decision = ruleService.autoReplyDecision(
+                accountId, incomingMessage.getContent(), incomingMessage.getSessionId(), buyerId,
+                incomingMessage.getBizItemId(), incomingMessage.getBizOrderId(),
+                incomingMessage.getSenderName(), itemReplyScene);
+        String reply = decision != null ? decision.reply() : null;
 
         // 商品分组：定位本次会话关联商品的分组，取分组级回复策略与 Agent 绑定。
         Long groupId = null;
@@ -1893,6 +1917,14 @@ public class MessageService {
             req.setContent(reply);
             req.setAutoReply(true);
             sendMessage(req);
+            // 发送成功后记录商品专属回复使用次数（预览/未发送不计数）
+            if (decision != null && decision.itemReplyId() != null && itemReplyService != null) {
+                try {
+                    itemReplyService.recordUse(decision.itemReplyId());
+                } catch (Exception e) {
+                    log.debug("[商品专属回复] recordUse 失败(忽略): {}", e.getMessage());
+                }
+            }
 
             Map<String, Object> vars = new LinkedHashMap<>();
             vars.put("accountName", accountName);

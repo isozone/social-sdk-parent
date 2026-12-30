@@ -38,6 +38,9 @@ public class RuleService {
     private final ProductMapper productMapper;
     /** 订单 mapper（AI 回复时查发货状态/快递单号喂上下文用） */
     private final OrderMapper orderMapper;
+    /** 商品专属回复服务（BOT-D1）：商品级固定回复优先于关键词规则；可选注入避免构造期循环依赖。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.net.rjnetwork.xianyu.manager.product.reply.service.ItemReplyService itemReplyService;
     // 内存缓存：accountId -> list of rules
     private final Map<Long, List<XianyuKeywordRule>> ruleCache = new ConcurrentHashMap<>();
     private static final Logger log = LoggerFactory.getLogger(RuleService.class);
@@ -165,6 +168,52 @@ public class RuleService {
     }
 
     public String autoReply(Long accountId, String message, String sessionId, String buyerId) {
+        // 不带商品/订单上下文：不做商品专属回复，直接走关键词/AI/兜底三层
+        ReplyDecision d = autoReplyDecision(accountId, message, sessionId, buyerId,
+                null, null, null, null);
+        return d != null ? d.reply() : null;
+    }
+
+    /**
+     * 自动回复（带商品/订单上下文）：在关键词规则<b>之前</b>先试「商品专属回复」（BOT-D1），
+     * 命中即直接返回固定话术；未命中再走 keyword → AI → 兜底三层。
+     *
+     * @param accountId    账号 ID
+     * @param message      买家消息
+     * @param sessionId    闲鱼会话 ID（{cid}@goofish）
+     * @param buyerId      买家用户 id（sender_id 去 @goofish 后缀）
+     * @param itemId       商品 ID（会话消息的 biz_item_id；为空时按 买家→最近订单→商品 反查）
+     * @param orderId      订单号（消息 biz_order_id，可空）
+     * @param buyerNick    买家昵称（用于 {买家昵称} 占位符，可空则保留占位符原样）
+     * @param itemReplyScene 商品专属回复触发场景（FIRST_INQUIRY；订单链路为 ORDER_PLACED/ORDER_PAID），null 表示不试商品专属回复
+     * @return 命中的回复文本（可能为 null）+ 命中回复的来源 id（发送成功后由调用方调 recordUse）
+     */
+    public ReplyDecision autoReplyDecision(Long accountId, String message, String sessionId, String buyerId,
+                                            String itemId, String orderId, String buyerNick, String itemReplyScene) {
+        // 0. 商品专属回复（最高优先级，先于关键词规则）
+        if (itemReplyService != null && itemReplyScene != null && !itemReplyScene.isBlank()) {
+            String resolvedItemId = (itemId != null && !itemId.isBlank()) ? itemId : resolveItemIdForReply(accountId, sessionId, buyerId);
+            if (resolvedItemId != null && !resolvedItemId.isBlank()) {
+                cn.net.rjnetwork.xianyu.manager.product.reply.model.ItemReply chosen =
+                        itemReplyService.pick(accountId, resolvedItemId, itemReplyScene);
+                if (chosen != null) {
+                    String rendered = itemReplyService.render(chosen, buyerNick, orderId, null);
+                    if (rendered != null && !rendered.isBlank()) {
+                        logService.log(accountId, chosen.getId(), "商品专属回复",
+                                "ITEM_REPLY", chosen.getTriggerScene(), message, rendered, true);
+                        return new ReplyDecision(rendered, chosen.getId(), chosen.getTriggerScene());
+                    }
+                }
+            }
+        }
+
+        String reply = autoReply(accountId, message, sessionId, buyerId, 0);
+        if (reply == null) return null;
+        return new ReplyDecision(reply, null, null);
+    }
+
+    /** 内部实现：三层匹配 keyword → AI → 兜底（商品专属回复层在 {@link #autoReplyDecision} 里先行）。 */
+    private String autoReply(Long accountId, String message, String sessionId, String buyerId, int pass) {
         // 1. 关键字词匹配（最高优先级）
         List<XianyuKeywordRule> rules = ruleCache.computeIfAbsent(accountId, k -> listRules(k));
         if (rules == null || rules.isEmpty()) {
@@ -226,6 +275,18 @@ public class RuleService {
      *   <li>都失败返回 null（降级为不带商品上下文的通用回复）。</li>
      * </ol>
      */
+    /** 解析商品专属回复的目标 itemId：显式 itemId 优先，否则走 买家→最近订单→商品 反查。 */
+    private String resolveItemIdForReply(Long accountId, String sessionId, String buyerId) {
+        try {
+            XianyuProduct p = resolveProductContext(accountId, sessionId, buyerId);
+            if (p == null) return null;
+            return p.getItemId();
+        } catch (Exception e) {
+            log.debug("[RuleService] resolveItemIdForReply failed sessionId={} buyerId={}: {}", sessionId, buyerId, e.getMessage());
+            return null;
+        }
+    }
+
     private XianyuProduct resolveProductContext(Long accountId, String sessionId, String buyerId) {
         // 路径1：历史语义兜底（sessionId 前缀 = item_id）
         XianyuProduct bySession = findProductBySessionId(sessionId);
@@ -536,4 +597,11 @@ public class RuleService {
                 request.getMessage()
         );
     }
+
+    /**
+     * 自动回复决策结果：{@code reply} 为命中回复文本（null 表示未命中），
+     * {@code itemReplyId} 非空表示来自商品专属回复（发送成功后调用方需调
+     * {@code ItemReplyService.recordUse} 记 useCount），{@code itemReplyScene} 为命中场景。
+     */
+    public record ReplyDecision(String reply, Long itemReplyId, String itemReplyScene) {}
 }

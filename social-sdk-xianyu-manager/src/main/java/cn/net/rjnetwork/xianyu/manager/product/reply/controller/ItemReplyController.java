@@ -69,7 +69,7 @@ public class ItemReplyController {
         return ApiResponse.ok(null);
     }
 
-    /** 预览渲染：传入商品+场景+买家，返回随机选中的渲染后文本（写 useCount）。 */
+    /** 预览渲染：传入商品+场景+买家，返回随机选中的渲染后文本（<b>不写</b> useCount，统计只反映真实发送）。 */
     @PostMapping("/preview")
     public ApiResponse<String> preview(@RequestParam Long accountId,
                                        @RequestParam String itemId,

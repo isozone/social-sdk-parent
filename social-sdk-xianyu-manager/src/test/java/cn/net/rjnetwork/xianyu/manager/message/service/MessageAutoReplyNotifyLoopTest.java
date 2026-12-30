@@ -54,7 +54,9 @@ class MessageAutoReplyNotifyLoopSpec {
         acc.setDisplayName("卖家A");
         acc.setCookieHeader("unb=1001; cookie2=x");
         when(accountMapper.selectById(3L)).thenReturn(acc);
-        when(ruleService.autoReply(eq(3L), eq("在吗"), eq("2002@goofish"), eq("2002"))).thenReturn("在的，亲");
+        when(ruleService.autoReplyDecision(eq(3L), eq("在吗"), eq("2002@goofish"), eq("2002"),
+                isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(new cn.net.rjnetwork.xianyu.manager.rule.service.RuleService.ReplyDecision("在的，亲", null, null));
 
         // 用 spy 拦截真实 sendMessage，避免走闲鱼 IM。
         MessageService spy = spy(service);
@@ -94,7 +96,9 @@ class MessageAutoReplyNotifyLoopSpec {
         acc.setAccountName("卖家B");
         acc.setDisplayName("卖家B");
         when(accountMapper.selectById(4L)).thenReturn(acc);
-        when(ruleService.autoReply(eq(4L), eq("多少钱"), eq("3003@goofish"), eq("3003"))).thenReturn("9.9包邮");
+        when(ruleService.autoReplyDecision(eq(4L), eq("多少钱"), eq("3003@goofish"), eq("3003"),
+                isNull(), isNull(), isNull(), isNull()))
+                .thenReturn(new cn.net.rjnetwork.xianyu.manager.rule.service.RuleService.ReplyDecision("9.9包邮", null, null));
 
         MessageService spy = spy(service);
         doThrow(new IllegalStateException("风控拦截")).when(spy).sendMessage(any(MessageSendRequest.class));

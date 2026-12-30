@@ -22,6 +22,7 @@
           <el-select v-model="filter.category" placeholder="全部分类" clearable style="width: 160px" @change="loadList">
             <el-option label="好评（POSITIVE）" value="POSITIVE" />
             <el-option label="中评（NEUTRAL）" value="NEUTRAL" />
+            <el-option label="差评（NEGATIVE）" value="NEGATIVE" />
             <el-option label="追评回复（REPLY）" value="REPLY" />
           </el-select>
         </el-form-item>
@@ -60,6 +61,10 @@
     </el-card>
 
     <el-dialog v-model="dialogVisible" :title="editing.id ? '编辑模板' : '新建模板'" width="560px">
+      <div v-if="previewText" style="margin-bottom: 12px; padding: 10px; background: #f5f7fa; border-radius: 6px; border-left: 3px solid #409eff">
+        <div style="font-size: 12px; color: #909399; margin-bottom: 4px">预览结果</div>
+        <div style="white-space: pre-wrap; line-height: 1.6">{{ previewText }}</div>
+      </div>
       <el-form :model="editing" label-width="100px">
         <el-form-item label="账号">
           <el-select v-model="editing.accountId" placeholder="全局模板（不限账号）" clearable filterable style="width: 100%">
@@ -70,6 +75,7 @@
           <el-select v-model="editing.category" style="width: 100%">
             <el-option label="好评（POSITIVE）" value="POSITIVE" />
             <el-option label="中评（NEUTRAL）" value="NEUTRAL" />
+            <el-option label="差评（NEGATIVE）" value="NEGATIVE" />
             <el-option label="追评回复（REPLY）" value="REPLY" />
           </el-select>
         </el-form-item>
@@ -77,7 +83,7 @@
           <el-input v-model="editing.name" placeholder="便于管理端识别" />
         </el-form-item>
         <el-form-item label="评价文本">
-          <el-input v-model="editing.content" type="textarea" :rows="4" placeholder="支持占位符：{商品名} {买家昵称}" />
+          <el-input v-model="editing.content" type="textarea" :rows="4" placeholder="支持占位符：{商品名} {买家昵称} {订单号} {账号名}" />
         </el-form-item>
         <el-form-item label="优先级">
           <el-input-number v-model="editing.priority" :min="0" :max="9999" style="width: 100%" />
@@ -91,6 +97,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
+        <el-button :loading="previewing" @click="onPreview">预览</el-button>
         <el-button type="primary" :loading="saving" @click="onSave">保存</el-button>
       </template>
     </el-dialog>
@@ -101,7 +108,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import api from '@/api/request.js'
-import { listCommentTemplates, createCommentTemplate, updateCommentTemplate, deleteCommentTemplate, toggleCommentTemplateEnabled } from '@/api/bot.js'
+import { listCommentTemplates, createCommentTemplate, updateCommentTemplate, deleteCommentTemplate, toggleCommentTemplateEnabled, previewCommentTemplate } from '@/api/bot.js'
 
 const accounts = ref([])
 const rows = ref([])
@@ -113,6 +120,8 @@ const filter = reactive({ accountId: null, category: '' })
 const dialogVisible = ref(false)
 const editing = reactive({})
 const saving = ref(false)
+const previewing = ref(false)
+const previewText = ref('')
 
 const accountName = (id) => {
   const a = accounts.value.find(x => x.id === id)
@@ -149,6 +158,26 @@ async function onSave() {
     if (res.success) { ElMessage.success('已保存'); dialogVisible.value = false; await loadList() }
     else ElMessage.error(res.message || '保存失败')
   } catch (e) {} finally { saving.value = false }
+}
+
+async function onPreview() {
+  previewing.value = true
+  previewText.value = ''
+  try {
+    const res = await previewCommentTemplate({
+      accountId: editing.accountId || undefined,
+      category: editing.category || 'POSITIVE',
+      productName: editing.name || undefined,
+      buyerNick: undefined
+    })
+    if (res.success) {
+      previewText.value = res.data || '（无可用模板，未命中预览）'
+    } else {
+      ElMessage.error(res.message || '预览失败')
+    }
+  } catch (e) {
+    ElMessage.error('预览失败')
+  } finally { previewing.value = false }
 }
 
 async function onToggle(row) {

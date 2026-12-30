@@ -75,4 +75,9 @@ public interface MessageMapper extends BaseMapper<XianyuMessage> {
             "SELECT id FROM (SELECT id FROM xianyu_message WHERE message_time < #{cutoff} " +
             "ORDER BY message_time ASC LIMIT #{limit}) t)")
     int deleteOlderThan(@Param("cutoff") java.time.LocalDateTime cutoff, @Param("limit") int limit);
+
+    /** 统计会话内买家方向消息数（INCOMING），用于判断「首次咨询」。 */
+    @Select("SELECT COUNT(*) FROM xianyu_message WHERE account_id = #{accountId} AND session_id = #{sessionId} " +
+            "AND deleted = 0 AND direction = 'INCOMING'")
+    int countIncomingBySession(@Param("accountId") Long accountId, @Param("sessionId") String sessionId);
 }

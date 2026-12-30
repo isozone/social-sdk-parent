@@ -6,6 +6,7 @@ import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.notify.NotifyEvent;
 import cn.net.rjnetwork.xianyu.manager.order.mapper.OrderMapper;
+import cn.net.rjnetwork.xianyu.manager.message.model.XianyuMessage;
 import cn.net.rjnetwork.xianyu.manager.order.model.XianyuOrder;
 import cn.net.rjnetwork.xianyu.manager.order.status.OrderStateMachineService;
 import cn.net.rjnetwork.xianyu.manager.order.status.OrderStatusMachine;
@@ -53,6 +54,13 @@ public class OrderSyncService {
     private cn.net.rjnetwork.xianyu.manager.sdk.XianyuMtopClientFactory xianyuMtopClientFactory;
     /** 订单状态机服务（BOT-O1）—— 可选注入避免循环依赖。 */
     private OrderStateMachineService orderStateMachineService;
+    /** 商品专属回复服务（BOT-D1）：订单下单/付款时按 ORDER_PLACED/ORDER_PAID 场景选回复。可选注入避免循环依赖。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.net.rjnetwork.xianyu.manager.product.reply.service.ItemReplyService itemReplyService;
+    /** 消息服务（BOT-D1）：把商品专属回复发到对应会话。可选注入（MessageService 不依赖 OrderSyncService，无反向循环）。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private cn.net.rjnetwork.xianyu.manager.message.service.MessageService messageService;
 
     public OrderSyncService(AccountMapper accountMapper, OrderMapper orderMapper,
                             ProductMapper productMapper,
@@ -498,8 +506,13 @@ public class OrderSyncService {
                 existing.setUpdatedAt(LocalDateTime.now());
                 orderMapper.updateById(existing);
                 // BOT-O1 订单状态机迁移：闲鱼原始 status 映射到 order_status 状态机
+                String mappedStatus = mapToOrderStatus(order.getStatus());
                 if (statusChanged) {
-                    transitionOrderStatus(existing.getOrderId(), mapToOrderStatus(order.getStatus()));
+                    transitionOrderStatus(existing.getOrderId(), mappedStatus);
+                    // BOT-D1 订单付款 → 触发商品专属回复（ORDER_PAID 场景）
+                    if (OrderStatusMachine.PAID.equals(mappedStatus)) {
+                        triggerItemReplyOnOrder(existing, "ORDER_PAID", accountName);
+                    }
                 }
                 tryCreateVirtualShipTask(existing);
 
@@ -518,6 +531,8 @@ public class OrderSyncService {
                 // BOT-O1 新订单初始化状态机：按闲鱼原始 status 映射
                 order.setOrderStatus(mapToOrderStatus(order.getStatus()));
                 orderMapper.insert(order);
+                // BOT-D1 新订单 → 触发商品专属回复（ORDER_PLACED 场景）
+                triggerItemReplyOnOrder(order, "ORDER_PLACED", accountName);
                 tryCreateVirtualShipTask(order);
                 eventPublisher.publishEvent(new NotifyEvent("NEW_ORDER", accountId, accountName,
                         Map.of("accountName", accountName, "orderId", order.getOrderId(),
@@ -550,6 +565,50 @@ public class OrderSyncService {
         if (s.contains("CLOSE") || s.contains("CANCEL") || s.contains("TRADE_CLOSED")) return OrderStatusMachine.CLOSED;
         // 默认按已付款（最常见同步态，与 isReadyForVirtualShip 一致）
         return OrderStatusMachine.PAID;
+    }
+
+    /**
+     * BOT-D1 订单节点触发商品专属回复：按 accountId + itemId + triggerScene 选话术，
+     * 命中后渲染 {买家昵称}/{订单号} 占位符，经 MessageService 发到该订单对应会话，
+     * 发送成功后记录 useCount。服务未注入 / 无可用回复 / 发送失败都只记日志，不阻断订单同步。
+     *
+     * @param order      已落库的订单（含 itemId/buyerId/orderId）
+     * @param scene      触发场景：ORDER_PLACED（新单）或 ORDER_PAID（付款）
+     * @param accountName 账号名（日志/通知用）
+     */
+    private void triggerItemReplyOnOrder(XianyuOrder order, String scene, String accountName) {
+        if (itemReplyService == null || messageService == null || order == null) return;
+        String itemId = order.getItemId();
+        if (itemId == null || itemId.isBlank()) {
+            // 订单没有商品 itemId 时无法匹配商品专属回复，直接跳过
+            return;
+        }
+        try {
+            cn.net.rjnetwork.xianyu.manager.product.reply.model.ItemReply chosen =
+                    itemReplyService.pick(order.getAccountId(), itemId, scene);
+            if (chosen == null) return;
+            String rendered = itemReplyService.render(chosen,
+                    order.getCounterpartyName(), order.getOrderId(), null);
+            if (rendered == null || rendered.isBlank()) return;
+
+            cn.net.rjnetwork.xianyu.manager.message.dto.MessageSendRequest req =
+                    new cn.net.rjnetwork.xianyu.manager.message.dto.MessageSendRequest();
+            req.setAccountId(order.getAccountId());
+            req.setOrderId(order.getOrderId());
+            req.setBuyerId(order.getBuyerId());
+            req.setContent(rendered);
+            req.setAutoReply(true);
+            // 传 orderId + buyerId，让 MessageService 自行按「订单→会话」反查真 cid 再发送；
+            // 查不到会话时 sendMessage 会抛错，被下方 catch 捕获记日志，不阻断订单同步。
+            XianyuMessage sent = messageService.sendMessage(req);
+
+            // 发送成功 → 记录 useCount（预览不计数、发送成功才计数）
+            itemReplyService.recordUse(chosen.getId());
+            log.info("[BOT-D1] 订单 {} {} 场景回复已发送: session={} replyLen={}",
+                    order.getOrderId(), scene, sent != null ? sent.getSessionId() : "", rendered.length());
+        } catch (Exception e) {
+            log.warn("[BOT-D1] 订单 {} {} 场景专属回复失败（非致命）: {}", order.getOrderId(), scene, e.getMessage());
+        }
     }
 
     /** BOT-O1 调状态机服务迁移（容错：服务未注入或迁移非法不阻断主链路）。 */
