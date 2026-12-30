@@ -76,9 +76,20 @@
                 <el-tag :type="deliverTypeTag(row.deliverType)">{{ deliverTypeLabel(row.deliverType) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="deliverContentTemplate" label="发货模板" min-width="200" show-overflow-tooltip />
+            <el-table-column label="发货模板" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }"><code class="tpl-cell">{{ templateSummary(row.deliverContentTemplate) }}</code></template>
+            </el-table-column>
             <el-table-column prop="stock" label="库存" width="80" />
-            <el-table-column prop="status" label="状态" width="90" />
+            <el-table-column label="状态" width="90">
+              <template #default="{ row }">
+                <el-tag :type="row.status === 'ON_SALE' ? 'success' : 'info'" size="small">{{ productStatusLabel(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="发货配置" width="110">
+              <template #default="{ row }">
+                <el-tag :type="isShipConfigured(row) ? 'success' : 'warning'" size="small">{{ isShipConfigured(row) ? '已配置' : '未配置' }}</el-tag>
+              </template>
+            </el-table-column>
             <el-table-column label="操作" width="120" fixed="right">
               <template #default="{ row }">
                 <el-button size="small" type="primary" @click="openProductConfig(row)">配置</el-button>
@@ -118,7 +129,15 @@
             </div>
           </div>
 
-          <el-table :data="cards" stripe v-loading="cardLoading">
+          <div class="task-toolbar">
+            <el-select v-model="cardQuery.status" placeholder="全部状态" clearable style="width: 160px;" @change="onCardQueryChange">
+              <el-option label="可用" value="AVAILABLE" />
+              <el-option label="已使用" value="USED" />
+              <el-option label="已过期" value="EXPIRED" />
+            </el-select>
+            <el-button size="small" @click="onCardQueryChange">查询</el-button>
+          </div>
+          <el-table :data="cards" stripe v-loading="cardLoading" height="420">
             <el-table-column prop="id" label="ID" width="60" />
             <el-table-column label="卡密内容" min-width="200" show-overflow-tooltip>
               <template #default="{ row }">{{ row.cardCode }}{{ row.cardPassword ? '|' + row.cardPassword : '' }}</template>
@@ -138,14 +157,6 @@
             </el-table-column>
           </el-table>
 
-          <div class="task-toolbar">
-            <el-select v-model="cardQuery.status" placeholder="全部状态" clearable style="width: 160px;" @change="onCardQueryChange">
-              <el-option label="可用" value="AVAILABLE" />
-              <el-option label="已使用" value="USED" />
-              <el-option label="已过期" value="EXPIRED" />
-            </el-select>
-            <el-button size="small" @click="onCardQueryChange">查询</el-button>
-          </div>
           <el-pagination
             class="task-pagination"
             v-model:current-page="cardQuery.page"
@@ -195,7 +206,7 @@
             </el-table-column>
             <el-table-column label="状态" width="120">
               <template #default="{ row }">
-                <el-tag :type="statusType(row.uploadStatus)">{{ row.uploadStatus }}</el-tag>
+                <el-tag :type="statusType(row.uploadStatus)">{{ uploadStatusLabel(row.uploadStatus) }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="createdAt" label="上传时间" width="180">
@@ -225,7 +236,17 @@
             </div>
           </div>
 
-          <el-table :data="tasks" stripe v-loading="taskLoading">
+          <div class="task-toolbar">
+            <el-select v-model="taskQuery.status" placeholder="全部状态" clearable style="width: 160px;" @change="onTaskQueryChange">
+              <el-option label="待发货" value="PENDING" />
+              <el-option label="发货成功" value="SUCCESS" />
+              <el-option label="已发货" value="SHIPPED" />
+              <el-option label="发货失败" value="FAILED" />
+              <el-option label="消息已发待确认" value="MESSAGE_SENT" />
+            </el-select>
+            <el-button size="small" @click="onTaskQueryChange">查询</el-button>
+          </div>
+          <el-table :data="tasks" stripe v-loading="taskLoading" height="420">
             <el-table-column prop="id" label="ID" width="60" />
             <el-table-column prop="orderId" label="订单ID" width="120" />
             <el-table-column prop="accountId" label="账号ID" width="80" />
@@ -238,7 +259,7 @@
             </el-table-column>
             <el-table-column label="状态" width="100">
               <template #default="{ row }">
-                <el-tag :type="taskStatusType(row.status)">{{ row.status }}</el-tag>
+                <el-tag :type="taskStatusType(row.status)">{{ taskStatusLabel(row.status) }}</el-tag>
               </template>
             </el-table-column>
             <el-table-column prop="deliverContent" label="发货内容" min-width="200" show-overflow-tooltip />
@@ -252,16 +273,6 @@
             </el-table-column>
           </el-table>
 
-          <div class="task-toolbar">
-            <el-select v-model="taskQuery.status" placeholder="全部状态" clearable style="width: 160px;" @change="onTaskQueryChange">
-              <el-option label="待发货" value="PENDING" />
-              <el-option label="发货成功" value="SUCCESS" />
-              <el-option label="已发货" value="SHIPPED" />
-              <el-option label="发货失败" value="FAILED" />
-              <el-option label="消息已发待确认" value="MESSAGE_SENT" />
-            </el-select>
-            <el-button size="small" @click="onTaskQueryChange">查询</el-button>
-          </div>
           <el-pagination
             class="task-pagination"
             v-model:current-page="taskQuery.page"
@@ -479,6 +490,40 @@ const uploading = ref(false)
 const selectedFile = ref(null)
 const loadStorageAccounts = async () => {
   try { const r = await listStorageAccounts(); storageAccounts.value = r.data || [] } catch {}
+}
+
+// ===== 展示层文案与信息摘要（避免把英文枚举和原始模板直接丢给运营）=====
+const PRODUCT_STATUS_LABELS = { ON_SALE: '在售', OFF_SALE: '已下架', DRAFT: '草稿' }
+const TASK_STATUS_LABELS = {
+  PENDING: '待发货', SUCCESS: '发货成功', SHIPPED: '已发货', FAILED: '发货失败',
+  MESSAGE_SENT: '消息已发待确认', CARD_ASSIGNED: '已分配卡密', CANCELLED: '已取消'
+}
+const UPLOAD_STATUS_LABELS = { PENDING: '待上传', UPLOADING: '上传中', COMPLETED: '已完成', FAILED: '失败' }
+
+const productStatusLabel = (v) => PRODUCT_STATUS_LABELS[v] || v || '—'
+const taskStatusLabel = (v) => TASK_STATUS_LABELS[v] || v || '—'
+const uploadStatusLabel = (v) => UPLOAD_STATUS_LABELS[v] || v || '—'
+
+// 是否已配置发货：需同时具备发货类型与内容模板
+const isShipConfigured = (row) => Boolean(row.deliverType && row.deliverContentTemplate)
+
+// 模板摘要：JSON 模板只展示类型与关键片段，完整内容放悬浮提示
+const templateSummary = (tpl) => {
+  if (!tpl) return '未配置'
+  const t = String(tpl)
+  try {
+    const o = JSON.parse(t)
+    if (o && typeof o === 'object') {
+      const bits = []
+      if (o.type) bits.push(o.type)
+      if (o.link) bits.push('链接')
+      if (Array.isArray(o.cards)) bits.push(`卡密 ${o.cards.length} 条`)
+      if (Array.isArray(o.accounts)) bits.push(`账号 ${o.accounts.length} 条`)
+      if (o.filePath) bits.push('文件')
+      return bits.join(' · ') || '已配置'
+    }
+  } catch (e) { /* 纯文本模板走截断 */ }
+  return t.length > 28 ? t.slice(0, 28) + '…' : t
 }
 
 const products = ref([])
@@ -716,6 +761,7 @@ onMounted(() => {
 .config-form :deep(.el-form-item) {
   margin-bottom: 20px;
 }
+.tpl-cell { font-size: 12px; color: var(--text-2); }
 .tip-alert {
   margin-bottom: 16px;
 }
