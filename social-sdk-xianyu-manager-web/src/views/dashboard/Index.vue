@@ -103,7 +103,7 @@
             </div>
           </template>
           <el-table :data="accounts" stripe v-loading="loading">
-            <el-table-column prop="displayName" label="账号名" width="160">
+            <el-table-column prop="displayName" label="账号名" min-width="200">
               <template #default="{ row }">
                 <div class="account-cell">
                   <el-avatar :size="28" :src="row.avatar" />
@@ -116,12 +116,12 @@
                 <el-tag :type="statusType(row.status)" size="small">{{ statusLabel(row.status) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column prop="productCount" label="商品数" sortable width="100" />
-            <el-table-column prop="onSaleCount" label="在售" sortable width="100" />
-            <el-table-column prop="viewCount" label="浏览量" sortable width="100" />
-            <el-table-column prop="favoriteCount" label="收藏数" sortable width="100" />
-            <el-table-column prop="todayReplies" label="今日回复" sortable width="100" />
-            <el-table-column label="Cookie 有效期" width="160">
+            <el-table-column prop="productCount" label="商品数" sortable min-width="110" />
+            <el-table-column prop="onSaleCount" label="在售" sortable min-width="110" />
+            <el-table-column prop="viewCount" label="浏览量" sortable min-width="110" />
+            <el-table-column prop="favoriteCount" label="收藏数" sortable min-width="110" />
+            <el-table-column prop="todayReplies" label="今日回复" sortable min-width="110" />
+            <el-table-column label="Cookie 有效期" min-width="170">
               <template #default="{ row }">
                 <span :class="'cookie-' + cookieClass(row.cookieExpiresAt)">
                   {{ formatCookieExpires(row.cookieExpiresAt) }}
@@ -428,4 +428,11 @@ onMounted(() => { loadDashboard() })
 
 /* ========== ECharts 主题覆盖 ========== */
 :deep(.echarts-for-react .echarts) { filter: none; }
+
+/* 账号详情表需铺满卡片：el-table 默认 width 100%，但被外层 flex/max-width 限制时会留白 */
+:deep(.el-table),
+:deep(.el-table__body),
+:deep(.el-table__header) { width: 100% !important; }
+.account-cell { min-width: 0; }
+.account-cell span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 </style>
