@@ -12,43 +12,7 @@
         <el-button type="primary" @click="showAddDialog = true">
           <el-icon><Plus /></el-icon> 新增供应商
         </el-button>
-      </div>
-    </div>
-
-    <!-- 错误提示 -->
-    <el-alert v-if="error" :title="error" type="error" closable class="alert-box" @close="error = ''" />
-
-    <!-- 指标 + 控制 -->
-    <el-card class="metrics-card shadow-never">
-      <div class="metrics-bar">
-        <span class="metric">
-          <el-icon><Connection /></el-icon>
-          已注册 <strong>{{ status.metrics?.registeredProviders ?? 0 }}</strong> 个供应商
-        </span>
-        <span class="metric">
-          <el-icon><Pointer /></el-icon>
-          活跃租约 <strong>{{ status.metrics?.activeLeases ?? 0 }}</strong>
-        </span>
-        <span class="metric">
-          <el-icon><Link /></el-icon>
-          绑定 <strong>{{ status.metrics?.bindings ?? 0 }}</strong> 个账号
-        </span>
-        <span class="metric">
-          <el-icon><ColdDrink /></el-icon>
-          冷名单 <strong>{{ status.metrics?.coolingDown ?? 0 }}</strong>
-        </span>
-        <span class="metric">
-          <el-icon><TrendCharts /></el-icon>
-          成功率 <strong>{{ status.metrics?.successRate ?? '100.0%' }}</strong>
-        </span>
-        <span class="metric">
-          累计 <strong>{{ status.metrics?.totalAcquire ?? 0 }}</strong> 次
-        </span>
-        <span class="metric" v-if="!status.available">
-          <el-tag type="warning" size="small">池未就绪</el-tag>
-        </span>
-      </div>
-      <div class="actions">
+<div class="px-actions">
         <el-button type="primary" :loading="reloading" @click="handleReload">
           <el-icon><Refresh /></el-icon>
           应用配置
@@ -61,7 +25,24 @@
           <el-icon><Refresh /></el-icon>
           刷新
         </el-button>
+      </div>      </div>
+    </div>
+
+    <!-- 错误提示 -->
+    <el-alert v-if="error" :title="error" type="error" closable class="alert-box" @close="error = ''" />
+
+    <!-- 指标 + 控制 -->
+    <el-card class="metrics-card" shadow="never">
+      <div class="px-metrics">
+        <div class="px-metric"><div class="px-metric-k">已注册供应商</div><div class="px-metric-v">{{ status.metrics?.registeredProviders ?? 0 }}</div></div>
+        <div class="px-metric"><div class="px-metric-k">活跃租约</div><div class="px-metric-v">{{ status.metrics?.activeLeases ?? 0 }}</div></div>
+        <div class="px-metric"><div class="px-metric-k">绑定账号</div><div class="px-metric-v">{{ status.metrics?.bindings ?? 0 }}</div></div>
+        <div class="px-metric"><div class="px-metric-k">冷名单</div><div class="px-metric-v">{{ status.metrics?.coolingDown ?? 0 }}</div></div>
+        <div class="px-metric"><div class="px-metric-k">取 IP 成功率</div><div class="px-metric-v ok">{{ status.metrics?.successRate ?? '100.0%' }}</div></div>
+        <div class="px-metric"><div class="px-metric-k">累计取用</div><div class="px-metric-v">{{ status.metrics?.totalAcquire ?? 0 }}</div></div>
+        <div class="px-metric" v-if="!status.available"><div class="px-metric-k">IP 池</div><div class="px-metric-v warn">未就绪</div></div>
       </div>
+
     </el-card>
 
     <!-- 供应商编辑 Tab -->
@@ -144,7 +125,10 @@
       </el-tabs>
 
       <!-- 余额、绑定列表 -->
-      <el-row :gutter="16" class="proxy-panels">
+
+    </el-card>
+
+<el-row :gutter="16" class="proxy-panels">
         <el-col :span="12">
           <el-card shadow="hover" class="mini-panel">
             <div class="card-head">
@@ -181,7 +165,6 @@
           </el-card>
         </el-col>
       </el-row>
-    </el-card>
 
     <!-- 新增供应商弹窗 -->
     <el-dialog v-model="showAddDialog" title="新增供应商" width="520">
@@ -471,4 +454,50 @@ onMounted(loadAll)
 }
 .proxy-form-actions .spacer { margin-left: auto; }
 .proxy-panels { margin-top: var(--space-4); }
+
+/* ===== 代理管理重构版式：全部走主题变量，明暗自适应 ===== */
+.px-actions { display: flex; align-items: center; gap: var(--space-2); flex: 0 0 auto; }
+
+/* 指标改为统计卡网格，替代原先挤成一行的文字串 */
+.px-metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: var(--space-3);
+  margin-top: var(--space-3);
+}
+.px-metric {
+  padding: var(--space-3) var(--space-4);
+  background: var(--bg-surface-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+}
+.px-metric-k { font-size: 12px; color: var(--text-3); }
+.px-metric-v {
+  margin-top: var(--space-1);
+  font-size: 22px; font-weight: 600; color: var(--text-1);
+  font-variant-numeric: tabular-nums;
+}
+.px-metric-v.ok { color: var(--color-success); }
+.px-metric-v.warn { color: var(--color-warning); font-size: 16px; }
+
+/* 供应商卡片与下方双栏的层次 */
+.proxy-tabs-card { margin-top: var(--space-3); }
+.proxy-panels { margin-top: var(--space-3); }
+.proxy-panels .mini-panel { height: 100%; }
+.balance-row, .binding-row {
+  display: flex; align-items: center; gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+}
+.balance-row:hover, .binding-row:hover { background: var(--bg-surface-2); }
+.binding-row .el-button { margin-left: auto; }
+
+.inline-hint { margin-left: var(--space-3); }
+.field-hint { font-size: 12px; color: var(--text-3); line-height: 1.5; }
+.proxy-form-actions {
+  display: flex; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-2); padding-top: var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+}
+.proxy-form-actions .spacer { margin-left: auto; }
 </style>
