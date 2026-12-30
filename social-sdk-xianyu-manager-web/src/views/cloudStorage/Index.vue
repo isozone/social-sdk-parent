@@ -240,7 +240,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, reactive, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { FolderOpened, Folder, Refresh } from '@element-plus/icons-vue'
 import PagedTable from '@/components/PagedTable.vue'
@@ -424,7 +424,8 @@ const schemaFields = ref([])
 const schemaLoading = ref(false)
 const storageDialog = ref(false)
 const savingStorage = ref(false)
-const storageForm = reactive({ id: null, driver: '', disabled: true, values: {}, adv: blankAdv() })
+// adv 延迟由 openCreate / openEdit 填充：ADV_FIELDS 在此行之后声明，初始化期调用会踩 TDZ
+const storageForm = reactive({ id: null, driver: '', disabled: true, values: {}, adv: {} })
 
 const COMMON_TOP = ['mount_path', 'order']
 
