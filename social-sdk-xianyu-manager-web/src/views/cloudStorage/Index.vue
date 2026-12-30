@@ -1,11 +1,11 @@
 <template>
   <div class="page-root">
     <!-- OpenList 状态面板 -->
-    <el-card style="margin-bottom: 20px;">
+    <el-card class="cs-section" shadow="never">
       <template #header>
-        <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="cs-head">
           <span>📦 OpenList</span>
-          <div style="display: flex; gap: 10px;">
+          <div class="cs-tools">
             <el-button
               v-if="!status.installed"
               type="primary"
@@ -50,7 +50,7 @@
       </template>
 
       <!-- 进度条 -->
-      <div v-if="busy || status.phase === 'downloading' || status.phase === 'extracting' || status.phase === 'starting'" style="margin-bottom: 16px;">
+      <div v-if="busy || status.phase === 'downloading' || status.phase === 'extracting' || status.phase === 'starting'" class="cs-progress">
         <el-progress
           :percentage="Math.round(progressPercent)"
           :status="progressStatus"
@@ -58,12 +58,12 @@
           striped
           striped-flow
         />
-        <p style="margin-top: 8px; color: var(--text-3); font-size: 13px;">
+        <p class="cs-note">
           {{ status.message || '处理中...' }}
         </p>
       </div>
 
-      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 15px;">
+      <div class="cs-grid">
         <el-descriptions :column="1" border>
           <el-descriptions-item label="状态">
             <el-tag :type="statusTagType(status)">
@@ -79,14 +79,20 @@
             <span v-else>-</span>
           </el-descriptions-item>
           <el-descriptions-item label="默认账号">{{ status.username || 'admin' }}</el-descriptions-item>
-          <el-descriptions-item label="默认密码">{{ status.password || 'openlist' }}</el-descriptions-item>
+          <el-descriptions-item label="默认密码">
+            <span class="cs-cred">
+              <span class="mono">{{ showDefaultCreds ? (status.password || 'openlist') : '••••••••' }}</span>
+              <el-button size="small" text @click="showDefaultCreds = !showDefaultCreds">{{ showDefaultCreds ? '隐藏' : '显示' }}</el-button>
+              <el-button size="small" text @click="copyText(status.password || 'openlist')">复制</el-button>
+            </span>
+          </el-descriptions-item>
           <el-descriptions-item label="系统架构">{{ status.arch || '检测中...' }}</el-descriptions-item>
           <el-descriptions-item label="初始账号" v-if="status.initialCredsCaptured">
             <el-tag size="small" type="success">{{ status.initialUsername }}</el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="初始密码" v-if="status.initialCredsCaptured">
             <el-tag size="small" type="warning">{{ status.initialPassword }}</el-tag>
-            <el-button size="small" text style="margin-left: 8px;" @click="copyText(status.initialPassword)">复制</el-button>
+            <el-button size="small" text class="cs-ml" @click="copyText(status.initialPassword)">复制</el-button>
           </el-descriptions-item>
         </el-descriptions>
 
@@ -131,10 +137,10 @@
     <!-- 文件管理卡片 -->
     <el-card>
       <template #header>
-        <div style="display: flex; justify-content: space-between; align-items: center;">
+        <div class="cs-head">
           <span>📄 文件管理</span>
-          <div style="display: flex; gap: 10px;">
-            <el-input v-model="filterMountPath" placeholder="输入挂载路径，如 /baidu" clearable style="width: 200px;" @change="loadFiles" />
+          <div class="cs-tools">
+            <el-input v-model="filterMountPath" placeholder="输入挂载路径，如 /baidu" clearable class="cs-path" @change="loadFiles" />
             <el-button type="primary" size="small" @click="showUploadDialog = true" :disabled="!filterMountPath">
               <el-icon><Upload /></el-icon> 上传文件
             </el-button>
@@ -145,7 +151,8 @@
         </div>
       </template>
 
-      <el-table :data="files" stripe v-loading="fileLoading">
+      <el-table :data="files" stripe v-loading="fileLoading" max-height="520">
+        <template #empty><el-empty description="暂无文件" :image-size="60" /></template>
         <el-table-column prop="name" label="文件名" min-width="200" />
         <el-table-column label="大小" width="100">
           <template #default="{ row }">{{ formatSize(row.size) }}</template>
@@ -170,7 +177,6 @@
         </el-table-column>
       </el-table>
 
-      <el-empty v-if="!fileLoading && files.length === 0" description="暂无文件" />
     </el-card>
 
     <!-- 上传文件对话框 -->
@@ -342,6 +348,7 @@ const statusText = s => {
 
 // ============== 文件管理 ==============
 const files = ref([])
+const showDefaultCreds = ref(false)
 const fileLoading = ref(false)
 const filterMountPath = ref(null)
 const showUploadDialog = ref(false)
@@ -447,3 +454,17 @@ onUnmounted(() => {
   stopPolling()
 })
 </script>
+
+<style scoped>
+/* 网盘存储版式：cs- 前缀防全局污染，尺寸与颜色全部走主题变量 */
+.cs-section { margin-bottom: var(--space-5); }
+.cs-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
+.cs-tools { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.cs-progress { margin-bottom: var(--space-4); }
+.cs-note { margin-top: var(--space-2); color: var(--text-3); font-size: 13px; }
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); align-items: start; }
+.cs-path { width: 220px; }
+.cs-ml { margin-left: var(--space-2); }
+.cs-cred { display: inline-flex; align-items: center; gap: var(--space-1); }
+.mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; }
+</style>
