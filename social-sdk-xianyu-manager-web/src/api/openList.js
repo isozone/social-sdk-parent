@@ -35,7 +35,12 @@ export const deleteOpenListFile = (path, filename) => {
   return api.post('/cloud-storage/openlist/files/delete', { path, filename })
 }
 
-// 文件下载：后端 OpenListController 暂无 download 端点， 文件通过 OpenList 自身 HTTP 服务直接访问（cloudStorage/Index.vue 已用 /d/ 路径实现下载）
+export const openListMkdir = (path) => api.post('/cloud-storage/openlist/files/mkdir', { path })
+export const openListRename = (path, newName) => api.post('/cloud-storage/openlist/files/rename', { path, newName })
+export const openListMove = (paths, dstDir) => api.post('/cloud-storage/openlist/files/move', { paths, dstDir })
+export const openListCopy = (paths, dstDir) => api.post('/cloud-storage/openlist/files/copy', { paths, dstDir })
+export const openListRawUrl = (path) => api.get('/cloud-storage/openlist/files/raw', { params: { path } })
+export const openListDownloadUrl = (path) => `/api/cloud-storage/openlist/files/download?path=${encodeURIComponent(path)}`
 
 // ============== 账号管理 API ==============
 export const listStorageAccounts = (accountId) => api.get('/cloud-storage/accounts', { params: accountId ? { accountId } : {} })

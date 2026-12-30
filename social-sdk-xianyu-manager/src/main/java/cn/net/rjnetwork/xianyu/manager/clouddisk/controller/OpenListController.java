@@ -279,4 +279,83 @@ public class OpenListController {
             return ApiResponse.error("删除失败: " + e.getMessage());
         }
     }
+
+    // ============== 文件管理扩展（OpenList 界面化能力移植） ==============
+
+    /** POST /files/mkdir {path} — 新建目录 */
+    @PostMapping("/files/mkdir")
+    public ApiResponse<String> mkdir(@RequestBody Map<String, String> params) {
+        try {
+            openListClient.mkdir(params.get("path"));
+            return ApiResponse.ok("目录已创建");
+        } catch (IOException e) {
+            return ApiResponse.error("新建目录失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /files/rename {path, newName} — 重命名 */
+    @PostMapping("/files/rename")
+    public ApiResponse<String> rename(@RequestBody Map<String, String> params) {
+        try {
+            openListClient.rename(params.get("path"), params.get("newName"));
+            return ApiResponse.ok("重命名成功");
+        } catch (IOException e) {
+            return ApiResponse.error("重命名失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /files/move {paths, dstDir} — 移动 */
+    @PostMapping("/files/move")
+    public ApiResponse<String> move(@RequestBody Map<String, Object> params) {
+        try {
+            openListClient.move(pathList(params.get("paths")), String.valueOf(params.get("dstDir")));
+            return ApiResponse.ok("移动成功");
+        } catch (IOException e) {
+            return ApiResponse.error("移动失败: " + e.getMessage());
+        }
+    }
+
+    /** POST /files/copy {paths, dstDir} — 复制 */
+    @PostMapping("/files/copy")
+    public ApiResponse<String> copy(@RequestBody Map<String, Object> params) {
+        try {
+            openListClient.copy(pathList(params.get("paths")), String.valueOf(params.get("dstDir")));
+            return ApiResponse.ok("复制成功");
+        } catch (IOException e) {
+            return ApiResponse.error("复制失败: " + e.getMessage());
+        }
+    }
+
+    /** GET /files/raw?path= — 返回可直接访问的直链（走 OpenList 对外基址） */
+    @GetMapping("/files/raw")
+    public ApiResponse<String> rawUrl(@RequestParam String path) {
+        String base = openListClient.getPublicBaseUrl();
+        return ApiResponse.ok(base + "/d" + (path.startsWith("/") ? path : "/" + path));
+    }
+
+    /** GET /files/download?path= — 后端代理下载 */
+    @GetMapping("/files/download")
+    public org.springframework.http.ResponseEntity<byte[]> download(@RequestParam String path) {
+        try {
+            byte[] data = openListClient.downloadFile(path);
+            String name = path.substring(path.lastIndexOf('/') + 1);
+            String encoded = java.net.URLEncoder.encode(name, java.nio.charset.StandardCharsets.UTF_8)
+                    .replace("+", "%20");
+            return org.springframework.http.ResponseEntity.ok()
+                    .header(org.springframework.http.HttpHeaders.CONTENT_DISPOSITION,
+                            "attachment; filename*=UTF-8''" + encoded)
+                    .contentType(org.springframework.http.MediaType.APPLICATION_OCTET_STREAM)
+                    .body(data);
+        } catch (IOException e) {
+            return org.springframework.http.ResponseEntity.internalServerError().build();
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.List<String> pathList(Object raw) {
+        if (raw instanceof List<?> list) {
+            return list.stream().map(String::valueOf).toList();
+        }
+        return java.util.List.of(String.valueOf(raw));
+    }
 }

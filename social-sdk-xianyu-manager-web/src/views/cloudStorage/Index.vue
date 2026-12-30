@@ -1,482 +1,393 @@
 <template>
   <div class="page-root">
-    <!-- OpenList 状态面板 -->
-    <el-card class="cs-section" shadow="never">
-      <template #header>
-        <div class="cs-head">
-          <span>📦 OpenList</span>
-          <div class="cs-tools">
-            <el-button
-              v-if="!status.installed"
-              type="primary"
-              size="small"
-              @click="handleInstall"
-              :loading="busy"
-              :disabled="busy"
-            >
-              <el-icon><Download /></el-icon>
-              {{ phaseText }}
-            </el-button>
-            <el-button
-              v-if="status.installed && !status.running"
-              type="success"
-              size="small"
-              @click="handleStart"
-              :loading="starting"
-            >
-              <el-icon><VideoPlay /></el-icon>
-              {{ starting ? '启动中...' : '启动' }}
-            </el-button>
-            <el-button
-              v-if="status.running"
-              type="warning"
-              size="small"
-              @click="handleStop"
-            >
-              <el-icon><VideoPause /></el-icon> 停止
-            </el-button>
-            <el-button
-              v-if="status.installed"
-              type="info"
-              size="small"
-              @click="handleRestart"
-              :loading="restarting"
-            >
-              <el-icon><RefreshRight /></el-icon>
-              {{ restarting ? '重启中...' : '重启' }}
-            </el-button>
-          </div>
+    <header class="cs-head">
+      <div class="cs-head-l">
+        <div class="card-chip chip-cyan"><el-icon><FolderOpened /></el-icon></div>
+        <div>
+          <div class="card-title">网盘存储</div>
+          <div class="card-sub">OpenList 服务状态、文件管理与存储挂载，统一在后台操作</div>
         </div>
-      </template>
-
-      <!-- 进度条 -->
-      <div v-if="busy || status.phase === 'downloading' || status.phase === 'extracting' || status.phase === 'starting'" class="cs-progress">
-        <el-progress
-          :percentage="Math.round(progressPercent)"
-          :status="progressStatus"
-          :stroke-width="20"
-          striped
-          striped-flow
-        />
-        <p class="cs-note">
-          {{ status.message || '处理中...' }}
-        </p>
+        <el-tag :type="status.running ? 'success' : 'info'" size="small">
+          {{ status.running ? '运行中' : (status.phase || '未运行') }}
+        </el-tag>
       </div>
-
-      <div class="cs-grid">
-        <el-descriptions :column="1" border>
-          <el-descriptions-item label="状态">
-            <el-tag :type="statusTagType(status)">
-              {{ statusText(status) }}
-            </el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="版本">{{ status.version || '未安装' }}</el-descriptions-item>
-          <el-descriptions-item label="端口">{{ status.port || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="访问地址">
-            <el-link :href="status.url" target="_blank" type="primary" v-if="status.url">
-              {{ status.url }}
-            </el-link>
-            <span v-else>-</span>
-          </el-descriptions-item>
-          <el-descriptions-item label="默认账号">{{ status.username || 'admin' }}</el-descriptions-item>
-          <el-descriptions-item label="默认密码">
-            <span class="cs-cred">
-              <span class="mono">{{ showDefaultCreds ? (status.password || 'openlist') : '••••••••' }}</span>
-              <el-button size="small" text @click="showDefaultCreds = !showDefaultCreds">{{ showDefaultCreds ? '隐藏' : '显示' }}</el-button>
-              <el-button size="small" text @click="copyText(status.password || 'openlist')">复制</el-button>
-            </span>
-          </el-descriptions-item>
-          <el-descriptions-item label="系统架构">{{ status.arch || '检测中...' }}</el-descriptions-item>
-          <el-descriptions-item label="初始账号" v-if="status.initialCredsCaptured">
-            <el-tag size="small" type="success">{{ status.initialUsername }}</el-tag>
-          </el-descriptions-item>
-          <el-descriptions-item label="初始密码" v-if="status.initialCredsCaptured">
-            <el-tag size="small" type="warning">{{ status.initialPassword }}</el-tag>
-            <el-button size="small" text class="cs-ml" @click="copyText(status.initialPassword)">复制</el-button>
-          </el-descriptions-item>
-        </el-descriptions>
-
-        <el-alert
-          v-if="!status.installed"
-          title="OpenList 尚未安装"
-          type="info"
-          :closable="false"
-          show-icon
-        >
-          <template #default>
-            点击"下载安装"按钮自动检测系统架构并下载对应版本。
-          </template>
-        </el-alert>
-
-        <el-alert
-          v-if="status.installed && !status.running"
-          title="OpenList 已安装但未启动"
-          type="warning"
-          :closable="false"
-          show-icon
-        >
-          <template #default>
-            点击"启动"按钮运行 OpenList 服务，将监听 <code>0.0.0.0:{{ status.port }}</code>。
-          </template>
-        </el-alert>
-
-        <el-alert
-          v-if="status.running"
-          title="OpenList 运行中"
-          type="success"
-          :closable="false"
-          show-icon
-        >
-          <template #default>
-            访问 <a :href="status.url" target="_blank">{{ status.url }}</a> 管理网盘挂载和存储驱动。
-          </template>
-        </el-alert>
+      <div class="cs-head-r">
+        <el-button v-if="!status.installed" type="primary" :loading="busy" @click="doInstall">安装 OpenList</el-button>
+        <el-button v-else-if="!status.running" type="success" :loading="busy" @click="act(startOpenList,'已启动')">启动</el-button>
+        <template v-else>
+          <el-button :loading="busy" @click="act(stopOpenList,'已停止')">停止</el-button>
+          <el-button :loading="busy" @click="act(restartOpenList,'已重启')">重启</el-button>
+        </template>
+        <el-button text :loading="statusLoading" @click="loadStatus"><el-icon><Refresh /></el-icon>刷新</el-button>
       </div>
-    </el-card>
+    </header>
 
-    <!-- 文件管理卡片 -->
-    <el-card>
-      <template #header>
-        <div class="cs-head">
-          <span>📄 文件管理</span>
-          <div class="cs-tools">
-            <el-input v-model="filterMountPath" placeholder="输入挂载路径，如 /baidu" clearable class="cs-path" @change="onPathChange" />
-            <el-button type="primary" size="small" @click="showUploadDialog = true" :disabled="!filterMountPath">
-              <el-icon><Upload /></el-icon> 上传文件
-            </el-button>
-            <el-button size="small" @click="loadFiles" :disabled="!filterMountPath">
-              <el-icon><RefreshRight /></el-icon> 刷新
-            </el-button>
+    <el-alert v-if="error" :title="error" type="error" closable class="cs-alert" @close="error = ''" />
+
+    <el-tabs v-model="mainTab" class="cs-tabs">
+      <!-- ============ 1. 基础信息 ============ -->
+      <el-tab-pane label="基础信息" name="info">
+        <section class="cs-panel">
+          <div v-if="busy" class="cs-progress">
+            <el-progress :percentage="progress.percent || 0" :status="progress.failed ? 'exception' : undefined" />
+            <p class="cs-note">{{ progress.message || '处理中…' }}</p>
           </div>
-        </div>
-      </template>
 
-      <PagedTable
-        :rows="files" :loading="fileLoading" :total="fileTotal"
-        v-model:page="filePage" v-model:pageSize="fileSize" :page-sizes="[20, 50, 100]"
-        max-height="520" empty-text="该目录下暂无文件"
-        @page-change="loadFiles" @size-change="onFileSize"
-      >
-        <el-table-column prop="name" label="文件名" min-width="200" />
-        <el-table-column label="大小" width="100">
-          <template #default="{ row }">{{ formatSize(row.size) }}</template>
-        </el-table-column>
-        <el-table-column label="类型" width="80">
-          <template #default="{ row }">
-            <el-tag :type="row.type === 1 ? 'primary' : 'success'" size="small">
-              {{ row.type === 1 ? '目录' : '文件' }}
-            </el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="modified" label="修改时间" width="180" />
-        <el-table-column label="操作" width="180" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" type="primary" @click="downloadFile(row)" v-if="row.type !== 1">
-              下载
-            </el-button>
-            <el-button size="small" type="danger" @click="deleteFile(row)" v-if="row.type !== 1">
-              删除
-            </el-button>
-          </template>
-        </el-table-column>
-      </PagedTable>
+          <div class="cs-grid">
+            <el-descriptions :column="1" border>
+              <el-descriptions-item label="运行状态">
+                <el-tag :type="status.running ? 'success' : 'info'" size="small">{{ status.running ? '运行中' : '未运行' }}</el-tag>
+              </el-descriptions-item>
+              <el-descriptions-item label="安装状态">{{ status.installed ? '已安装' : '未安装' }}</el-descriptions-item>
+              <el-descriptions-item label="版本">{{ status.version || '未安装' }}</el-descriptions-item>
+              <el-descriptions-item label="端口">{{ status.port || '-' }}</el-descriptions-item>
+              <el-descriptions-item label="访问地址">
+                <el-link v-if="status.url" :href="status.url" target="_blank" type="primary">{{ status.url }}</el-link>
+                <span v-else>-</span>
+              </el-descriptions-item>
+              <el-descriptions-item label="系统架构">{{ status.arch || '检测中…' }}</el-descriptions-item>
+            </el-descriptions>
 
-    </el-card>
+            <el-descriptions :column="1" border>
+              <el-descriptions-item label="管理员账号">{{ status.username || 'admin' }}</el-descriptions-item>
+              <el-descriptions-item label="管理员密码">
+                <span class="cs-cred">
+                  <span class="mono">{{ showCreds ? (status.password || '-') : '••••••••' }}</span>
+                  <el-button size="small" text @click="showCreds = !showCreds">{{ showCreds ? '隐藏' : '显示' }}</el-button>
+                  <el-button size="small" text :disabled="!status.password" @click="copyText(status.password)">复制</el-button>
+                </span>
+              </el-descriptions-item>
+              <el-descriptions-item v-if="status.initialCredsCaptured" label="初始口令">
+                <span class="cs-cred">
+                  <span class="mono">{{ status.initialUsername }} / {{ showCreds ? status.initialPassword : '••••••' }}</span>
+                  <el-button size="small" text @click="copyText(status.initialPassword)">复制</el-button>
+                </span>
+              </el-descriptions-item>
+              <el-descriptions-item label="口令提示">
+                <span class="cs-note">
+                  应用通过环境变量 <code>OPENLIST_PASSWORD</code> 覆盖配置；口令为弱值时建议尽快改为环境变量注入。
+                </span>
+              </el-descriptions-item>
+            </el-descriptions>
+          </div>
+        </section>
+      </el-tab-pane>
 
-    <!-- 上传文件对话框 -->
-    <el-dialog v-model="showUploadDialog" title="上传文件" width="500px">
-      <el-upload
-        drag
-        :auto-upload="false"
-        :on-change="handleFileChange"
-        :show-file-list="true"
-        accept="*"
-      >
-        <el-icon class="el-icon--upload"><Upload-filled /></el-icon>
-        <div class="el-upload__text">拖拽文件到此处或 <em>点击上传</em></div>
-      </el-upload>
-      <template #footer>
-        <el-button @click="showUploadDialog = false">取消</el-button>
-        <el-button type="primary" @click="uploadFile" :loading="uploading">开始上传</el-button>
-      </template>
-    </el-dialog>
+      <!-- ============ 2. 文件管理 ============ -->
+      <el-tab-pane label="文件管理" name="files">
+        <section class="cs-panel">
+          <div class="cs-head2">
+            <div class="cs-crumbs">
+              <el-link :underline="false" @click="enterDir('/')">根目录</el-link>
+              <template v-for="(seg, i) in pathSegs" :key="i">
+                <span class="cs-sep">/</span>
+                <el-link :underline="false" @click="enterDir('/' + pathSegs.slice(0, i + 1).join('/'))">{{ seg }}</el-link>
+              </template>
+            </div>
+            <div class="cs-tools">
+              <el-input v-model="typedPath" placeholder="直接输入路径，如 /localhost" clearable class="cs-path" @change="enterDir(typedPath)" />
+              <el-button size="small" :disabled="!canOperate" @click="onMkdir">新建目录</el-button>
+              <el-button size="small" type="primary" :disabled="!canOperate" @click="pickUpload">上传文件</el-button>
+              <input ref="fileInput" type="file" multiple class="cs-hidden" @change="onUpload" />
+            </div>
+          </div>
+
+          <PagedTable
+            :rows="files" :loading="fileLoading" :total="fileTotal"
+            v-model:page="filePage" v-model:pageSize="fileSize" :page-sizes="[20, 50, 100]"
+            max-height="520" :empty-text="currentPath === '/' ? '请先在「存储挂载」添加并启用挂载点' : '该目录为空'"
+            @page-change="loadFiles" @size-change="onFileSize"
+          >
+            <el-table-column label="名称" min-width="260" show-overflow-tooltip>
+              <template #default="{ row }">
+                <el-link v-if="isDir(row)" :underline="false" @click="enterDir(join(row))">
+                  <el-icon><Folder /></el-icon> {{ row.name }}
+                </el-link>
+                <span v-else>{{ row.name }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="类型" width="90">
+              <template #default="{ row }">
+                <el-tag :type="isDir(row) ? 'primary' : 'success'" size="small">{{ isDir(row) ? '目录' : '文件' }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="大小" width="110">
+              <template #default="{ row }">{{ isDir(row) ? '-' : formatSize(row.size) }}</template>
+            </el-table-column>
+            <el-table-column label="修改时间" width="200">
+              <template #default="{ row }">{{ formatTime(row.modified) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="290" fixed="right">
+              <template #default="{ row }">
+                <el-button v-if="isDir(row)" size="small" @click="enterDir(join(row))">进入</el-button>
+                <template v-else>
+                  <el-button size="small" @click="onRaw(join(row))">直链</el-button>
+                  <el-button size="small" type="primary" plain @click="onDownload(join(row))">下载</el-button>
+                </template>
+                <el-button size="small" @click="onRename(row)">重命名</el-button>
+                <el-button size="small" type="danger" @click="onDelete(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </PagedTable>
+        </section>
+      </el-tab-pane>
+
+      <!-- ============ 3. 存储挂载 ============ -->
+      <el-tab-pane label="存储挂载" name="storages">
+        <section class="cs-panel">
+          <div class="cs-head2">
+            <div class="cs-panel-title">已挂载存储</div>
+            <el-button size="small" :loading="storageLoading" @click="loadStorages">刷新</el-button>
+          </div>
+          <el-table :data="storages" v-loading="storageLoading" max-height="420">
+            <template #empty><el-empty description="暂无挂载，可先通过 OpenList 自身界面添加" :image-size="60" /></template>
+            <el-table-column prop="mount_path" label="挂载路径" min-width="150" />
+            <el-table-column prop="driver" label="驱动" width="140" />
+            <el-table-column label="状态" width="110">
+              <template #default="{ row }">
+                <el-tag :type="row.enabled === false ? 'info' : 'success'" size="small">
+                  {{ row.enabled === false ? '已停用' : '已启用' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="order" label="排序" width="90" />
+            <el-table-column label="操作" width="230" fixed="right">
+              <template #default="{ row }">
+                <el-button size="small" @click="enterDir(row.mount_path)">进入</el-button>
+                <el-button size="small" @click="toggleStorage(row)">{{ row.enabled === false ? '启用' : '停用' }}</el-button>
+                <el-button size="small" type="danger" @click="removeStorage(row)">删除</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </section>
+      </el-tab-pane>
+    </el-tabs>
   </div>
 </template>
 
 <script setup>
-import PagedTable from '@/components/PagedTable.vue'
-import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  Upload, UploadFilled, Download, VideoPlay, VideoPause, RefreshRight
-} from '@element-plus/icons-vue'
+import { FolderOpened, Folder, Refresh } from '@element-plus/icons-vue'
+import PagedTable from '@/components/PagedTable.vue'
 import {
   getOpenListStatus, installOpenList, startOpenList, stopOpenList, restartOpenList,
-  listOpenListFiles, uploadOpenListFile, deleteOpenListFile
+  getOpenListProgress, listStorages, deleteStorage, enableStorage, disableStorage,
+  listOpenListFiles, uploadOpenListFile, deleteOpenListFile,
+  openListMkdir, openListRename, openListRawUrl, openListDownloadUrl
 } from '@/api/openList'
 
-// ============== OpenList 状态 ==============
-const status = ref({
-  installed: false,
-  running: false,
-  version: '',
-  port: 5244,
-  url: 'http://127.0.0.1:5244',
-  username: 'admin',
-  password: 'openlist',
-  arch: 'unknown',
-  phase: 'idle',
-  progress: 0,
-  message: '空闲'
-})
+const mainTab = ref('info')
+const error = ref('')
+const status = ref({})
+const statusLoading = ref(false)
+const busy = ref(false)
+const showCreds = ref(false)
+const progress = ref({})
+let poll = null
 
-const starting = ref(false)
-const restarting = ref(false)
-
-const copyText = (text) => {
-  if (!text) return
-  navigator.clipboard.writeText(text).then(() => {
-    ElMessage.success('已复制到剪贴板')
-  }).catch(() => {
-    ElMessage.error('复制失败')
-  })
-}
-
-const busy = computed(() => {
-  const p = status.value.phase
-  return p === 'downloading' || p === 'extracting' || p === 'starting'
-})
-
-const phaseText = computed(() => {
-  const p = status.value.phase
-  if (p === 'downloading') return '下载中...'
-  if (p === 'extracting') return '解压中...'
-  return '下载安装'
-})
-
-const progressPercent = computed(() => (status.value.progress || 0) * 100)
-
-const progressStatus = computed(() => {
-  if (status.value.phase === 'running') return 'success'
-  if (status.value.phase === 'failed') return 'exception'
-  return ''
-})
-
-let pollTimer = null
-
-const loadStatus = async () => {
-  try {
-    const res = await getOpenListStatus()
-    if (res.data) {
-      status.value = res.data
-    }
-  } catch (e) {
-    console.error('加载状态失败:', e)
-  }
-}
-
-const startPolling = () => {
-  if (pollTimer) return
-  pollTimer = setInterval(loadStatus, 2000)
-}
-
-const stopPolling = () => {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
-const handleInstall = async () => {
-  try {
-    await installOpenList()
-    ElMessage.info('安装已在后台启动')
-    startPolling()
-  } catch (e) {
-    ElMessage.error('启动安装失败')
-  }
-}
-
-const handleStart = async () => {
-  starting.value = true
-  try {
-    await startOpenList()
-    ElMessage.info('启动中...')
-    startPolling()
-  } catch (e) {
-    ElMessage.error('启动失败')
-  } finally {
-    starting.value = false
-  }
-}
-
-const handleStop = async () => {
-  try {
-    await stopOpenList()
-    ElMessage.success('已停止')
-    loadStatus()
-  } catch (e) {
-    ElMessage.error('停止失败')
-  }
-}
-
-const handleRestart = async () => {
-  restarting.value = true
-  try {
-    await restartOpenList()
-    ElMessage.info('重启中...')
-    startPolling()
-  } catch (e) {
-    ElMessage.error('重启失败')
-  } finally {
-    restarting.value = false
-  }
-}
-
-const statusTagType = s => {
-  if (!s.installed) return 'info'
-  if (s.running) return 'success'
-  if (s.phase === 'failed') return 'danger'
-  return 'warning'
-}
-
-const statusText = s => {
-  if (!s.installed) return '未安装'
-  if (s.running) return '运行中'
-  if (s.phase === 'downloading') return '下载中...'
-  if (s.phase === 'extracting') return '解压中...'
-  if (s.phase === 'starting') return '启动中...'
-  if (s.phase === 'failed') return '失败'
-  if (s.phase === 'stopped') return '已停止'
-  return '空闲'
-}
-
-// ============== 文件管理 ==============
 const files = ref([])
-const showDefaultCreds = ref(false)
+const fileLoading = ref(false)
 const filePage = ref(1)
 const fileSize = ref(20)
 const fileTotal = ref(0)
-function onFileSize() { filePage.value = 1 }
-function onPathChange() { filePage.value = 1; fileTotal.value = 0; loadFiles() }
-const fileLoading = ref(false)
-const filterMountPath = ref(null)
-const showUploadDialog = ref(false)
-const uploading = ref(false)
-const selectedFile = ref(null)
+const currentPath = ref('/')
+const typedPath = ref('/')
+const fileInput = ref(null)
 
-const formatSize = bytes => {
-  if (!bytes) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let i = 0
-  while (bytes >= 1024 && i < units.length - 1) { bytes /= 1024; i++ }
-  return `${bytes.toFixed(1)} ${units[i]}`
+const storages = ref([])
+const storageLoading = ref(false)
+
+const pathSegs = computed(() => currentPath.value.split('/').filter(Boolean))
+const canOperate = computed(() => pathSegs.value.length > 0)
+
+const isDir = (row) => row.type === 1 || row.is_dir === true
+const join = (row) => (currentPath.value === '/' ? '/' : currentPath.value) + '/' + row.name
+const formatTime = (t) => (t ? new Date(t).toLocaleString('zh-CN', { hour12: false }) : '-')
+function formatSize(b) {
+  if (!b) return '0 B'
+  const u = ['B', 'KB', 'MB', 'GB', 'TB']
+  let n = b, i = 0
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++ }
+  return `${n.toFixed(1)} ${u[i]}`
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t || ''); ElMessage.success('已复制') }
+  catch { ElMessage.warning('浏览器未授权剪贴板') }
 }
 
-const loadFiles = async () => {
-  if (!filterMountPath.value) {
-    files.value = []
-    fileTotal.value = 0
-    return
+async function loadStatus() {
+  statusLoading.value = true
+  try {
+    const r = await getOpenListStatus()
+    status.value = r.data || {}
+  } catch (e) {
+    error.value = '读取 OpenList 状态失败：' + (e?.response?.data?.message || e.message)
+  } finally { statusLoading.value = false }
+}
+
+async function loadProgress() {
+  try {
+    const r = await getOpenListProgress()
+    progress.value = r.data || {}
+    if (!r.data?.running && poll) { clearInterval(poll); poll = null; busy.value = false }
+  } catch { /* 忽略轮询错误 */ }
+}
+
+async function act(fn, okMsg) {
+  busy.value = true
+  try {
+    const r = await fn()
+    if (r && r.success === false) error.value = r.message || '操作失败'
+    else ElMessage.success(okMsg)
+    await loadStatus()
+  } catch (e) {
+    error.value = '操作失败：' + (e?.response?.data?.message || e.message)
+  } finally { busy.value = false }
+}
+
+async function doInstall() {
+  busy.value = true
+  try {
+    await installOpenList()
+    poll = setInterval(loadProgress, 2000)
+    ElMessage.info('开始安装，进度见基础信息页')
+  } catch (e) {
+    error.value = '安装失败：' + (e?.response?.data?.message || e.message)
+    busy.value = false
   }
+}
+
+async function loadFiles() {
+  if (!currentPath.value) return
   fileLoading.value = true
   try {
-    const res = await listOpenListFiles(filterMountPath.value, filePage.value, fileSize.value)
-    // 解析 OpenList 返回的文件列表
-    if (res.data) {
-      let fileList = []
-      try {
-        const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
-        if (data && data.data && data.data.content) {
-          fileTotal.value = data.data.total ?? data.data.content.length
-          fileList = data.data.content.map(item => ({
-            name: item.name,
-            size: item.size || 0,
-            type: item.type, // 1=目录, 0=文件
-            modified: item.modified || '',
-            raw: item
-          }))
-        }
-      } catch (e) {
-        console.error('解析文件列表失败:', e)
-      }
-      files.value = fileList
-    } else {
-      files.value = []
-    }
+    const r = await listOpenListFiles(currentPath.value, filePage.value, fileSize.value)
+    const raw = typeof r.data === 'string' ? JSON.parse(r.data) : r.data
+    const dd = raw?.data || {}
+    files.value = (dd.content || []).map(x => ({ ...x }))
+    fileTotal.value = dd.total ?? files.value.length
+    error.value = raw && raw.code !== 200 ? (raw.message || '列举失败') : ''
   } catch (e) {
-    console.error('加载文件列表失败:', e)
     files.value = []
-  } finally {
-    fileLoading.value = false
+    fileTotal.value = 0
+    error.value = '读取目录失败：' + (e?.response?.data?.message || e.message)
+  } finally { fileLoading.value = false }
+}
+
+function enterDir(p) {
+  if (!p) return
+  currentPath.value = p.startsWith('/') ? p : '/' + p
+  typedPath.value = currentPath.value
+  filePage.value = 1
+  mainTab.value = 'files'
+  loadFiles()
+}
+function onFileSize() { filePage.value = 1; loadFiles() }
+
+async function onMkdir() {
+  const name = await prompt('新建目录名称')
+  if (!name) return
+  const path = (currentPath.value === '/' ? '' : currentPath.value) + '/' + name
+  const r = await openListMkdir(path)
+  r?.success === false ? ElMessage.error(r.message) : (ElMessage.success('目录已创建'), loadFiles())
+}
+
+async function onRename(row) {
+  const name = await prompt('新的名称', row.name)
+  if (!name || name === row.name) return
+  const r = await openListRename(join(row), name)
+  r?.success === false ? ElMessage.error(r.message) : (ElMessage.success('重命名成功'), loadFiles())
+}
+
+async function onDelete(row) {
+  try { await ElMessageBox.confirm(`确认删除 ${row.name}？`, '危险操作', { type: 'warning' }) } catch { return }
+  const r = await deleteOpenListFile(currentPath.value, row.name)
+  r?.success === false ? ElMessage.error(r.message) : (ElMessage.success('已删除'), loadFiles())
+}
+
+async function onRaw(path) {
+  const r = await openListRawUrl(path)
+  if (r?.success !== false && r?.data) {
+    await ElMessageBox.alert(r.data, '直链地址', { confirmButtonText: '复制', showCancelButton: true } )
+    copyText(r.data)
+  } else ElMessage.error(r?.message || '获取直链失败')
+}
+
+function onDownload(path) {
+  window.open(openListDownloadUrl(path), '_blank')
+}
+
+function pickUpload() { fileInput.value?.click() }
+async function onUpload(e) {
+  const list = Array.from(e.target.files || [])
+  if (!list.length) return
+  let ok = 0
+  for (const f of list) {
+    try {
+      const r = await uploadOpenListFile(currentPath.value, f)
+      if (r?.success !== false) ok++
+      else ElMessage.error(`${f.name}：${r?.message || '上传失败'}`)
+    } catch (err) {
+      ElMessage.error(`${f.name}：` + (err?.response?.data?.message || err.message))
+    }
   }
+  e.target.value = ''
+  if (ok) ElMessage.success(`已上传 ${ok} 个文件`)
+  loadFiles()
 }
 
-const handleFileChange = (uploadFile) => {
-  selectedFile.value = uploadFile.raw
-}
-
-const uploadFile = async () => {
-  if (!selectedFile.value) return ElMessage.warning('请先选择文件')
-  if (!filterMountPath.value) return ElMessage.warning('请先选择网盘')
-  uploading.value = true
+async function loadStorages() {
+  storageLoading.value = true
   try {
-    await uploadOpenListFile(filterMountPath.value, selectedFile.value)
-    ElMessage.success('上传成功')
-    showUploadDialog.value = false
-    loadFiles()
+    const r = await listStorages()
+    const raw = typeof r.data === 'string' ? JSON.parse(r.data) : r.data
+    const inner = raw?.data ?? raw
+    storages.value = Array.isArray(inner) ? inner : (inner?.content || [])
   } catch (e) {
-    ElMessage.error('上传失败')
-  } finally {
-    uploading.value = false
-  }
+    storages.value = []
+  } finally { storageLoading.value = false }
 }
 
-const downloadFile = async (row) => {
-  if (!filterMountPath.value) return
-  try {
-    // 直接构建 OpenList 下载链接
-    const url = `${status.value.url}/d${filterMountPath.value}/${row.name}`
-    window.open(url, '_blank')
-  } catch (e) {
-    ElMessage.error('下载失败')
-  }
+async function toggleStorage(row) {
+  const fn = row.enabled === false ? enableStorage : disableStorage
+  const r = await fn(row.id)
+  r?.success === false ? ElMessage.error(r.message) : (ElMessage.success('已切换'), loadStorages())
 }
 
-const deleteFile = async (row) => {
-  if (!filterMountPath.value) return
-  await ElMessageBox.confirm(`确定删除 ${row.name} 吗？`, '提示', { type: 'warning' })
-  try {
-    await deleteOpenListFile(filterMountPath.value, row.name)
-    ElMessage.success('已删除')
-    loadFiles()
-  } catch (e) {
-    ElMessage.error('删除失败')
-  }
+async function removeStorage(row) {
+  try { await ElMessageBox.confirm(`删除挂载 ${row.mount_path}？`, '确认', { type: 'warning' }) } catch { return }
+  const r = await deleteStorage(row.id)
+  r?.success === false ? ElMessage.error(r.message) : (ElMessage.success('已删除'), loadStorages())
 }
 
-watch(filterMountPath, () => loadFiles())
+async function prompt(message, def = '') {
+  try { const { value } = await ElMessageBox.prompt(message, '输入', { inputValue: def }); return value }
+  catch { return null }
+}
 
-onMounted(() => {
-  loadStatus()
-  startPolling()
-})
-
-onUnmounted(() => {
-  stopPolling()
-})
+onMounted(() => { loadStatus(); loadStorages(); loadFiles() })
+onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 </script>
 
 <style scoped>
-/* 网盘存储版式：cs- 前缀防全局污染，尺寸与颜色全部走主题变量 */
-.cs-section { margin-bottom: var(--space-5); }
-.cs-head { display: flex; justify-content: space-between; align-items: center; gap: var(--space-3); flex-wrap: wrap; }
-.cs-tools { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.cs-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); flex-wrap: wrap; padding: var(--space-4); background: var(--bg-surface-1); border: 1px solid var(--border-hairline); border-radius: var(--radius-lg); }
+.cs-head-l { display: flex; align-items: center; gap: var(--space-3); }
+.cs-head-r { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.cs-alert { margin-top: var(--space-3); }
+.cs-tabs { margin-top: var(--space-3); }
+.cs-tabs :deep(.el-tabs__header) { margin-bottom: var(--space-4); }
+.cs-panel { padding: var(--space-5); background: var(--bg-surface-1); border: 1px solid var(--border-hairline); border-radius: var(--radius-lg); }
+.cs-head2 { display: flex; align-items: center; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-4); flex-wrap: wrap; }
+.cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: var(--space-4); align-items: start; }
 .cs-progress { margin-bottom: var(--space-4); }
-.cs-note { margin-top: var(--space-2); color: var(--text-3); font-size: 13px; }
-.cs-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: var(--space-4); align-items: start; }
+.cs-note { margin-top: var(--space-2); color: var(--text-3); font-size: 12px; }
+.cs-crumbs { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; font-size: 13px; }
+.cs-sep { color: var(--text-3); }
+.cs-tools { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 .cs-path { width: 220px; }
-.cs-ml { margin-left: var(--space-2); }
+.cs-hidden { display: none; }
 .cs-cred { display: inline-flex; align-items: center; gap: var(--space-1); }
+.cs-panel-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
 .mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; }
 </style>
