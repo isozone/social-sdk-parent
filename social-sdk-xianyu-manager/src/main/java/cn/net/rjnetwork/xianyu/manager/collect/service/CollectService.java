@@ -35,14 +35,31 @@ public class CollectService {
         this.accountMapper = accountMapper;
     }
 
-    public List<XianyuCollect> list(Long accountId, String targetType) {
+    /**
+     * 服务端分页查询收藏列表。
+     * 列表数据来自平台同步，量级可达数百条，必须由数据库层分页，
+     * 不能全量拉回前端再切片。
+     */
+    public com.baomidou.mybatisplus.extension.plugins.pagination.Page<XianyuCollect> page(
+            Long accountId, String targetType, int page, int size) {
+        LambdaQueryWrapper<XianyuCollect> wrapper = buildListWrapper(accountId, targetType);
+        return collectMapper.selectPage(
+                new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(
+                        Math.max(1, page), Math.min(200, Math.max(1, size))), wrapper);
+    }
+
+    private LambdaQueryWrapper<XianyuCollect> buildListWrapper(Long accountId, String targetType) {
         LambdaQueryWrapper<XianyuCollect> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(XianyuCollect::getAccountId, accountId);
         if (targetType != null && !targetType.isBlank()) {
             wrapper.eq(XianyuCollect::getTargetType, targetType);
         }
         wrapper.orderByDesc(XianyuCollect::getCollectedAt);
-        return collectMapper.selectList(wrapper);
+        return wrapper;
+    }
+
+    public List<XianyuCollect> list(Long accountId, String targetType) {
+        return collectMapper.selectList(buildListWrapper(accountId, targetType));
     }
 
     public XianyuCollect getById(Long id) {

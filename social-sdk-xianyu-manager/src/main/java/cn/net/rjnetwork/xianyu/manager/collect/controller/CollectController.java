@@ -23,10 +23,12 @@ public class CollectController {
     }
 
     @GetMapping
-    public ApiResponse<List<XianyuCollect>> list(
+    public ApiResponse<com.baomidou.mybatisplus.extension.plugins.pagination.Page<XianyuCollect>> list(
             @RequestParam Long accountId,
-            @RequestParam(required = false) String targetType) {
-        return ApiResponse.ok(collectService.list(accountId, targetType));
+            @RequestParam(required = false) String targetType,
+            @RequestParam(defaultValue = "1") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return ApiResponse.ok(collectService.page(accountId, targetType, page, size));
     }
 
     /**

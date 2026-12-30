@@ -41,7 +41,12 @@
         </div>
       </div>
 
-      <el-table :data="collects" stripe v-loading="loading" height="420">
+      <PagedTable
+        :rows="collects" :loading="loading" :total="collectTotal"
+        v-model:page="collectPage" v-model:pageSize="collectSize" :page-sizes="[20, 50, 100]"
+        height="420" empty-text="暂无收藏关注数据"
+        @page-change="loadCollects" @size-change="onCollectSize"
+      >
         <el-table-column prop="id" label="ID" width="60" />
         <el-table-column prop="targetType" label="类型" width="80">
           <template #default="{ row }">
@@ -60,7 +65,7 @@
           </template>
         </el-table-column>
         <template #empty><el-empty description="暂无收藏" /></template>
-      </el-table>
+      </PagedTable>
     </el-card>
 
     <!-- 添加收藏弹窗 -->
@@ -200,19 +205,34 @@ async function loadAccounts() {
   } catch (e) { /* ignore */ }
 }
 
+const collectPage = ref(1)
+const collectSize = ref(20)
+const collectTotal = ref(0)
+function onCollectSize() { collectPage.value = 1 }
+
 async function loadCollects() {
   if (!selectedAccountId.value) return
   loading.value = true
   try {
-    const params = { accountId: selectedAccountId.value }
+    const params = {
+      accountId: selectedAccountId.value,
+      page: collectPage.value,
+      size: collectSize.value
+    }
     if (selectedType.value) params.targetType = selectedType.value
     const res = await listCollects(params)
     if (res.success) {
-      collects.value = res.data || []
+      // 后端已改为返回 Page：records + total
+      collects.value = res.data?.records || res.data || []
+      collectTotal.value = res.data?.total ?? collects.value.length
     } else {
       ElMessage.error(res.message || '加载收藏列表失败')
     }
-  } catch (e) { /* ignore */ }
+  } catch (e) {
+    ElMessage.error('加载收藏列表失败：' + (e?.response?.data?.message || e.message))
+    collects.value = []
+    collectTotal.value = 0
+  }
   finally { loading.value = false }
 }
 
