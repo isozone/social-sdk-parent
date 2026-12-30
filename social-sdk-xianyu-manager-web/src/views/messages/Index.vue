@@ -1064,4 +1064,110 @@ onUnmounted(() => {
   color: var(--brand, var(--brand-hover));
   font-weight: 600;
 }
+
+/* ============ 微信桌面版视觉语言覆盖（纯样式，不改逻辑） ============ */
+/* 会话列表：浅灰底 + 选中态加深，贴近微信左栏 */
+.chat-row :deep(.el-col),
+.message-container { background: var(--bg-surface-1); }
+
+.session-list-body .session-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 4px;
+  margin: 2px 8px;
+  transition: background-color .12s ease;
+}
+.session-list-body .session-item:hover { background: var(--bg-hover, rgba(0, 0, 0, .05)); }
+.session-list-body .session-item.active { background: #c9c9c9; }
+
+.session-list-body .session-row-1 .name {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-1);
+  max-width: 62%;
+}
+.session-list-body .session-row-1 .time {
+  font-size: 12px;
+  color: var(--text-3);
+  font-weight: 400;
+}
+.session-list-body .session-row-2 .last-msg {
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* 聊天区：微信浅灰背景 */
+.chat-messages {
+  background: var(--bg-soft, #f5f5f5);
+  padding: 16px 20px;
+}
+
+/* 气泡：微信式方角小圆角 + 自己绿、对方白 */
+.chat-messages .bubble {
+  position: relative;
+  max-width: 62%;
+  padding: 9px 13px;
+  border-radius: 4px;
+  font-size: 14px;
+  line-height: 1.5;
+  box-shadow: 0 1px 1px rgba(0, 0, 0, .06);
+}
+.chat-messages .msg-wrapper:not(.mine) .bubble {
+  background: var(--bg-surface-1, #ffffff);
+  color: var(--text-1);
+  border-top-left-radius: 0;
+}
+.chat-messages .msg-wrapper.mine .bubble {
+  background: #95ec69;
+  color: #191919;
+  border-top-right-radius: 0;
+}
+.chat-messages .msg-wrapper:not(.mine) .bubble::before,
+.chat-messages .msg-wrapper.mine .bubble::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  border: 6px solid transparent;
+}
+.chat-messages .msg-wrapper:not(.mine) .bubble::before {
+  left: -10px;
+  border-right-color: var(--bg-surface-1, #ffffff);
+  border-bottom-width: 0;
+}
+.chat-messages .msg-wrapper.mine .bubble::before {
+  right: -10px;
+  border-left-color: #95ec69;
+  border-bottom-width: 0;
+}
+
+/* 时间分隔：微信式居中灰色小药丸 */
+.msg-time {
+  display: block;
+  text-align: center;
+  margin: 12px auto;
+}
+.msg-time > * ,
+.msg-time {
+  font-size: 12px;
+  color: #b2b2b2;
+}
+
+/* 输入区：白底 + 顶部分隔线 */
+.chat-input {
+  background: var(--bg-soft, #f5f5f5);
+  border-top: 1px solid var(--border);
+  padding: 10px 16px 14px;
+}
+
+/* 人工接管标识：改为微信风格的弱提示 */
+.tag-takeover {
+  background: rgba(230, 162, 60, .12);
+  color: #b27418;
+  border-radius: 3px;
+  padding: 1px 6px;
+  font-size: 12px;
+  font-weight: 400;
+}
 </style>
