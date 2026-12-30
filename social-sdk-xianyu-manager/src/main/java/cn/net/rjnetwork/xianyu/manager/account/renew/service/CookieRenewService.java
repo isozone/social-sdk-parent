@@ -743,7 +743,8 @@ public class CookieRenewService {
             List<CookieRefreshSchedule> existing = scheduleMapper.selectList(null);
             int migrated = migrateLegacySchedules(existing);
             if (migrated > 0) {
-                log.info("[A1] ensureSchedules: migrated {} legacy cookie refresh schedules to 180m/forced-web", migrated);
+                log.info("[A1] ensureSchedules: migrated {} legacy cookie refresh schedules to {}m/forced-web-keepalive",
+                        migrated, DEFAULT_INTERVAL_MINUTES);
             }
             java.util.Set<Long> covered = existing.stream()
                     .map(CookieRefreshSchedule::getAccountId)
