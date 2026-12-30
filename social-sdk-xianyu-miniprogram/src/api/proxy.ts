@@ -24,3 +24,18 @@ export function reload() {
 export function healthCheck() {
   return api.get('/api/mini/proxy/health-check')
 }
+
+// ===== 与 PC 端 proxy.js 对齐补加 =====
+export function listConfigs() {
+  return api.get<any>('/api/mini/proxy/config')
+}
+/** 保存厂商配置：body 必须是 { providerType, config }，与 PC 端一致 */
+export function saveProviderConfig(providerType: string, data: any) {
+  return api.post<any>('/api/mini/proxy/config', { providerType, config: data })
+}
+export function deleteConfig(providerType: string) {
+  return api.delete<any>(`/api/mini/proxy/config/${providerType}`)
+}
+export function unbindAccount(accountId: number | string) {
+  return api.delete<any>(`/api/mini/proxy/bindings/${accountId}`)
+}
