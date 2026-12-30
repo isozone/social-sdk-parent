@@ -80,13 +80,13 @@
             <el-tag v-if="row.productId" size="small" :type="row.goodsType === 'VIRTUAL' ? 'warning' : 'info'">
               #{{ row.productId }} · {{ row.goodsType || 'PHYSICAL' }}
             </el-tag>
-            <span v-else style="color: #c0c4cc;">未关联</span>
+            <span v-else style="color: var(--el-text-color-placeholder, var(--el-text-color-secondary));">未关联</span>
           </template>
         </el-table-column>
         <el-table-column :label="activeTab === 'ALL' ? '对手方' : (activeTab === 'SOLD' ? '买家' : '卖家')" width="140">
           <template #default="{ row }">
             <span>{{ row.counterpartyName || '—' }}</span>
-            <span v-if="activeTab === 'ALL'" style="color: #c0c4cc; font-size: 12px; margin-left: 4px;">（{{ row.type === 'SOLD' ? '买家' : '卖家' }}）</span>
+            <span v-if="activeTab === 'ALL'" style="color: var(--el-text-color-placeholder, var(--el-text-color-secondary)); font-size: 12px; margin-left: 4px;">（{{ row.type === 'SOLD' ? '买家' : '卖家' }}）</span>
           </template>
         </el-table-column>
         <el-table-column label="金额" width="100">
@@ -107,13 +107,13 @@
         <el-table-column v-if="activeTab !== 'BOUGHT'" prop="trackingNo" label="物流单号" width="150" />
         <el-table-column v-if="activeTab !== 'BOUGHT'" label="虚拟发货" width="200">
           <template #default="{ row }">
-            <span v-if="!row.requireVirtualShip && row.goodsType !== 'VIRTUAL'" style="color: #c0c4cc;">—</span>
+            <span v-if="!row.requireVirtualShip && row.goodsType !== 'VIRTUAL'" style="color: var(--el-text-color-placeholder, var(--el-text-color-secondary));">—</span>
             <span v-else>
               <el-tag :type="virtualShipTagType(row)" size="small">{{ virtualShipLabel(row) }}</el-tag>
               <el-tag v-if="row.virtualShipTaskStatus" :type="shipTaskTagType(row.virtualShipTaskStatus)" size="small" style="margin-left: 4px;">
                 {{ shipTaskLabel(row.virtualShipTaskStatus) }}
               </el-tag>
-              <div v-if="row.virtualShipTaskError" style="font-size: 11px; color: #F56C6C; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;" :title="row.virtualShipTaskError">
+              <div v-if="row.virtualShipTaskError" style="font-size: 11px; color: var(--color-danger); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%;" :title="row.virtualShipTaskError">
                 {{ row.virtualShipTaskError }}
               </div>
               <div v-else-if="row.virtualShipExecuteAt && !row.virtualShippedAt" style="font-size: 11px; color: var(--text-3); margin-top: 2px;">
@@ -218,7 +218,7 @@
               <el-tag v-if="detail.order?.virtualShippedAt" type="success" size="small">已发货 {{ formatTime(detail.order?.virtualShippedAt) }}</el-tag>
               <el-tag v-else type="warning" size="small">待发货</el-tag>
             </template>
-            <span v-else style="color: #c0c4cc;">—</span>
+            <span v-else style="color: var(--el-text-color-placeholder, var(--el-text-color-secondary));">—</span>
           </el-descriptions-item>
           <el-descriptions-item v-if="detailType === 'BOUGHT'" label="自动确认收货">
             {{ formatTime(detail.order?.autoReceiptAt) }}
@@ -268,7 +268,7 @@
               </el-table-column>
               <el-table-column label="错误信息" min-width="150" show-overflow-tooltip>
                 <template #default="{ row }">
-                  <span style="color: #F56C6C;">{{ row.errorMessage || '—' }}</span>
+                  <span style="color: var(--color-danger);">{{ row.errorMessage || '—' }}</span>
                 </template>
               </el-table-column>
             </el-table>

@@ -19,10 +19,10 @@
         <el-table-column prop="triggerSource" label="触发来源" width="120" />
         <el-table-column prop="totalCount" label="账号数" width="90" />
         <el-table-column prop="successCount" label="成功" width="80">
-          <template #default="{ row }"><span style="color: #10b981">{{ row.successCount }}</span></template>
+          <template #default="{ row }"><span style="color: var(--color-success)">{{ row.successCount }}</span></template>
         </el-table-column>
         <el-table-column prop="failedCount" label="失败" width="80">
-          <template #default="{ row }"><span style="color: #ef4444">{{ row.failedCount }}</span></template>
+          <template #default="{ row }"><span style="color: var(--color-danger)">{{ row.failedCount }}</span></template>
         </el-table-column>
         <el-table-column prop="skippedCount" label="跳过" width="80">
           <template #default="{ row }"><span style="color: var(--text-3)">{{ row.skippedCount }}</span></template>

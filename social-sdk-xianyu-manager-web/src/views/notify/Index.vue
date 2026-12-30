@@ -157,8 +157,8 @@
           </el-table-column>
           <el-table-column prop="error" label="错误信息" min-width="160" show-overflow-tooltip>
             <template #default="{ row }">
-              <span v-if="row.error" style="color:#f56c6c">{{ row.error }}</span>
-              <span v-else style="color:#c0c4cc">-</span>
+              <span v-if="row.error" style="color: var(--color-danger)">{{ row.error }}</span>
+              <span v-else style="color: var(--el-text-color-placeholder, var(--el-text-color-secondary))">-</span>
             </template>
           </el-table-column>
           <el-table-column prop="createdAt" label="时间" width="180" />
