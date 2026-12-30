@@ -4,7 +4,6 @@ import cn.net.rjnetwork.xianyu.manager.message.mapper.MessageMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -52,8 +51,7 @@ public class MessageRetentionService {
         this.messageMapper = messageMapper;
     }
 
-    @Scheduled(cron = "${xianyu.message.retention-cron:0 30 4 * * ?}")
-    public void scheduledCleanup() {
+        public void scheduledCleanup() {
         if (retentionDays <= 0) {
             log.debug("[MSG-RETENTION] retention-days<=0，未启用消息清理");
             return;

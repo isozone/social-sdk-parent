@@ -102,7 +102,7 @@ async function loadDashboard() {
       overview.value = r1.data.overview || {}
       accounts.value = r1.data.accounts || []
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadDashboard failed', e); }
 }
 
 async function handleRefresh() {

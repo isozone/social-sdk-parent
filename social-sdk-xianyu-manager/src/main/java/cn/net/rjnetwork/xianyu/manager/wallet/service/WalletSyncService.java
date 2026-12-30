@@ -57,6 +57,28 @@ public class WalletSyncService {
     }
 
     /**
+     * 批量同步所有 ACTIVE 账号的钱包。供定时任务 / 管理端一键全量同步用。
+     * 单账号失败不影响其他账号，各账号异常在 SyncResult.message 里保留原因。
+     */
+    public Map<Long, SyncResult> syncAllAccounts() {
+        List<XianyuAccount> accounts = accountMapper.selectList(new LambdaQueryWrapper<XianyuAccount>()
+                .eq(XianyuAccount::getStatus, "ACTIVE"));
+        Map<Long, SyncResult> results = new HashMap<>();
+        for (XianyuAccount acc : accounts) {
+            SyncResult r;
+            try {
+                r = syncWallet(acc.getId());
+            } catch (Exception e) {
+                r = new SyncResult();
+                r.success = false;
+                r.message = "同步异常: " + e.getMessage();
+            }
+            results.put(acc.getId(), r);
+        }
+        return results;
+    }
+
+    /**
      * 同步指定账号的钱包（余额 + 账单 + 绑定账户）
      */
     @Transactional

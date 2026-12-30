@@ -5,6 +5,8 @@ import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
 import cn.net.rjnetwork.xianyu.manager.collect.mapper.CollectEventMapper;
 import cn.net.rjnetwork.xianyu.manager.collect.mapper.CollectMapper;
+import cn.net.rjnetwork.xianyu.manager.collect.mapper.CollectPriceHistoryMapper;
+import cn.net.rjnetwork.xianyu.manager.collect.model.CollectPriceHistory;
 import cn.net.rjnetwork.xianyu.manager.collect.model.XianyuCollect;
 import cn.net.rjnetwork.xianyu.manager.collect.model.XianyuCollectEvent;
 import cn.net.rjnetwork.xianyu.manager.notify.NotifyEvent;
@@ -44,15 +46,18 @@ public class CollectService {
 
     private final CollectMapper collectMapper;
     private final CollectEventMapper collectEventMapper;
+    private final CollectPriceHistoryMapper priceHistoryMapper;
     private final AccountMapper accountMapper;
     private final ApplicationEventPublisher eventPublisher;
 
     public CollectService(CollectMapper collectMapper,
                           CollectEventMapper collectEventMapper,
+                          CollectPriceHistoryMapper priceHistoryMapper,
                           AccountMapper accountMapper,
                           ApplicationEventPublisher eventPublisher) {
         this.collectMapper = collectMapper;
         this.collectEventMapper = collectEventMapper;
+        this.priceHistoryMapper = priceHistoryMapper;
         this.accountMapper = accountMapper;
         this.eventPublisher = eventPublisher;
     }
@@ -63,20 +68,27 @@ public class CollectService {
      * 服务端分页查询收藏列表（支持 targetType / status / keyword / trackEnabled 过滤）。
      */
     public Page<XianyuCollect> page(Long accountId, String targetType, String status,
-                                    String keyword, Boolean trackEnabled, int page, int size) {
-        LambdaQueryWrapper<XianyuCollect> w = buildListWrapper(accountId, targetType, status, keyword, trackEnabled);
+                                    String keyword, Boolean trackEnabled, String groupName,
+                                    int page, int size) {
+        LambdaQueryWrapper<XianyuCollect> w = buildListWrapper(accountId, targetType, status, keyword, trackEnabled, groupName);
         return collectMapper.selectPage(
                 new Page<>(Math.max(1, page), Math.min(200, Math.max(1, size))), w);
     }
 
     /** 兼容旧调用（仅按 targetType 过滤） */
     public Page<XianyuCollect> page(Long accountId, String targetType, int page, int size) {
-        return page(accountId, targetType, null, null, null, page, size);
+        return page(accountId, targetType, null, null, null, null, page, size);
+    }
+
+    /** G4 兼容调用：带分组过滤 */
+    public Page<XianyuCollect> page(Long accountId, String targetType, String status,
+                                    String keyword, Boolean trackEnabled, int page, int size) {
+        return page(accountId, targetType, status, keyword, trackEnabled, null, page, size);
     }
 
     private LambdaQueryWrapper<XianyuCollect> buildListWrapper(Long accountId, String targetType,
                                                                String status, String keyword,
-                                                               Boolean trackEnabled) {
+                                                               Boolean trackEnabled, String groupName) {
         LambdaQueryWrapper<XianyuCollect> wrapper = new LambdaQueryWrapper<>();
         wrapper.eq(XianyuCollect::getAccountId, accountId);
         if (targetType != null && !targetType.isBlank()) {
@@ -87,6 +99,9 @@ public class CollectService {
         }
         if (trackEnabled != null) {
             wrapper.eq(XianyuCollect::getTrackEnabled, trackEnabled);
+        }
+        if (groupName != null && !groupName.isBlank()) {
+            wrapper.eq(XianyuCollect::getGroupName, groupName.trim());
         }
         if (keyword != null && !keyword.isBlank()) {
             String kw = keyword.trim();
@@ -487,15 +502,20 @@ public class CollectService {
                     if (newPrice == null) newPrice = pickPriceYuan(itemDO.path("soldPrice"), itemDO.path("price"), data.path("priceInCent"));
 
                     boolean statusChanged = !safeEq(c.getTargetStatus(), newStatus);
-                    boolean priceChanged = c.getCurrentPrice() != null && newPrice != null
-                            && newPrice.compareTo(c.getCurrentPrice()) != 0;
-                    boolean drop = newPrice != null && c.getLastPrice() != null
-                            && newPrice.compareTo(c.getLastPrice()) < 0;
+                    BigDecimal oldPrice = c.getCurrentPrice();
+                    boolean priceChanged = oldPrice != null && newPrice != null
+                            && newPrice.compareTo(oldPrice) != 0;
+                    boolean drop = priceChanged && newPrice.compareTo(oldPrice) < 0;
+                    boolean rise = priceChanged && newPrice.compareTo(oldPrice) > 0;
 
                     if (priceChanged) {
-                        c.setLastPrice(c.getCurrentPrice());
+                        c.setLastPrice(oldPrice);
                         c.setCurrentPrice(newPrice);
                         c.setPriceUpdatedAt(LocalDateTime.now());
+                        // 记录价格历史（限流：同一 collect 每小时最多写 3 条）
+                        if (canRecordPriceHistory(accountId, c.getId())) {
+                            recordPriceHistory(accountId, c.getId(), newPrice, "TRACK");
+                        }
                     }
                     if (statusChanged) {
                         // 状态翻转事件
@@ -527,24 +547,40 @@ public class CollectService {
                             }
                         }
                     }
-                    // 降价/涨价事件（以 lastPrice 为基线）
+                    // 降价/涨价事件（以旧 currentPrice 为基线，避免重复/延迟事件）
                     if (drop) {
                         recordEvent(accountId, c, "PRICE_DROP",
-                                c.getLastPrice().toPlainString(), newPrice.toPlainString(),
-                                "收藏商品 " + c.getTargetName() + " 降价 " + c.getLastPrice() + " → " + newPrice + " 元");
+                                oldPrice.toPlainString(), newPrice.toPlainString(),
+                                "收藏商品 " + c.getTargetName() + " 降价 " + oldPrice + " → " + newPrice + " 元");
                         drops++;
                         if (publishCollectNotify(accountId, accName, c, "COLLECT_PRICE_DROP",
-                                Map.of("itemTitle", c.getTargetName(), "lastPrice", c.getLastPrice(),
+                                Map.of("itemTitle", c.getTargetName(), "lastPrice", oldPrice,
                                         "newPrice", newPrice,
-                                        "dropPercent", percentDrop(c.getLastPrice(), newPrice),
+                                        "dropPercent", percentDrop(oldPrice, newPrice),
                                         "itemUrl", c.getDetailUrl()))) {
                             notified++;
                         }
-                    } else if (newPrice != null && c.getLastPrice() != null
-                            && newPrice.compareTo(c.getLastPrice()) > 0) {
+                    } else if (rise) {
                         recordEvent(accountId, c, "PRICE_RISE",
-                                c.getLastPrice().toPlainString(), newPrice.toPlainString(),
-                                "收藏商品 " + c.getTargetName() + " 涨价 " + c.getLastPrice() + " → " + newPrice + " 元");
+                                oldPrice.toPlainString(), newPrice.toPlainString(),
+                                "收藏商品 " + c.getTargetName() + " 涨价 " + oldPrice + " → " + newPrice + " 元");
+                    }
+                    // 期望价命中：旧价高于期望价且新价 ≤ 期望价 → 触发一次性事件 + 通知
+                    BigDecimal targetPrice = c.getTargetPrice();
+                    if (targetPrice != null && newPrice != null
+                            && newPrice.compareTo(targetPrice) <= 0
+                            && (oldPrice == null || oldPrice.compareTo(targetPrice) > 0)) {
+                        recordEvent(accountId, c, "PRICE_HIT_TARGET",
+                                oldPrice != null ? oldPrice.toPlainString() : null,
+                                newPrice.toPlainString(),
+                                "收藏商品 " + c.getTargetName() + " 已降至期望价 ¥" + newPrice
+                                        + "（期望 ≤ ¥" + targetPrice + "）");
+                        if (publishCollectNotify(accountId, accName, c, "COLLECT_PRICE_HIT_TARGET",
+                                Map.of("itemTitle", c.getTargetName(),
+                                        "newPrice", newPrice, "targetPrice", targetPrice,
+                                        "itemUrl", c.getDetailUrl()))) {
+                            notified++;
+                        }
                     }
 
                     if (priceChanged || statusChanged) {
@@ -602,21 +638,41 @@ public class CollectService {
             w.eq(XianyuCollect::getAccountId, accountId)
                     .in(XianyuCollect::getTargetType, "USER", "SHOP");
             List<XianyuCollect> follows = collectMapper.selectList(w);
+            String accName = accountName(accountId);
             for (XianyuCollect c : follows) {
                 String st = followStatusFromHead(api, c.getTargetId());
                 if (st == null) continue;
                 String old = c.getFollowStatus();
-                if (!safeEq(old, st)) {
-                    c.setFollowStatus(st);
+                boolean changed = !safeEq(old, st);
+                if (changed) c.setFollowStatus(st);
+                // G3 关注上新感知：取卖家在售商品数，检测增加 → FOLLOW_NEW_ITEM 事件 + 通知
+                boolean newItem = false;
+                Integer itemCount = sellerItemCount(api, c.getTargetId());
+                if (itemCount != null) {
+                    Integer oldCount = c.getTargetItemCount();
+                    if (oldCount != null && itemCount > oldCount) {
+                        int delta = itemCount - oldCount;
+                        recordEvent(accountId, c, "FOLLOW_NEW_ITEM",
+                                String.valueOf(oldCount), String.valueOf(itemCount),
+                                "关注的" + c.getTargetName() + " 上新 " + delta + " 件（" + oldCount + " → " + itemCount + "）");
+                        if (publishCollectNotify(accountId, accName, c, "COLLECT_FOLLOW_NEW_ITEM",
+                                Map.of("targetName", c.getTargetName(), "delta", delta,
+                                        "oldCount", oldCount, "newCount", itemCount))) {
+                            // 通知计数并入结果（result.notified 在调用处累加不便，这里记入 n 之外的专用计数）
+                        }
+                        newItem = true;
+                    }
+                    c.setTargetItemCount(itemCount);
+                }
+                if (changed) {
                     c.setUpdatedAt(LocalDateTime.now());
                     c.setLastTrackedAt(LocalDateTime.now());
-                    collectMapper.updateById(c);
-                    if (!safeEq(old, st)) {
-                        recordEvent(accountId, c, "FOLLOW_CHANGED", old, st,
-                                "关注状态变化：" + c.getTargetName() + "（" + old + " → " + st + "）");
-                    }
-                } else {
+                    recordEvent(accountId, c, "FOLLOW_CHANGED", old, st,
+                            "关注状态变化：" + c.getTargetName() + "（" + old + " → " + st + "）");
+                } else if (newItem || itemCount != null) {
                     c.setLastTrackedAt(LocalDateTime.now());
+                }
+                if (changed || newItem || itemCount != null) {
                     collectMapper.updateById(c);
                 }
                 n++;
@@ -729,7 +785,111 @@ public class CollectService {
         return result;
     }
 
+    // ======================== G2 期望价 / 价格历史 ========================
+
+    /** 设置某收藏的期望价阈值（null 表示清除） */
+    public XianyuCollect setTargetPrice(Long id, BigDecimal targetPrice) {
+        XianyuCollect c = collectMapper.selectById(id);
+        if (c == null) throw new IllegalArgumentException("收藏记录不存在");
+        c.setTargetPrice(targetPrice);
+        c.setUpdatedAt(LocalDateTime.now());
+        collectMapper.updateById(c);
+        return c;
+    }
+
+    /** 设置分组标签（G4，null 表示清除） */
+    public XianyuCollect setGroup(Long id, String groupName) {
+        XianyuCollect c = collectMapper.selectById(id);
+        if (c == null) throw new IllegalArgumentException("收藏记录不存在");
+        c.setGroupName(groupName == null || groupName.isBlank() ? null : groupName.trim());
+        c.setUpdatedAt(LocalDateTime.now());
+        collectMapper.updateById(c);
+        return c;
+    }
+
+    /** 某账号下出现过的分组标签列表（去重） */
+    public List<String> listGroups(Long accountId) {
+        LambdaQueryWrapper<XianyuCollect> w = new LambdaQueryWrapper<>();
+        w.eq(XianyuCollect::getAccountId, accountId)
+                .isNotNull(XianyuCollect::getGroupName)
+                .select(XianyuCollect::getGroupName)
+                .groupBy(XianyuCollect::getGroupName)
+                .orderByAsc(XianyuCollect::getGroupName);
+        List<XianyuCollect> rows = collectMapper.selectList(w);
+        List<String> out = new ArrayList<>();
+        for (XianyuCollect x : rows) out.add(x.getGroupName());
+        return out;
+    }
+
+    /** 某收藏的价格历史（按时间倒序，最多取 limit 条） */
+    public List<CollectPriceHistory> priceHistory(Long accountId, Long collectId, int limit) {
+        LambdaQueryWrapper<CollectPriceHistory> w = new LambdaQueryWrapper<>();
+        w.eq(CollectPriceHistory::getAccountId, accountId)
+                .eq(CollectPriceHistory::getCollectId, collectId)
+                .orderByDesc(CollectPriceHistory::getRecordedAt)
+                .orderByDesc(CollectPriceHistory::getId)
+                .last("LIMIT " + Math.max(1, Math.min(500, limit)));
+        return priceHistoryMapper.selectList(w);
+    }
+
+    /** 写入一条价格历史 */
+    private void recordPriceHistory(Long accountId, Long collectId, BigDecimal price, String source) {
+        CollectPriceHistory h = new CollectPriceHistory();
+        h.setAccountId(accountId);
+        h.setCollectId(collectId);
+        h.setPrice(price);
+        h.setSource(source != null ? source : "TRACK");
+        h.setRecordedAt(LocalDateTime.now());
+        priceHistoryMapper.insert(h);
+    }
+
+    /** 高频限流：同一 collect 最近 1h 内已写 ≥3 条则拒绝再写 */
+    private boolean canRecordPriceHistory(Long accountId, Long collectId) {
+        LambdaQueryWrapper<CollectPriceHistory> w = new LambdaQueryWrapper<>();
+        w.eq(CollectPriceHistory::getAccountId, accountId)
+                .eq(CollectPriceHistory::getCollectId, collectId)
+                .ge(CollectPriceHistory::getRecordedAt, LocalDateTime.now().minusHours(1));
+        Long cnt = priceHistoryMapper.selectCount(w);
+        return cnt == null || cnt < 3;
+    }
+
+    // ======================== G5 事件筛选 / 统计 ========================
+
+    /** 按事件类型 + 时间窗口统计条数（用于前端事件面板聚合） */
+    public Map<String, Long> eventStats(Long accountId, int days) {
+        LocalDateTime since = LocalDateTime.now().minusDays(Math.max(1, days));
+        LambdaQueryWrapper<XianyuCollectEvent> w = new LambdaQueryWrapper<>();
+        w.eq(XianyuCollectEvent::getAccountId, accountId)
+                .ge(XianyuCollectEvent::getCreatedAt, since);
+        List<XianyuCollectEvent> list = collectEventMapper.selectList(w);
+        Map<String, Long> m = new LinkedHashMap<>();
+        for (XianyuCollectEvent e : list) {
+            String t = e.getEventType() != null ? e.getEventType() : "UNKNOWN";
+            m.merge(t, 1L, Long::sum);
+        }
+        m.put("TOTAL", (long) list.size());
+        return m;
+    }
+
     // ======================== 内部工具方法 ========================
+
+    /** 卖家在售宝贝数（page.head → module.tabs.item.number），取不到返回 null */
+    private Integer sellerItemCount(XianyuApiFacade api, String userId) {
+        try {
+            // getFollowStatus 与关注状态同源，均为 mtop.idle.web.user.page.head（self=false + userId），
+            // 一次调用同时拿到 social.followStatus 与 tabs.item.number，无需二次请求
+            JsonNode head = api.getFollowStatus(userId);
+            if (head == null || isRisk(head)) return null;
+            JsonNode tabs = head.path("data").path("module").path("tabs");
+            if (tabs.isMissingNode()) tabs = head.path("data").path("tabs");
+            int num = tabs.path("item").path("number").asInt(-1);
+            if (num < 0) num = tabs.path("item").path("count").asInt(-1);
+            return num < 0 ? null : num;
+        } catch (Exception e) {
+            log.debug("[COLLECT] sellerItemCount user={} failed: {}", userId, e.getMessage());
+            return null;
+        }
+    }
 
     private boolean exists(Long accountId, String targetId) {
         LambdaQueryWrapper<XianyuCollect> w = new LambdaQueryWrapper<>();

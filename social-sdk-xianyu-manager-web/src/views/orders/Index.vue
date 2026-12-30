@@ -468,7 +468,7 @@ async function loadAccounts() {
         selectedAccountId.value = accounts.value[0].id
       }
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAccounts failed', e); }
   finally { accountsLoading.value = false }
 }
 
@@ -492,7 +492,7 @@ async function loadOrders() {
       orders.value = res.data.records || []
       total.value = res.data.total || 0
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadOrders failed', e); }
   finally { loading.value = false }
 }
 
@@ -552,7 +552,7 @@ async function handleDelivery() {
       showDeliverDialog.value = false
       await loadOrders()
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] handleDelivery failed', e); }
 }
 
 // 人工发货：按订单创建/触发虚拟发货任务并立即执行（走自动发货链路）

@@ -57,6 +57,9 @@ public class XianyuOrder extends BaseEntity {
     /** 预计自动确认收货时间 */
     private java.time.LocalDateTime autoReceiptAt;
 
+    /** 最近一次催确认收货时间（A10 ConfirmReceiptService 防重复催用；与 autoReceiptAt 解耦） */
+    private java.time.LocalDateTime receiptRemindedAt;
+
     /** 发货内容快照 */
     private String deliverContent;
 

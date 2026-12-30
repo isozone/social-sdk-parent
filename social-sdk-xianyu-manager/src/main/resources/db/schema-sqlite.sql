@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS xianyu_order (
     require_virtual_ship INTEGER DEFAULT 0,
     virtual_shipped_at DATETIME,
     auto_receipt_at DATETIME,
+    receipt_reminded_at DATETIME,
     deliver_content TEXT, -- 实际发货内容快照
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -353,6 +354,9 @@ CREATE TABLE IF NOT EXISTS xianyu_collect (
     seller_id VARCHAR(64),
     detail_url VARCHAR(512),
     target_meta TEXT,
+    target_price REAL,
+    group_name VARCHAR(32),
+    target_item_count INTEGER,
     collected_at DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -400,6 +404,17 @@ CREATE TABLE IF NOT EXISTS xianyu_collect_event (
 );
 CREATE INDEX IF NOT EXISTS idx_xianyu_collect_event_account ON xianyu_collect_event(account_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_xianyu_collect_event_type ON xianyu_collect_event(account_id, event_type, created_at);
+
+-- 收藏目标价格历史（G2）：每次价格变化 append 一条，供前端画价格曲线
+CREATE TABLE IF NOT EXISTS xianyu_collect_price_history (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    collect_id INTEGER NOT NULL,
+    price REAL NOT NULL,
+    source VARCHAR(16),
+    recorded_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_xianyu_collect_price_hist_account ON xianyu_collect_price_history(account_id, collect_id, recorded_at DESC);
 
 -- ======================== AI 模块 ========================
 

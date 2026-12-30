@@ -257,7 +257,7 @@ async function loadAccounts() {
         await loadTabData()
       }
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAccounts failed', e); }
   finally { accountsLoading.value = false }
 }
 
@@ -289,7 +289,7 @@ async function loadKeywordRules() {
     if (res.success) {
       keywordRules.value = Array.isArray(res.data) ? res.data : (res.data?.records || [])
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadKeywordRules failed', e); }
   finally { loading.value = false }
 }
 
@@ -312,7 +312,7 @@ async function handleCreate() {
       showCreateDialog.value = false
       await loadKeywordRules()
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] handleCreate failed', e); }
 }
 
 async function toggleRule(row) {
@@ -342,7 +342,7 @@ async function testRule(row) {
       '规则测试结果',
       { type: res.data ? 'success' : 'info' }
     )
-  } catch (e) {}
+  } catch (e) { console.warn('[api] testRule failed', e); }
 }
 
 async function deleteRule(id) {
@@ -351,7 +351,7 @@ async function deleteRule(id) {
     await deleteRuleApi(id)
     ElMessage.success('已删除')
     await loadKeywordRules()
-  } catch (e) {}
+  } catch (e) { console.warn('[api] deleteRule failed', e); }
 }
 
 // === AI 配置 ===
@@ -362,7 +362,7 @@ async function loadAiModels() {
     if (res.success) {
       aiModels.value = res.data.records || []
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAiModels failed', e); }
 }
 
 async function loadAiConfig() {
@@ -373,7 +373,7 @@ async function loadAiConfig() {
     if (res.success && res.data) {
       Object.assign(aiConfig, res.data)
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAiConfig failed', e); }
 }
 
 async function saveAiConfig() {
@@ -384,7 +384,7 @@ async function saveAiConfig() {
     if (res.success) {
       ElMessage.success('AI 配置保存成功')
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveAiConfig failed', e); }
   finally { saving.value = false }
 }
 
@@ -396,7 +396,7 @@ async function loadAutoConfig() {
     if (res.success && res.data) {
       Object.assign(autoConfig, res.data)
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAutoConfig failed', e); }
 }
 
 async function saveAutoConfig() {
@@ -407,7 +407,7 @@ async function saveAutoConfig() {
     if (res.success) {
       ElMessage.success('自动回复配置保存成功')
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveAutoConfig failed', e); }
   finally { saving.value = false }
 }
 

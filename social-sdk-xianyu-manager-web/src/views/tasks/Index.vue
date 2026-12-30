@@ -130,7 +130,7 @@ async function loadData() {
   try {
     const r = await getTaskList(0, 50)
     if (r.success) tasks.value = r.data
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadData failed', e); }
   loading.value = false
 }
 
@@ -140,7 +140,7 @@ async function doCreateTask() {
     ElMessage.success('任务已创建')
     createVisible.value = false
     await loadData()
-  } catch (e) {}
+  } catch (e) { console.warn('[api] doCreateTask failed', e); }
 }
 
 async function togglePause(row) {
@@ -148,14 +148,14 @@ async function togglePause(row) {
     if (row.status === 'ACTIVE') await pauseTask(row.id)
     else await resumeTask(row.id)
     await loadData()
-  } catch (e) {}
+  } catch (e) { console.warn('[api] togglePause failed', e); }
 }
 
 async function runNow(row) {
   try {
     await runTask(row.id)
     ElMessage.success('已触发执行')
-  } catch (e) {}
+  } catch (e) { console.warn('[api] runNow failed', e); }
 }
 
 async function viewResults(row) {
@@ -165,7 +165,7 @@ async function viewResults(row) {
       results.value = r.data
       resultsVisible.value = true
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] viewResults failed', e); }
 }
 
 onMounted(async () => {
@@ -177,7 +177,7 @@ onMounted(async () => {
     ])
     if (ar.success) accounts.value = ar.data
     if (mr.success) aiModels.value = (mr.data?.records || []).filter(m => m.enabled !== false)
-  } catch (e) {}
+  } catch (e) { console.warn('[api] viewResults failed', e); }
 })
 </script>
 

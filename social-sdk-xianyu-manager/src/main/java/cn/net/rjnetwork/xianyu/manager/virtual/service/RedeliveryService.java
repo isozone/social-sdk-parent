@@ -168,10 +168,16 @@ public class RedeliveryService {
         return RenewOutcome.EXHAUSTED;
     }
 
-    /** 收集待补发 task：FAILED/SKIPPED/SENT_PENDING_ACK(超时由 ShipAckTimeoutTask 转过来) 且 retryCount < maxRetry 且 executeAt 已到。 */
+    /**
+     * 收集待补发 task：FAILED/SKIPPED/SENT_PENDING_ACK(超时由 ShipAckTimeoutTask 转过来) 且 retryCount < maxRetry 且 executeAt 已到。
+     * <p>SQL 层就按「retryCount < maxRetry(默认 5)」过滤，避免 RETRY_EXHAUSTED 的 task 因 status 残留 FAILED 又被扫进候选池
+     * 反复进批次日志（P1-5 补发防重复加固，与 retryOne 的内存判断双保险）。</p>
+     */
     private List<VirtualShipTask> collectCandidates() {
         return taskMapper.selectList(new LambdaQueryWrapper<VirtualShipTask>()
                 .in(VirtualShipTask::getStatus, "FAILED", "SKIPPED", "SENT_PENDING_ACK")
+                .and(w -> w.lt(VirtualShipTask::getRetryCount, DEFAULT_MAX_RETRY)
+                        .or().isNull(VirtualShipTask::getRetryCount))
                 .and(!recovery.scope().isEmpty(), w -> w.isNull(VirtualShipTask::getAccountId)
                         .or().notIn(VirtualShipTask::getAccountId, recovery.scope()))
                 .and(w -> w.isNull(VirtualShipTask::getExecuteAt)

@@ -1071,7 +1071,7 @@ async function shelfOn(row) {
       ElMessage.success('已上架')
       await loadProducts()
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] shelfOn failed', e); }
 }
 
 async function shelfOff(row) {
@@ -1160,7 +1160,7 @@ async function viewDetail(row, source) {
         videos: parseJsonArray(p.videos)
       }
     }
-  } catch {}
+  } catch (e) { console.warn("[api] loadDetail failed", e) }
 }
 
 function parseJsonArray(raw) {

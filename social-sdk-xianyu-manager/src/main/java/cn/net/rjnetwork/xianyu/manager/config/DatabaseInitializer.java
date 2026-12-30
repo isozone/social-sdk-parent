@@ -841,6 +841,10 @@ public class DatabaseInitializer {
         ensureColumn("xianyu_collect", "seller_id", "VARCHAR(64)");
         ensureColumn("xianyu_collect", "detail_url", "VARCHAR(512)");
         ensureColumn("xianyu_collect", "target_meta", "TEXT");
+        // 收藏关注 G2/G3/G4 增强（2026-12）
+        ensureColumn("xianyu_collect", "target_price", "REAL");
+        ensureColumn("xianyu_collect", "group_name", "VARCHAR(32)");
+        ensureColumn("xianyu_collect", "target_item_count", "INTEGER");
         try (java.sql.Connection conn = dataSource.getConnection()) {
             try (java.sql.Statement st = conn.createStatement()) {
                 if (!tableExists(conn, "xianyu_collect_event")) {
@@ -855,6 +859,13 @@ public class DatabaseInitializer {
                         "CREATE INDEX idx_xianyu_collect_event_account ON xianyu_collect_event(account_id, created_at)");
                 ensureIndex(conn, st, "xianyu_collect_event", "idx_xianyu_collect_event_type",
                         "CREATE INDEX idx_xianyu_collect_event_type ON xianyu_collect_event(account_id, event_type, created_at)");
+                // G2：价格历史表
+                if (!tableExists(conn, "xianyu_collect_price_history")) {
+                    st.execute(buildCollectPriceHistoryDdl());
+                    logger.info("Created missing table xianyu_collect_price_history (dialect={})", dialect());
+                }
+                ensureIndex(conn, st, "xianyu_collect_price_history", "idx_xianyu_collect_price_hist_account",
+                        "CREATE INDEX idx_xianyu_collect_price_hist_account ON xianyu_collect_price_history(account_id, collect_id, recorded_at DESC)");
             }
         } catch (Exception e) {
             logger.warn("ensureCollectSchema skipped: {}", e.getMessage());
@@ -882,6 +893,24 @@ public class DatabaseInitializer {
                 + "message VARCHAR(512), "
                 + "notified INTEGER DEFAULT 0, "
                 + "created_at " + ts + ")"
+                + (mysql ? " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4" : "");
+    }
+
+    private String buildCollectPriceHistoryDdl() {
+        String d = dialect();
+        boolean mysql = "mysql".equalsIgnoreCase(d);
+        boolean pg = "postgres".equalsIgnoreCase(d);
+        String id = mysql ? "BIGINT AUTO_INCREMENT PRIMARY KEY"
+                : pg ? "BIGSERIAL PRIMARY KEY" : "INTEGER PRIMARY KEY";
+        String acct = mysql ? "BIGINT NOT NULL" : "INTEGER NOT NULL";
+        String ts = "sqlite".equalsIgnoreCase(d) ? "DATETIME DEFAULT CURRENT_TIMESTAMP" : "TIMESTAMP DEFAULT CURRENT_TIMESTAMP";
+        return "CREATE TABLE IF NOT EXISTS xianyu_collect_price_history ("
+                + "id " + id + ", "
+                + "account_id " + acct + ", "
+                + "collect_id BIGINT NOT NULL, "
+                + "price REAL NOT NULL, "
+                + "source VARCHAR(16), "
+                + "recorded_at " + ts + ")"
                 + (mysql ? " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4" : "");
     }
 

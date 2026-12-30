@@ -7,7 +7,7 @@ import cn.net.rjnetwork.xianyu.manager.virtual.dto.VirtualShipConfigUpdateReques
 import cn.net.rjnetwork.xianyu.manager.virtual.dto.CardPoolImportRequest;
 import cn.net.rjnetwork.xianyu.manager.virtual.dto.ShipTaskRetryRequest;
 import cn.net.rjnetwork.xianyu.manager.virtual.dto.VirtualShipSendCardRequest;
-import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualCardPool;
+import cn.net.rjnetwork.xianyu.manager.virtual.model.ShipCard;
 import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualShipConfig;
 import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualShipTask;
 import cn.net.rjnetwork.xianyu.manager.virtual.service.VirtualShipService;
@@ -54,7 +54,7 @@ public class VirtualShipController {
      * GET /api/virtual-ship/cards?productId=1&status=AVAILABLE&page=1&size=20
      */
     @GetMapping("/cards")
-    public ApiResponse<Page<VirtualCardPool>> listCards(
+    public ApiResponse<Page<ShipCard>> listCards(
             @RequestParam(required = false) Long productId,
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "1") int page,

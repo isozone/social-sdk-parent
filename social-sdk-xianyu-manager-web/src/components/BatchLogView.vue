@@ -130,7 +130,7 @@ async function loadLogs() {
       logs.value = res.data?.records || []
       total.value = res.data?.total || 0
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadLogs failed', e); }
   finally { loading.value = false }
 }
 

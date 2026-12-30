@@ -26,7 +26,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -433,8 +432,7 @@ public class AiOpsService {
         return taskMapper.selectPage(p, wrapper).getRecords();
     }
 
-    @Scheduled(cron = "0 30 1 * * ?")
-    @Transactional(rollbackFor = Exception.class)
+        @Transactional(rollbackFor = Exception.class)
     public void archiveDailyToKnowledge() {
         try {
             LocalDate y = LocalDate.now().minusDays(1);

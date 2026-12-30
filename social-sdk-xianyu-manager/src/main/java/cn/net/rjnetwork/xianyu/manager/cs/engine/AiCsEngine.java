@@ -69,6 +69,10 @@ public class AiCsEngine {
     private final AiCsPolicyMapper policyMapper;
     private final ProductMapper productMapper;
     private final OrderMapper orderMapper;
+    /** 买家画像（P1-4）：AI 客服识别到议价意图时更新买家议价次数。可选注入避免循环依赖。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private cn.net.rjnetwork.xianyu.manager.buyer.service.BuyerProfileService buyerProfileService;
 
     public AiCsEngine(AiChatService chatService, AiCsMessageMapper messageMapper,
                       AiCsSessionMapper sessionMapper, AiCsKnowledgeMapper knowledgeMapper,
@@ -226,6 +230,13 @@ public class AiCsEngine {
     // ======================================================================
 
     private String handlePriceNegotiation(AiCsSession session, String message, AiCsPolicy policy, Long modelId) {
+        // P1-4 买家画像：识别到议价意图即计一次议价（无记录则忽略，不阻断回复链路）
+        if (buyerProfileService != null && session.getBuyerId() != null) {
+            try {
+                buyerProfileService.onBargaining(session.getBuyerId());
+            } catch (Exception ignored) {
+            }
+        }
         // 1. 先查知识库
         String kbAnswer = searchKnowledge(session.getAccountId(), session.getProductId(), "PRICE", message);
         if (kbAnswer != null) return kbAnswer;

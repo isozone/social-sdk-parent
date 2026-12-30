@@ -15,7 +15,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -105,8 +104,7 @@ public class LogCleanupService {
     /**
      * 定时自动清理：每天执行一次，删除 N 天前的日志记录。
      */
-    @Scheduled(cron = "${log-cleanup.cron:0 0 3 * * ?}")
-    public void scheduledCleanup() {
+        public void scheduledCleanup() {
         if (!enabled) {
             log.debug("[LOG-CLEANUP] 自动清理已禁用，跳过");
             return;

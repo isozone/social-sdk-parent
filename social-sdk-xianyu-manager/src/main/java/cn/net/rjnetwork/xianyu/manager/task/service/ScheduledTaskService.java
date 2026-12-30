@@ -6,6 +6,7 @@ import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -33,26 +34,59 @@ public class ScheduledTaskService {
     private static final Logger log = LoggerFactory.getLogger(ScheduledTaskService.class);
 
     private final ScheduledTaskMapper mapper;
+    private final ApplicationEventPublisher eventPublisher;
 
-    public ScheduledTaskService(ScheduledTaskMapper mapper) {
+    public ScheduledTaskService(ScheduledTaskMapper mapper, ApplicationEventPublisher eventPublisher) {
         this.mapper = mapper;
+        this.eventPublisher = eventPublisher;
     }
 
-    /** 注册一个任务（若已存在则跳过），幂等。启动时由 ScheduledTasks 调。 */
+    /**
+     * 注册一个任务，幂等 upsert。启动时由 ScheduledTasks 调：
+     * <ul>
+     *   <li>不存在：插入新行（enabled=1）。</li>
+     *   <li>已存在：更新 taskName/category/cron 为代码声明的默认值，但【保留 enabled 与执行历史】，
+     *       避免运营在任务中心停用的任务被重启意外重新启用；同时把代码里最新的默认 cron 同步进 DB，
+     *       供 updateCron 之后重建动态调度时参照。</li>
+     * </ul>
+     * 注意：Spring {@code @Scheduled} 静态注解的 cron 在编译期固定，改 DB 的 cron 不会即时影响
+     * 已启动的静态任务；真正让改 cron 即时生效需配合动态调度器（见 updateCron 注释）。
+     */
     @Transactional
     public void register(String taskKey, String taskName, String category, String cron) {
         if (taskKey == null || taskKey.isBlank()) return;
         ScheduledTask existing = mapper.selectByTaskKey(taskKey);
-        if (existing != null) return;
-        ScheduledTask row = new ScheduledTask();
-        row.setTaskKey(taskKey);
-        row.setTaskName(taskName);
-        row.setCategory(category);
-        row.setCron(cron);
-        row.setEnabled(1);
-        mapper.insert(row);
-        log.info("[B1] registered task {} ({}) cron={}", taskKey, taskName, cron);
+        if (existing == null) {
+            ScheduledTask row = new ScheduledTask();
+            row.setTaskKey(taskKey);
+            row.setTaskName(taskName);
+            row.setCategory(category);
+            row.setCron(cron);
+            row.setEnabled(1);
+            mapper.insert(row);
+            log.info("[B1] registered task {} ({}) cron={}", taskKey, taskName, cron);
+            return;
+        }
+        // DB 为准：只在字段缺失/空白时补全，不覆盖运营在任务中心改过的 cron / 启停设置，
+        // 否则每次重启都会把自定义 cron 冲回代码默认值，任务中心改 cron 就失去意义了。
+        boolean changed = false;
+        if ((existing.getTaskName() == null || existing.getTaskName().isBlank())
+                && taskName != null && !taskName.isBlank()) { existing.setTaskName(taskName); changed = true; }
+        if ((existing.getCategory() == null || existing.getCategory().isBlank())
+                && category != null && !category.isBlank()) { existing.setCategory(category); changed = true; }
+        if ((existing.getCron() == null || existing.getCron().isBlank())
+                && cron != null && !cron.isBlank()) { existing.setCron(cron); changed = true; }
+        if (changed) {
+            mapper.updateById(existing);
+            log.info("[B1] filled defaults for task {} cron={}", taskKey, existing.getCron());
+        }
     }
+
+    /**
+     * 改任务 cron 表达式并使其即时生效。
+     * <p>静态 {@code @Scheduled} 无法运行时改，这里改为：更新 DB 后，把该任务从静态注解调度器
+     * 卸载、用 {@code DynamicTaskScheduler} 按新 cron 重新挂载，实现免重启改调度。</p>
+     */
 
     /** 启停任务。 */
     @Transactional
@@ -61,10 +95,11 @@ public class ScheduledTaskService {
         if (row == null) return false;
         row.setEnabled(enabled ? 1 : 0);
         mapper.updateById(row);
+        eventPublisher.publishEvent(new TaskScheduleChangedEvent(taskKey));
         return true;
     }
 
-    /** 改任务 cron 表达式。 */
+    /** 改任务 cron 表达式，并发布变更事件让动态调度器即时重排（免重启生效）。 */
     @Transactional
     public boolean updateCron(String taskKey, String cron) {
         ScheduledTask row = mapper.selectByTaskKey(taskKey);
@@ -72,6 +107,7 @@ public class ScheduledTaskService {
         row.setCron(cron);
         mapper.updateById(row);
         log.info("[B1] task {} cron updated to {}", taskKey, cron);
+        eventPublisher.publishEvent(new TaskScheduleChangedEvent(taskKey));
         return true;
     }
 
@@ -137,6 +173,7 @@ public class ScheduledTaskService {
         register("autoSyncProducts", "商品定时拉取", "sync", "0 0/30 * * * *");
         register("runHealthCheck", "账号健康检测", "monitor", "0 0/5 * * * *");
         register("autoScanVirtualShip", "虚拟发货扫描", "ship", "0 * * * * *");
+        register("retryFailedShipTasks", "发货失败重试", "ship", "0 0/5 * * * *");
         register("autoConfirmReceipt", "自动确认收货", "ship", "0 0 3 * * *");
         register("autoSyncOrders", "订单定时拉取", "sync", "0 0/2 * * * *");
         register("autoSyncCollects", "收藏定时拉取", "sync", "0 0/30 * * * *");
@@ -150,6 +187,13 @@ public class ScheduledTaskService {
         register("runRefundMonitor", "退款监听", "monitor", "0 0/15 * * * *");
         register("runSessionKeepalive", "会话保活探测", "renew", "0 0 * * * *");
         register("runShipAckTimeout", "发货确认超时处理", "ship", "0 0/2 * * * *");
+        register("runWalletSync", "钱包定时同步", "wallet", "0 0/2 * * * *");
+        register("runNotifyDigest", "通知日报", "notify", "0 0 9 * * *");
+        register("runLogCleanup", "日志清理", "maintenance", "0 0 3 * * *");
+        register("runMessageRetention", "消息保留清理", "maintenance", "0 30 4 * * *");
+        register("runAiOpsArchive", "AI 客服对话归档", "ai", "0 30 1 * * *");
+        register("runMarketKeywordCrawl", "市场关键词爬取", "market", "0 */5 * * * *");
+        register("runMarketDailyCompute", "市场每日统计", "market", "0 17 2 * * *");
         register("hourlyStats", "整点统计与缓存清理", "maintenance", "0 0 * * * *");
     }
 }

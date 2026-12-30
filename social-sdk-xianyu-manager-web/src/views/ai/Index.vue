@@ -398,7 +398,7 @@ async function loadProviders() {
         selectProvider(providers.value[0])
       }
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadProviders failed', e); }
 }
 
 function selectProvider(row) {
@@ -427,7 +427,7 @@ async function saveProvider() {
     ElMessage.success('保存成功')
     showProviderDialog.value = false
     await loadProviders()
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveProvider failed', e); }
 }
 
 async function toggleProvider(row) {
@@ -452,7 +452,7 @@ async function deleteProvider(row) {
     ElMessage.success('已删除')
     if (selectedProvider.value?.id === row.id) selectedProvider.value = null
     await loadProviders()
-  } catch (e) {}
+  } catch (e) { console.warn('[api] deleteProvider failed', e); }
 }
 
 // ===== 模型方法 =====
@@ -464,7 +464,7 @@ async function loadModels(providerId) {
     if (res.success) {
       models.value = res.data || []
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadModels failed', e); }
   finally { loadingModels.value = false }
 }
 
@@ -488,7 +488,7 @@ async function openFetchModels() {
       remoteModels.value = res.data || []
       if (!remoteModels.value.length) ElMessage.info('该厂商未返回可用模型')
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] openFetchModels failed', e); }
   finally { fetchingModels.value = false }
 }
 
@@ -512,7 +512,7 @@ async function saveModel() {
     ElMessage.success('保存成功')
     showModelDialog.value = false
     await loadModels(selectedProvider.value.id)
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveModel failed', e); }
 }
 
 async function toggleModel(row) {
@@ -536,7 +536,7 @@ async function deleteModel(row) {
     await api.delete(`/ai/models/${row.id}`)
     ElMessage.success('已删除')
     await loadModels(selectedProvider.value.id)
-  } catch (e) {}
+  } catch (e) { console.warn('[api] deleteModel failed', e); }
 }
 
 async function testModel(row) {
@@ -556,7 +556,7 @@ async function sendTest() {
     if (res.success) {
       testForm.value.reply = res.data?.reply || 'AI 未返回内容'
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] sendTest failed', e); }
   finally { testing.value = false }
 }
 

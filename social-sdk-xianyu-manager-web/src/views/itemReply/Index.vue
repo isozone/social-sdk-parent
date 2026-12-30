@@ -134,7 +134,7 @@ const accountName = (id) => {
 }
 
 async function loadAccounts() {
-  try { const res = await api.get('/accounts'); if (res.success) accounts.value = res.data } catch (e) {}
+  try { const res = await api.get('/accounts'); if (res.success) accounts.value = res.data } catch (e) { console.warn('[api] loadAccounts failed', e); }
 }
 
 async function loadList() {
@@ -143,7 +143,7 @@ async function loadList() {
     const res = await listItemReplies({ page: page.value, size: size.value, accountId: filter.accountId, itemId: filter.itemId, triggerScene: filter.triggerScene })
     if (res.success) { rows.value = res.data.records || []; total.value = res.data.total || 0 }
     else ElMessage.error(res.message || '加载失败')
-  } catch (e) {} finally { loading.value = false }
+  } catch (e) { console.warn('[api] loadList failed', e); } finally { loading.value = false }
 }
 
 function onPage(p) { page.value = p; loadList() }
@@ -162,7 +162,7 @@ async function onSave() {
     const res = editing.id ? await updateItemReply(editing.id, editing) : await createItemReply(editing)
     if (res.success) { ElMessage.success('已保存'); dialogVisible.value = false; await loadList() }
     else ElMessage.error(res.message || '保存失败')
-  } catch (e) {} finally { saving.value = false }
+  } catch (e) { console.warn('[api] onSave failed', e); } finally { saving.value = false }
 }
 
 async function onPreview() {
@@ -191,7 +191,7 @@ async function onToggle(row) {
     const res = await toggleItemReplyEnabled(row.id, row.enabled !== 1)
     if (res.success) { ElMessage.success(row.enabled === 1 ? '已停用' : '已启用'); await loadList() }
     else ElMessage.error(res.message || '切换失败')
-  } catch (e) {}
+  } catch (e) { console.warn('[api] onToggle failed', e); }
 }
 
 async function onDelete(id) {
@@ -199,7 +199,7 @@ async function onDelete(id) {
     const res = await deleteItemReply(id)
     if (res.success) { ElMessage.success('已删除'); await loadList() }
     else ElMessage.error(res.message || '删除失败')
-  } catch (e) {}
+  } catch (e) { console.warn('[api] onDelete failed', e); }
 }
 
 onMounted(async () => { await loadAccounts(); await loadList() })

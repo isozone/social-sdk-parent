@@ -12,7 +12,6 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -48,8 +47,7 @@ public class DigestService {
         this.channelMapper = channelMapper;
     }
 
-    @Scheduled(cron = "${notify.digest.cron:0 0 9 * * ?}")
-    public void scheduledRun() {
+        public void scheduledRun() {
         runDigest(false);
     }
 

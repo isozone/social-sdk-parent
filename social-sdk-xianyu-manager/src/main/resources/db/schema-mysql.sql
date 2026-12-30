@@ -159,6 +159,7 @@ CREATE TABLE IF NOT EXISTS xianyu_order (
     require_virtual_ship INTEGER DEFAULT 0,
     virtual_shipped_at TIMESTAMP,
     auto_receipt_at TIMESTAMP,
+    receipt_reminded_at TIMESTAMP,
     deliver_content TEXT, -- 实际发货内容快照
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -338,6 +339,23 @@ CREATE TABLE IF NOT EXISTS xianyu_collect (
     target_type VARCHAR(16) DEFAULT 'ITEM',
     target_id VARCHAR(64),
     target_name VARCHAR(256),
+    target_image VARCHAR(512),
+    current_price REAL,
+    last_price REAL,
+    original_price REAL,
+    price_updated_at DATETIME,
+    target_status VARCHAR(16) DEFAULT 'UNKNOWN',
+    follow_status VARCHAR(16),
+    source VARCHAR(16) DEFAULT 'MANUAL',
+    track_enabled INTEGER DEFAULT 1,
+    last_tracked_at DATETIME,
+    status_raw VARCHAR(64),
+    seller_id VARCHAR(64),
+    detail_url VARCHAR(512),
+    target_meta TEXT,
+    target_price REAL,
+    group_name VARCHAR(32),
+    target_item_count INTEGER,
     collected_at TIMESTAMP,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -383,6 +401,16 @@ CREATE TABLE IF NOT EXISTS xianyu_collect_event (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 CREATE INDEX idx_xianyu_collect_event_account ON xianyu_collect_event(account_id, created_at);
 CREATE INDEX idx_xianyu_collect_event_type ON xianyu_collect_event(account_id, event_type, created_at);
+
+CREATE TABLE IF NOT EXISTS xianyu_collect_price_history (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    collect_id BIGINT NOT NULL,
+    price REAL NOT NULL,
+    source VARCHAR(16),
+    recorded_at DATETIME DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX idx_xianyu_collect_price_hist_account ON xianyu_collect_price_history(account_id, collect_id, recorded_at DESC);
 
 -- ======================== AI 模块 ========================
 

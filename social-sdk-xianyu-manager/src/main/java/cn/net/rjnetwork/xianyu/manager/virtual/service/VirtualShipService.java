@@ -568,20 +568,36 @@ public class VirtualShipService {
     // ======================================================================
 
     /**
-     * 扫描需要确认收货的订单，由 ScheduledTasks 统一调度。
+     * 扫描需要自动确认收货的订单，由 ScheduledTasks 统一调度。
+     * <p>与 ConfirmReceiptService 分工：</p>
+     * <ol>
+     *   <li>ConfirmReceiptService（10:00 UTC）：autoReceiptAt 到期先给买家发催确认话术，置 receiptRemindedAt；</li>
+     *   <li>本方法（03:00 UTC）：只在「已催确认满 1 天宽限期」或「未成功催确认但已超期 3 天」时才把订单推进到 COMPLETED，
+     *       避免抢在催确认之前就把订单本地标记完成。</li>
+     * </ol>
+     * 真实场景闲鱼 SDK 无专门「确认收货」MTOP API，本方法仅推进本地状态，等订单同步链路从平台拉回真实状态覆盖。
      */
     public void autoConfirmReceipt() {
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime remindedGraceCutoff = now.minusDays(1);   // 已催确认满 1 天宽限期 → 可自动确认
+        LocalDateTime neverRemindedCutoff = now.minusDays(3);   // 未催成功（消息发送失败等）但已超期 3 天 → 兜底自动确认
         List<XianyuOrder> toConfirm = orderMapper.selectList(
                 new LambdaQueryWrapper<XianyuOrder>()
                         .eq(XianyuOrder::getRequireVirtualShip, true)
-                        .ne(XianyuOrder::getStatus, "COMPLETED")
-                        .le(XianyuOrder::getAutoReceiptAt, LocalDateTime.now())
+                        .eq(XianyuOrder::getStatus, "SHIPPED")
+                        .le(XianyuOrder::getAutoReceiptAt, now)
+                        .and(w -> w
+                                .and(a -> a.isNotNull(XianyuOrder::getReceiptRemindedAt)
+                                        .le(XianyuOrder::getReceiptRemindedAt, remindedGraceCutoff))
+                                .or(b -> b.isNull(XianyuOrder::getReceiptRemindedAt)
+                                        .le(XianyuOrder::getAutoReceiptAt, neverRemindedCutoff)))
                         .last("LIMIT 50"));
         for (XianyuOrder order : toConfirm) {
             try {
                 order.setStatus("COMPLETED");
+                order.setUpdatedAt(now);
                 orderMapper.updateById(order);
-                // 真实场景：调用闲鱼 sdk 确认收货
+                // 真实场景：调用闲鱼 sdk 确认收货（SDK 暂无对应 API，待补齐）
             } catch (Exception e) {
                 System.err.println("[VirtualShip] auto confirm failed for order " + order.getId() + ": " + e.getMessage());
             }
@@ -592,27 +608,13 @@ public class VirtualShipService {
     // 卡密池管理
     // ======================================================================
 
+    /**
+     * 批量导入卡密（已切换到 A6 新表 ship_card，与 AutoShipService 发货读取的表一致）。
+     * 旧 virtual_card_pool 表停止写入，历史数据保留只读。
+     */
     @Transactional
     public int importCards(Long productId, List<String> cards) {
-        int count = 0;
-        for (String line : cards) {
-            if (line == null || line.isBlank()) continue;
-            Matcher m = CARD_PATTERN.matcher(line.trim());
-            if (!m.matches()) continue;
-            VirtualCardPool card = new VirtualCardPool();
-            card.setProductId(productId);
-            card.setCardCode(m.group(1).trim());
-            card.setCardPassword(m.group(2) != null ? m.group(2).trim() : null);
-            card.setStatus("AVAILABLE");
-            card.setCreatedAt(LocalDateTime.now());
-            try {
-                cardPoolMapper.insert(card);
-                count++;
-            } catch (Exception e) {
-                System.err.println("[VirtualShip] import card failed: " + e.getMessage());
-            }
-        }
-        return count;
+        return importShipCards(productId, "CARD", cards);
     }
 
     /**
@@ -774,27 +776,50 @@ public class VirtualShipService {
         shipTaskMapper.updateById(task);
     }
 
-    public List<VirtualCardPool> listCards(Long productId, String status) {
-        LambdaQueryWrapper<VirtualCardPool> wrapper = new LambdaQueryWrapper<>();
-        if (productId != null) wrapper.eq(VirtualCardPool::getProductId, productId);
-        if (status != null && !status.isBlank()) wrapper.eq(VirtualCardPool::getStatus, status);
-        wrapper.orderByDesc(VirtualCardPool::getCreatedAt);
-        return cardPoolMapper.selectList(wrapper);
+    /** 列出全部卡券（A6 新表 ship_card；productId/status 过滤走关联表+卡券表联查）。 */
+    public List<ShipCard> listCards(Long productId, String status) {
+        if (shipCardMapper == null) return java.util.Collections.emptyList();
+        // productId 非空时先查关联表拿到 cardId 集合，再过滤 ship_card
+        java.util.Set<Long> cardIds = null;
+        if (productId != null && cardItemRelationMapper != null) {
+            cardIds = cardItemRelationMapper.selectEnabledByProductId(productId)
+                    .stream().map(CardItemRelation::getCardId).collect(java.util.stream.Collectors.toSet());
+            if (cardIds.isEmpty()) return java.util.Collections.emptyList();
+        }
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ShipCard> w =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        if (cardIds != null) w.in(ShipCard::getId, cardIds);
+        if (status != null && !status.isBlank()) w.eq(ShipCard::getStatus, status);
+        w.orderByDesc(ShipCard::getCreatedAt);
+        return shipCardMapper.selectList(w);
     }
 
-    /** 分页查询卡密池，保留 total/current/size 等分页元数据供管理端使用。 */
-    public com.baomidou.mybatisplus.extension.plugins.pagination.Page<VirtualCardPool> pageCards(
+    /** 分页查询卡券池（A6 新表 ship_card），保留 total/current/size 等分页元数据。 */
+    public com.baomidou.mybatisplus.extension.plugins.pagination.Page<ShipCard> pageCards(
             Long productId, String status, int page, int size) {
-        LambdaQueryWrapper<VirtualCardPool> wrapper = new LambdaQueryWrapper<>();
-        if (productId != null) wrapper.eq(VirtualCardPool::getProductId, productId);
-        if (status != null && !status.isBlank()) wrapper.eq(VirtualCardPool::getStatus, status);
-        wrapper.orderByDesc(VirtualCardPool::getCreatedAt);
-        com.baomidou.mybatisplus.extension.plugins.pagination.Page<VirtualCardPool> p =
+        if (shipCardMapper == null) {
+            return new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
+        }
+        com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<ShipCard> w =
+                new com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper<>();
+        if (productId != null && cardItemRelationMapper != null) {
+            java.util.Set<Long> cardIds = cardItemRelationMapper.selectEnabledByProductId(productId)
+                    .stream().map(CardItemRelation::getCardId).collect(java.util.stream.Collectors.toSet());
+            if (cardIds.isEmpty()) {
+                return new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
+            }
+            w.in(ShipCard::getId, cardIds);
+        }
+        if (status != null && !status.isBlank()) w.eq(ShipCard::getStatus, status);
+        w.orderByDesc(ShipCard::getCreatedAt);
+        com.baomidou.mybatisplus.extension.plugins.pagination.Page<ShipCard> p =
                 new com.baomidou.mybatisplus.extension.plugins.pagination.Page<>(page, size);
-        return cardPoolMapper.selectPage(p, wrapper);
+        return shipCardMapper.selectPage(p, w);
     }
 
+    /** 删除卡券（A6 新表 ship_card）。 */
     public int deleteCard(Long id) {
-        return cardPoolMapper.deleteById(id);
+        if (shipCardMapper == null) return 0;
+        return shipCardMapper.deleteById(id);
     }
 }

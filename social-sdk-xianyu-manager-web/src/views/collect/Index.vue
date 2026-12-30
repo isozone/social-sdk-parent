@@ -48,6 +48,11 @@
               <el-form-item label="关键词">
                 <el-input v-model="itemFilter.keyword" placeholder="名称/ID，回车搜索" clearable style="width: 200px;" @keyup.enter="handleSearchItems" @clear="handleSearchItems" />
               </el-form-item>
+              <el-form-item label="分组">
+                <el-select v-model="itemFilter.groupName" clearable placeholder="全部分组" style="width: 130px;" @change="handleSearchItems">
+                  <el-option v-for="g in itemGroups" :key="g" :label="g" :value="g" />
+                </el-select>
+              </el-form-item>
             </el-form>
           </div>
           <div class="toolbar-right">
@@ -120,6 +125,7 @@
           </div>
           <div class="toolbar-right">
             <el-button type="primary" size="small" :disabled="!selectedAccountId" :loading="followsLoadingRefresh" @click="handleRefreshFollows">刷新关注状态</el-button>
+            <el-button size="small" :disabled="!follows.length" @click="handleLocalValidate">本地校验（逐条）</el-button>
             <el-button type="success" size="small" @click="handleOpenFollowDialog">
               <el-icon><Plus /></el-icon> 添加关注
             </el-button>
@@ -156,8 +162,9 @@
           <el-table-column label="关注时间" width="170">
             <template #default="{ row }">{{ formatTime(row.collectedAt) }}</template>
           </el-table-column>
-          <el-table-column label="操作" width="120" fixed="right">
+          <el-table-column label="操作" width="160" fixed="right">
             <template #default="{ row }">
+              <el-button size="small" text type="primary" @click="handleValidateFollow(row)">校验</el-button>
               <el-button size="small" text type="danger" @click="handleRemoveFollow(row)">取消关注</el-button>
             </template>
           </el-table-column>
@@ -214,9 +221,33 @@
           <el-table-column label="最近跟踪" width="170">
             <template #default="{ row }">{{ formatTime(row.lastTrackedAt) || "-" }}</template>
           </el-table-column>
-          <el-table-column label="跟踪" width="80">
+          <el-table-column label="分组" width="110">
             <template #default="{ row }">
-              <el-switch :model-value="!!row.trackEnabled" @change="v => handleToggleTrack(row, v)" />
+              <el-popover trigger="click" :width="180">
+                <template #reference>
+                  <el-tag :type="row.groupName ? 'primary' : 'info'" size="small" style="cursor: pointer;">
+                    {{ row.groupName || '未分组' }}
+                  </el-tag>
+                </template>
+                <div style="display: flex; flex-direction: column; gap: 6px;">
+                  <div style="font-size: 12px; color: #999;">选择分组</div>
+                  <el-select v-model="editGroup" size="small" clearable placeholder="未分组" @change="handleSetGroup(row, editGroup)">
+                    <el-option v-for="g in itemGroups" :key="g" :label="g" :value="g" />
+                  </el-select>
+                </div>
+              </el-popover>
+            </template>
+          </el-table-column>
+          <el-table-column label="期望价" width="110">
+            <template #default="{ row }">
+              <span v-if="row.targetPrice != null" class="price-drop">¥{{ row.targetPrice }}</span>
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="130">
+            <template #default="{ row }">
+              <el-button size="small" text type="primary" @click="handleOpenPriceDialog(row)">价格曲线</el-button>
+              <el-button size="small" text type="primary" @click="handleToggleTargetPrice(row)">期望价</el-button>
             </template>
           </el-table-column>
         </PagedTable>
@@ -229,12 +260,23 @@
             <el-select v-model="eventFilter.eventType" clearable placeholder="全部类型" style="width: 140px;" @change="handleSearchEvents">
               <el-option label="降价" value="PRICE_DROP" />
               <el-option label="涨价" value="PRICE_RISE" />
+              <el-option label="命中期望价" value="PRICE_HIT_TARGET" />
               <el-option label="下架" value="OFF_SALE" />
               <el-option label="恢复在售" value="BACK_ON_SALE" />
               <el-option label="售出" value="SOLD" />
               <el-option label="失效" value="DELETED" />
               <el-option label="关注变化" value="FOLLOW_CHANGED" />
+              <el-option label="卖家上新" value="FOLLOW_NEW_ITEM" />
             </el-select>
+            <el-select v-model="eventStatsDays" style="width: 100px;" @change="loadEventStats">
+              <el-option label="近7天" :value="7" />
+              <el-option label="近30天" :value="30" />
+            </el-select>
+            <div v-if="eventStats && Object.keys(eventStats).length > 0" class="event-stats-bar">
+              <el-tag v-for="(n, t) in eventStats" :key="t" v-show="t !== 'TOTAL'" size="small" :type="eventColor(t)" :class="['stats-tag', { active: eventFilter.eventType === t }]" @click="handleEventQuickFilter(t)">
+                {{ eventTypeLabel(t) }} {{ n }}
+              </el-tag>
+            </div>
             <el-button size="small" @click="handleEventQuickFilter('PRICE_DROP')">仅看降价</el-button>
             <el-button size="small" @click="handleEventQuickFilter('OFF_SALE')">仅看下架/失效</el-button>
           </div>
@@ -371,6 +413,50 @@
         <el-button type="primary" :loading="adding" @click="handleAdd">{{ addForm.targetType === 'ITEM' ? '确定收藏' : '确定关注' }}</el-button>
       </template>
     </el-dialog>
+
+    <!-- G2 价格历史曲线 + 期望价设置弹窗 -->
+    <el-dialog v-model="showPriceDialog" :title="'价格曲线 - ' + (priceDialogRow?.targetName || '')" width="640px" destroy-on-close>
+      <div v-if="priceDialogRow" class="price-dialog-body">
+        <el-descriptions :column="3" size="small" border style="margin-bottom: 16px;">
+          <el-descriptions-item label="当前价">¥{{ priceDialogRow.currentPrice ?? "-" }}</el-descriptions-item>
+          <el-descriptions-item label="上次价">¥{{ priceDialogRow.lastPrice ?? "-" }}</el-descriptions-item>
+          <el-descriptions-item label="期望价">
+            <el-input-number v-model="priceTargetInput" :min="0" :precision="2" :step="1" size="small" controls-position="right" style="width: 120px;" />
+          </el-descriptions-item>
+        </el-descriptions>
+        <div style="display: flex; gap: 8px; margin-bottom: 12px;">
+          <el-button type="primary" size="small" :loading="priceSaving" @click="handleSaveTargetPrice">保存期望价</el-button>
+          <el-button size="small" @click="handleClearTargetPrice">清除期望价</el-button>
+          <span class="cell-dim" style="font-size: 12px; align-self: center;">降价至 ≤ 期望价时触发「命中期望价」事件并推送通知</span>
+        </div>
+        <div v-if="priceHistory.length === 0" class="cell-dim" style="text-align: center; padding: 24px;">暂无价格历史记录（价格发生变化后自动记录）</div>
+        <div v-else>
+          <div class="price-history-chart">
+            <svg :viewBox="'0 0 ' + chartW + ' ' + chartH" preserveAspectRatio="none" style="width: 100%; height: 160px;">
+              <polyline :points="chartPoints" fill="none" stroke="#e6a23c" stroke-width="2" />
+              <circle v-for="(pt, i) in chartCoords" :key="i" :cx="pt.x" :cy="pt.y" r="3" fill="#e6a23c" />
+            </svg>
+            <div class="chart-axis">
+              <span>{{ formatTime(priceHistory[priceHistory.length - 1]?.recordedAt) }}</span>
+              <span>{{ formatTime(priceHistory[0]?.recordedAt) }}</span>
+            </div>
+          </div>
+          <el-table :data="priceHistory" size="small" style="margin-top: 12px;" max-height="220">
+            <el-table-column label="时间" width="170">
+              <template #default="{ row }">{{ formatTime(row.recordedAt) }}</template>
+            </el-table-column>
+            <el-table-column label="价格" width="110">
+              <template #default="{ row }">
+                <span style="color: var(--color-danger); font-weight: 600;">¥{{ row.price }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column label="来源" width="90">
+              <template #default="{ row }">{{ row.source || "TRACK" }}</template>
+            </el-table-column>
+          </el-table>
+        </div>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -393,7 +479,12 @@ import {
   batchTrackCollects,
   batchDeleteCollects,
   runCollectTrack,
-  refreshCollectFollows
+  refreshCollectFollows,
+  setCollectTargetPrice,
+  getCollectPriceHistory,
+  listCollectGroups,
+  setCollectGroup,
+  getCollectEventStats
 } from '@/api/collect'
 
 const activeTab = ref('items')
@@ -409,7 +500,20 @@ const itemsLoading = ref(false)
 const itemsTotal = ref(0)
 const itemsPage = ref(1)
 const itemsSize = ref(20)
-const itemFilter = ref({ status: '', trackEnabled: '', keyword: '' })
+const itemFilter = ref({ status: '', trackEnabled: '', keyword: '', groupName: '' })
+const itemGroups = ref([])
+
+// ===== G2 期望价 + 价格历史弹窗 =====
+const showPriceDialog = ref(false)
+const priceDialogRow = ref(null)
+const priceTargetInput = ref(null)
+const priceHistory = ref([])
+const priceSaving = ref(false)
+
+// ===== G5 事件统计 =====
+const eventStats = ref({})
+const eventStatsDays = ref(7)
+const editGroup = ref('')
 const selectedItems = ref([])
 const batchDeleting = ref(false)
 const batchTracking = ref(false)
@@ -470,6 +574,7 @@ async function loadItems() {
     if (itemFilter.value.status) params.status = itemFilter.value.status
     if (itemFilter.value.trackEnabled !== '') params.trackEnabled = itemFilter.value.trackEnabled
     if (itemFilter.value.keyword) params.keyword = itemFilter.value.keyword
+    if (itemFilter.value.groupName) params.groupName = itemFilter.value.groupName
     const res = await listCollects(params)
     if (res.success) {
       items.value = res.data?.records || []
@@ -480,6 +585,122 @@ async function loadItems() {
     items.value = []
     itemsTotal.value = 0
   } finally { itemsLoading.value = false }
+}
+
+// ===== G4 分组加载 / 设置 =====
+async function loadItemGroups() {
+  if (!selectedAccountId.value) { itemGroups.value = []; return }
+  try {
+    const res = await listCollectGroups(selectedAccountId.value)
+    if (res.success) itemGroups.value = res.data || []
+  } catch (e) {
+    console.warn('[collect] loadItemGroups failed', e)
+  }
+}
+
+async function handleSetGroup(row, groupName) {
+  if (!row) return
+  try {
+    const res = await setCollectGroup(row.id, groupName || null)
+    if (res.success) {
+      ElMessage.success(groupName ? '已设置分组：' + groupName : '已清除分组')
+      row.groupName = groupName || null
+      loadItemGroups()
+    } else ElMessage.error(res.message || '设置分组失败')
+  } catch (e) { ElMessage.error('设置分组失败：' + (e?.response?.data?.message || e.message)) }
+}
+
+// ===== G2 期望价 + 价格曲线弹窗 =====
+function handleOpenPriceDialog(row) {
+  if (!row) return
+  priceDialogRow.value = row
+  priceTargetInput.value = row.targetPrice != null ? Number(row.targetPrice) : null
+  showPriceDialog.value = true
+  loadPriceHistory(row)
+}
+
+async function loadPriceHistory(row) {
+  try {
+    const res = await getCollectPriceHistory(row.id, selectedAccountId.value, 100)
+    if (res.success) priceHistory.value = res.data || []
+  } catch (e) {
+    console.warn('[collect] loadPriceHistory failed', e)
+    priceHistory.value = []
+  }
+}
+
+async function handleSaveTargetPrice() {
+  if (!priceDialogRow.value) return
+  const v = priceTargetInput.value
+  priceSaving.value = true
+  try {
+    const res = await setCollectTargetPrice(priceDialogRow.value.id, v != null ? Number(v) : null)
+    if (res.success) {
+      ElMessage.success(v != null ? '期望价已保存：¥' + v : '期望价已清除')
+      priceDialogRow.value.targetPrice = v != null ? Number(v) : null
+    } else ElMessage.error(res.message || '保存期望价失败')
+  } catch (e) { ElMessage.error('保存期望价失败：' + (e?.response?.data?.message || e.message)) }
+  finally { priceSaving.value = false }
+}
+
+async function handleClearTargetPrice() {
+  if (!priceDialogRow.value) return
+  priceSaving.value = true
+  try {
+    const res = await setCollectTargetPrice(priceDialogRow.value.id, null)
+    if (res.success) {
+      ElMessage.success('期望价已清除')
+      priceTargetInput.value = null
+      priceDialogRow.value.targetPrice = null
+    } else ElMessage.error(res.message || '清除期望价失败')
+  } catch (e) { ElMessage.error('清除期望价失败：' + (e?.response?.data?.message || e.message)) }
+  finally { priceSaving.value = false }
+}
+
+function handleToggleTargetPrice(row) {
+  if (row.targetPrice != null) {
+    ElMessageBox.confirm('确认清除「' + (row.targetName || row.targetId) + '」的期望价？', '清除期望价', { type: 'warning' })
+      .then(async () => {
+        try {
+          const res = await setCollectTargetPrice(row.id, null)
+          if (res.success) { row.targetPrice = null; ElMessage.success('期望价已清除') }
+          else ElMessage.error(res.message || '操作失败')
+        } catch (e) { ElMessage.error('操作失败：' + (e?.response?.data?.message || e.message)) }
+      })
+      .catch(() => {})
+  } else {
+    handleOpenPriceDialog(row)
+  }
+}
+
+// 价格曲线 SVG 坐标（priceHistory 时间升序；图表从左到右为旧→新）
+const chartW = 600
+const chartH = 140
+const chartCoords = computed(() => {
+  const data = priceHistory.value
+  if (data.length === 0) return []
+  const prices = data.map(r => Number(r.price))
+  const min = Math.min(...prices)
+  const max = Math.max(...prices)
+  const span = max - min || 1
+  const n = data.length
+  return data.map((r, i) => ({
+    x: n === 1 ? chartW / 2 : (i / (n - 1)) * chartW,
+    y: chartH - ((Number(r.price) - min) / span) * (chartH - 20) - 10,
+  }))
+})
+const chartPoints = computed(() => chartCoords.value.map(p => p.x.toFixed(1) + ',' + p.y.toFixed(1)).join(' '))
+
+// ===== G5 事件统计 =====
+async function loadEventStats() {
+  if (!selectedAccountId.value) { eventStats.value = {}; return }
+  try {
+    const res = await getCollectEventStats(selectedAccountId.value, eventStatsDays.value)
+    if (res.success) eventStats.value = res.data || {}
+  } catch (e) {
+    console.warn('[collect] loadEventStats failed', e)
+    eventStats.value = {}
+  }
 }
 
 async function loadFollows() {
@@ -543,10 +764,10 @@ async function loadEvents() {
 }
 
 function loadTabData(tab) {
-  if (tab === 'items') return loadItems()
+  if (tab === 'items') return Promise.all([loadItems(), loadItemGroups()])
   if (tab === 'follows') return loadFollows()
   if (tab === 'tracking') return loadTracking()
-  if (tab === 'events') return loadEvents()
+  if (tab === 'events') return Promise.all([loadEvents(), loadEventStats()])
   return Promise.resolve()
 }
 
@@ -574,8 +795,10 @@ function resetAllTabs() {
   trackingItems.value = []; trackingTotal.value = 0; trackingPage.value = 1
   events.value = []; eventsTotal.value = 0; eventsPage.value = 1
   selectedItems.value = []
-  itemFilter.value = { status: '', trackEnabled: '', keyword: '' }
+  itemFilter.value = { status: '', trackEnabled: '', keyword: '', groupName: '' }
   eventFilter.value = { eventType: '' }
+  itemGroups.value = []
+  eventStats.value = {}
   onTabChange(activeTab.value)
 }
 
@@ -674,6 +897,30 @@ async function handleSync() {
   finally { syncing.value = false }
 }
 
+// ===== G1 本地校验（逐条 getFollowStatus 交叉校验，复用后端 /follow/refresh）=====
+async function handleValidateFollow(row) {
+  if (!row) return
+  try {
+    const res = await refreshCollectFollows(selectedAccountId.value)
+    if (res.success) {
+      ElMessage.success('已校验「' + (row.targetName || row.targetId) + '」（共刷新 ' + (res.data ?? 0) + ' 条关注状态）')
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '校验失败')
+  } catch (e) { ElMessage.error('校验失败：' + ((e && e.response && e.response.data && e.response.data.message) || (e && e.message))) }
+}
+
+async function handleLocalValidate() {
+  if (!follows.value.length) { ElMessage.warning('暂无关注记录可校验'); return }
+  followsLoadingRefresh.value = true
+  try {
+    const res = await refreshCollectFollows(selectedAccountId.value)
+    if (res.success) {
+      ElMessage.success('本地校验完成，共校验 ' + (res.data ?? 0) + ' 条关注目标（含 G3 卖家上新检测）')
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '校验失败')
+  } catch (e) { ElMessage.error('校验失败：' + ((e && e.response && e.response.data && e.response.data.message) || (e && e.message))) }
+  finally { followsLoadingRefresh.value = false }
+}
 // ===== follows 操作 =====
 async function handleRemoveFollow(row) {
   try {
@@ -877,10 +1124,10 @@ function followColor(s) {
   return { FOLLOWING: 'success', MUTUAL: 'primary', NOT_FOLLOWING: 'warning', UNKNOWN: 'info' }[s] || 'info'
 }
 function eventTypeLabel(t) {
-  return { PRICE_DROP: '降价', PRICE_RISE: '涨价', OFF_SALE: '下架', BACK_ON_SALE: '恢复在售', SOLD: '售出', DELETED: '失效', FOLLOW_CHANGED: '关注变化' }[t] || t
+  return { PRICE_DROP: '降价', PRICE_RISE: '涨价', PRICE_HIT_TARGET: '命中期望价', OFF_SALE: '下架', BACK_ON_SALE: '恢复在售', SOLD: '售出', DELETED: '失效', FOLLOW_CHANGED: '关注变化', FOLLOW_NEW_ITEM: '卖家上新' }[t] || t
 }
 function eventColor(t) {
-  return { PRICE_DROP: 'danger', PRICE_RISE: 'warning', OFF_SALE: 'danger', BACK_ON_SALE: 'success', SOLD: 'warning', DELETED: 'info', FOLLOW_CHANGED: 'primary' }[t] || 'info'
+  return { PRICE_DROP: 'danger', PRICE_RISE: 'warning', PRICE_HIT_TARGET: 'success', OFF_SALE: 'danger', BACK_ON_SALE: 'success', SOLD: 'warning', DELETED: 'info', FOLLOW_CHANGED: 'primary', FOLLOW_NEW_ITEM: 'success' }[t] || 'info'
 }
 
 function priceDropInfo(row) {

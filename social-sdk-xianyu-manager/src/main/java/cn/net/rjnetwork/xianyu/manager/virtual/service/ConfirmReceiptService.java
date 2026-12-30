@@ -65,11 +65,12 @@ public class ConfirmReceiptService {
 
     /** 执行一次催确认收货批次。由 ConfirmReceiptTask 定时调用，也可管理端手动触发。 */
     public Long runBatch(String triggerSource) {
-        // 扫已发货且 autoReceiptAt 已到的订单
+        // 扫已发货且 autoReceiptAt 已到、且近期未催过的订单
         List<XianyuOrder> candidates = orderMapper.selectList(new LambdaQueryWrapper<XianyuOrder>()
                 .eq(XianyuOrder::getStatus, "SHIPPED")
                 .isNotNull(XianyuOrder::getAutoReceiptAt)
-                .le(XianyuOrder::getAutoReceiptAt, LocalDateTime.now()));
+                .le(XianyuOrder::getAutoReceiptAt, LocalDateTime.now())
+                .isNull(XianyuOrder::getReceiptRemindedAt));
         var job = batchJobService.startBatch(JOB_TYPE, triggerSource, triggerSource, candidates.size());
         int success = 0, failed = 0, skipped = 0;
         for (XianyuOrder order : candidates) {
@@ -123,14 +124,17 @@ public class ConfirmReceiptService {
         String msg = (config != null && config.getConfirmReceiptMessage() != null
                 && !config.getConfirmReceiptMessage().isBlank())
                 ? config.getConfirmReceiptMessage() : DEFAULT_MSG;
+        // 防重复催：receiptRemindedAt 已置（近期内已催过）则跳过；保留 autoReceiptAt 供 autoConfirmReceipt 继续扫描推进 COMPLETED
+        if (order.getReceiptRemindedAt() != null) {
+            return RenewResult.SKIPPED;
+        }
         try {
             MessageSendRequest req = new MessageSendRequest();
             req.setAccountId(account.getId());
             req.setSessionId(null);
             req.setContent(msg);
             messageService.sendMessage(req);
-            // 标防重复催：清 autoReceiptAt
-            order.setAutoReceiptAt(null);
+            order.setReceiptRemindedAt(LocalDateTime.now());
             order.setUpdatedAt(LocalDateTime.now());
             orderMapper.updateById(order);
             return RenewResult.SUCCESS;

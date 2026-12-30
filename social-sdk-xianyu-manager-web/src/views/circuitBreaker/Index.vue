@@ -90,7 +90,7 @@ async function loadAccounts() {
       accounts.value = Array.isArray(res.data) ? res.data : []
       for (const a of accounts.value) accountMap.value[a.id] = a.displayName || a.accountName
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAccounts failed', e); }
 }
 
 async function loadBreakers() {
@@ -98,7 +98,7 @@ async function loadBreakers() {
   try {
     const res = await listCircuitBreakers()
     if (res.success) breakers.value = res.data || []
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadBreakers failed', e); }
   finally { loading.value = false }
 }
 

@@ -118,7 +118,7 @@ async function loadAccounts() {
     if (res.success) {
       accounts.value = Array.isArray(res.data) ? res.data : (res.data?.records || [])
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAccounts failed', e); }
 }
 
 async function loadLogs() {
@@ -133,7 +133,7 @@ async function loadLogs() {
       logs.value = res.data.records || []
       total.value = res.data.total || 0
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadLogs failed', e); }
   finally { loading.value = false }
 }
 

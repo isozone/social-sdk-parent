@@ -1,5 +1,6 @@
 package cn.net.rjnetwork.xianyu.manager.collect.controller;
 
+import cn.net.rjnetwork.xianyu.manager.collect.model.CollectPriceHistory;
 import cn.net.rjnetwork.xianyu.manager.collect.model.XianyuCollect;
 import cn.net.rjnetwork.xianyu.manager.collect.model.XianyuCollectEvent;
 import cn.net.rjnetwork.xianyu.manager.collect.service.CollectService;
@@ -9,6 +10,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -31,9 +33,77 @@ public class CollectController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String keyword,
             @RequestParam(required = false) Boolean trackEnabled,
+            @RequestParam(required = false) String groupName,
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(collectService.page(accountId, targetType, status, keyword, trackEnabled, page, size));
+        return ApiResponse.ok(collectService.page(accountId, targetType, status, keyword, trackEnabled, groupName, page, size));
+    }
+
+    /** G4 当前账号下已使用的分组标签 */
+    @GetMapping("/groups")
+    public ApiResponse<List<String>> groups(@RequestParam Long accountId) {
+        try {
+            return ApiResponse.ok(collectService.listGroups(accountId));
+        } catch (Exception e) {
+            log.error("[COLLECT] groups failed, accountId={}", accountId, e);
+            return ApiResponse.error("GROUPS_ERROR", "查询分组失败: " + e.getMessage());
+        }
+    }
+
+    /** G4 设置/清除某收藏的分组标签 */
+    @PostMapping("/{id}/group")
+    public ApiResponse<XianyuCollect> setGroup(@PathVariable Long id,
+                                                @RequestParam(required = false) String groupName) {
+        try {
+            return ApiResponse.ok(collectService.setGroup(id, groupName));
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("[COLLECT] set-group failed, id={}", id, e);
+            return ApiResponse.error("GROUP_ERROR", "设置分组失败: " + e.getMessage());
+        }
+    }
+
+    /** G2 设置/清除期望价阈值（null 表示清除） */
+    @PostMapping("/{id}/target-price")
+    public ApiResponse<XianyuCollect> setTargetPrice(@PathVariable Long id,
+                                                      @RequestParam(required = false) String targetPrice) {
+        try {
+            BigDecimal v = targetPrice == null || targetPrice.isBlank() ? null : new BigDecimal(targetPrice);
+            return ApiResponse.ok(collectService.setTargetPrice(id, v));
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.badRequest(e.getMessage());
+        } catch (Exception e) {
+            log.error("[COLLECT] set-target-price failed, id={}", id, e);
+            return ApiResponse.error("TARGET_PRICE_ERROR", "设置期望价失败: " + e.getMessage());
+        }
+    }
+
+    /** G2 价格历史（曲线数据源） */
+    @GetMapping("/{id}/price-history")
+    public ApiResponse<List<CollectPriceHistory>> priceHistory(
+            @PathVariable Long id,
+            @RequestParam Long accountId,
+            @RequestParam(defaultValue = "100") int limit) {
+        try {
+            return ApiResponse.ok(collectService.priceHistory(accountId, id, limit));
+        } catch (Exception e) {
+            log.error("[COLLECT] price-history failed, id={}", id, e);
+            return ApiResponse.error("PRICE_HISTORY_ERROR", "查询价格历史失败: " + e.getMessage());
+        }
+    }
+
+    /** G5 事件类型统计（近 days 天） */
+    @GetMapping("/events/stats")
+    public ApiResponse<Map<String, Long>> eventStats(
+            @RequestParam Long accountId,
+            @RequestParam(defaultValue = "7") int days) {
+        try {
+            return ApiResponse.ok(collectService.eventStats(accountId, days));
+        } catch (Exception e) {
+            log.error("[COLLECT] event-stats failed, accountId={}", accountId, e);
+            return ApiResponse.error("EVENT_STATS_ERROR", "统计失败: " + e.getMessage());
+        }
     }
 
     /**

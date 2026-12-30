@@ -15,6 +15,13 @@ import cn.net.rjnetwork.xianyu.manager.virtual.task.RedeliveryTask;
 import cn.net.rjnetwork.xianyu.manager.virtual.task.ShipAckTimeoutTask;
 import cn.net.rjnetwork.xianyu.manager.task.service.ScheduledTaskService;
 import cn.net.rjnetwork.xianyu.manager.order.rate.task.AutoRateTask;
+import cn.net.rjnetwork.xianyu.manager.wallet.service.WalletSyncService;
+import cn.net.rjnetwork.xianyu.manager.notify.service.DigestService;
+import cn.net.rjnetwork.xianyu.manager.circuit.service.LogCleanupService;
+import cn.net.rjnetwork.xianyu.manager.message.service.MessageRetentionService;
+import cn.net.rjnetwork.xianyu.manager.ai.ops.AiOpsService;
+import cn.net.rjnetwork.xianyu.manager.market.task.MarketKeywordCrawlTask;
+import cn.net.rjnetwork.xianyu.manager.market.task.MarketDailyComputeTask;
 import cn.net.rjnetwork.xianyu.manager.order.rate.task.RedFlowerTask;
 import cn.net.rjnetwork.xianyu.manager.product.polish.task.PolishTask;
 import cn.net.rjnetwork.xianyu.manager.message.closenotice.task.CloseNoticeTask;
@@ -31,7 +38,6 @@ import cn.net.rjnetwork.xianyu.manager.collect.service.CollectService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.event.EventListener;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -65,6 +71,13 @@ public class ScheduledTasks {
     private final PolishTask polishTask;
     private final CloseNoticeTask closeNoticeTask;
     private final RefundMonitorService refundMonitorService;
+    private final WalletSyncService walletSyncService;
+    private final DigestService digestService;
+    private final LogCleanupService logCleanupService;
+    private final MessageRetentionService messageRetentionService;
+    private final AiOpsService aiOpsService;
+    private final MarketKeywordCrawlTask marketKeywordCrawlTask;
+    private final MarketDailyComputeTask marketDailyComputeTask;
 
     public ScheduledTasks(AccountMapper accountMapper, ProductService productService,
                           MonitorService monitorService, AccountHealthTask healthTask,
@@ -86,7 +99,14 @@ public class ScheduledTasks {
                           RedFlowerTask redFlowerTask,
                           PolishTask polishTask,
                           CloseNoticeTask closeNoticeTask,
-                          RefundMonitorService refundMonitorService) {
+                          RefundMonitorService refundMonitorService,
+                          WalletSyncService walletSyncService,
+                          DigestService digestService,
+                          LogCleanupService logCleanupService,
+                          MessageRetentionService messageRetentionService,
+                          AiOpsService aiOpsService,
+                          MarketKeywordCrawlTask marketKeywordCrawlTask,
+                          MarketDailyComputeTask marketDailyComputeTask) {
         this.accountMapper = accountMapper;
         this.productService = productService;
         this.monitorService = monitorService;
@@ -110,6 +130,13 @@ public class ScheduledTasks {
         this.polishTask = polishTask;
         this.closeNoticeTask = closeNoticeTask;
         this.refundMonitorService = refundMonitorService;
+        this.walletSyncService = walletSyncService;
+        this.digestService = digestService;
+        this.logCleanupService = logCleanupService;
+        this.messageRetentionService = messageRetentionService;
+        this.aiOpsService = aiOpsService;
+        this.marketKeywordCrawlTask = marketKeywordCrawlTask;
+        this.marketDailyComputeTask = marketDailyComputeTask;
         // B1：启动时把现有 cron 任务幂等注册到 scheduled_task 表，便于管理端启停/改 cron/查最近执行
         try { scheduledTaskService.registerDefaults(); }
         catch (Exception e) { log.warn("[B1] registerDefaults failed (non-fatal): {}", e.getMessage()); }
@@ -120,7 +147,6 @@ public class ScheduledTasks {
     /** 每 10 分钟扫描刷新计划到期 / Cookie 失效的账号，启动 Chrome 容器刷新 Cookie。
      *  默认计划为每 180 分钟强制网页保活；onlyOnExpired=1 的自定义计划仍只刷失效账号。
      */
-    @Scheduled(cron = "0 0/10 * * * *")
     public void runCookieRefresh() {
         cookiesRefreshTask.runScheduled();
     }
@@ -129,7 +155,6 @@ public class ScheduledTasks {
 
     /** 每 15 分钟轮询退款中列表，按订单发货状态分级：
      *  已发货虚拟订单自动发拒绝沟通话术 + 通知卖家点拒绝；未发货通知人工处理（拒绝会被平台判败）。 */
-    @Scheduled(cron = "0 0/15 * * * *")
     public void runRefundMonitor() {
         try {
             int handled = refundMonitorService.runMonitor();
@@ -146,7 +171,6 @@ public class ScheduledTasks {
     /** 每 15 分钟扫描登录续期计划到期 / 重试次数未耗尽的账号，走扫码/密码登录流程拿新 Cookie。
      *  触发条件：A1（浏览器刷新）+ A2（API 续期）双双失效 → 熔断器 OPEN → 启动 A3。
      */
-    @Scheduled(cron = "0 0/15 * * * *")
     public void runLoginRenew() {
         loginRenewTask.runScheduled();
     }
@@ -156,7 +180,6 @@ public class ScheduledTasks {
     /** 每 20 分钟扫描 im_token_cache 续期到期 / 失效的账号，调 MTOP pc.login.token 拿新 token；
      *  被风控 punish 则联动滑块（captchaSolver.solve）刷新 x5sec，写回缓存 + 账号 imCookieHeader。
      */
-    @Scheduled(cron = "0 0/20 * * * *")
     public void runTokenRenewal() {
         tokenRenewalTask.runScheduled();
     }
@@ -166,7 +189,6 @@ public class ScheduledTasks {
     /** 每 5 分钟扫 FAILED/SKIPPED 但未超重试上限的 virtual_ship_task，按指数退避重跑 A8 主链路。
      *  重试耗尽（retryCount >= maxRetry）则标 RETRY_EXHAUSTED 转人工介入。
      */
-    @Scheduled(cron = "0 0/5 * * * *")
     public void runRedelivery() {
         redeliveryTask.runScheduled();
     }
@@ -176,7 +198,6 @@ public class ScheduledTasks {
     /** 每天 10:00 扫已发货 N 天（autoConfirmDays）但买家未确认的订单，按 confirmReceiptMessage 模板发话术催确认。
      *  闲鱼侧 SDK 无专门「确认收货」MTOP API，走消息话术催确认（轻量可行）。
      */
-    @Scheduled(cron = "0 0 10 * * *", zone = "UTC")
     public void runConfirmReceipt() {
         confirmReceiptTask.runScheduled();
     }
@@ -186,7 +207,6 @@ public class ScheduledTasks {
     /** 每天 11:00 扫已收货 N 天（delayDays）且卖家未评的订单，按 AutoRateConfig 调 reviewOrder 评好评。
      *  话术模板支持 {itemTitle}/{buyerNick}/{accountName} 占位符替换。
      */
-    @Scheduled(cron = "0 0 11 * * *", zone = "UTC")
     public void runAutoRate() {
         autoRateTask.runScheduled();
     }
@@ -196,7 +216,6 @@ public class ScheduledTasks {
     /** 每天 09:00 给已成交订单买家送红花提信誉，每日送花上限（dailyLimit）防风控盯上。
      *  闲鱼侧送红花走 XianyuApiFacade.sendRedFlower（mtop.taobao.idlemessage.red.flower）。
      */
-    @Scheduled(cron = "0 0 9 * * *", zone = "UTC")
     public void runRedFlower() {
         redFlowerTask.runScheduled();
     }
@@ -207,7 +226,6 @@ public class ScheduledTasks {
      *  服务器时区为 UTC，17:00 UTC = 北京时间次日 01:00，落在闲鱼"一天"窗口刚开始的时段。
      *  由 ScheduledTasks 统一调度，扫账号在售商品调 editItem 触发擦亮，提升搜索排序。
      */
-    @Scheduled(cron = "0 0 17 * * *", zone = "UTC")
     public void runPolish() {
         polishTask.runScheduled();
     }
@@ -215,7 +233,6 @@ public class ScheduledTasks {
     // ======================== 定时关闭平台通知定时链路（B5） ========================
 
     /** 每小时扫账号未关闭的平台通知，调 closeNotice 逐个关闭。 */
-    @Scheduled(cron = "0 0 0/1 * * *")
     public void runCloseNotice() {
         closeNoticeTask.runScheduled();
     }
@@ -234,7 +251,6 @@ public class ScheduledTasks {
     }
 
     /** 每 30 分钟同步商品，错峰到第 5/35 分钟：避开第 0 分钟 Token 续期把 OFFLINE 恢复为 ACTIVE 的竞态。 */
-    @Scheduled(cron = "0 5/30 * * * *")
     public void autoSyncProducts() {
         log.info("[Schedule] auto-sync products start");
         List<XianyuAccount> accounts = accountMapper.selectList(scheduledIdentities());
@@ -250,7 +266,6 @@ public class ScheduledTasks {
         }
     }
 
-    @Scheduled(cron = "0 0/5 * * * *")
     public void runHealthCheck() {
         healthTask.checkAccountHealth();
     }
@@ -260,7 +275,6 @@ public class ScheduledTasks {
     /** 每 60 分钟错峰探测所有账号会话存活；频率与 token 续期（110 分钟）形成阶梯，
      *  且内部按需跳过 + 随机抖动，避免高频规律探活触发闲鱼风控。
      */
-    @Scheduled(cron = "0 0 * * * *")
     public void runSessionKeepalive() {
         try {
             sessionKeepaliveTask.runScheduled();
@@ -269,7 +283,6 @@ public class ScheduledTasks {
         }
     }
 
-    @Scheduled(cron = "0 0 * * * *")
     public void hourlyStats() {
         try {
             monitorService.invalidateCache();
@@ -282,7 +295,6 @@ public class ScheduledTasks {
     // ======================== 虚拟发货定时链路 ========================
 
     /** 每分钟扫描待发货的虚拟订单：先为已付款订单补建任务，再调 VirtualShipService.scanAndShip 自动发货 */
-    @Scheduled(cron = "0 * * * * *")
     public void autoScanVirtualShip() {
         try {
             // 兜底：订单同步解析漏建任务时，这里扫描已付款未发货的虚拟订单补建
@@ -294,7 +306,6 @@ public class ScheduledTasks {
     }
 
     /** 每 5 分钟重试 FAILED 的发货任务（最多 retry_count 上限由 service 控制） */
-    @Scheduled(cron = "0 0/5 * * * *")
     public void retryFailedShipTasks() {
         try {
             virtualShipService.retryFailedShipTasks();
@@ -308,7 +319,6 @@ public class ScheduledTasks {
      * 转出的 FAILED task 会被 retryFailedShipTasks（每 5 分钟）按指数退避重发。
      * 默认 staleSeconds=300（由 xianyu.virtual-ship.ack-stale-seconds 配置）。
      */
-    @Scheduled(cron = "0 0/2 * * * *")
     public void runShipAckTimeout() {
         try {
             shipAckTimeoutTask.runScheduled();
@@ -318,7 +328,6 @@ public class ScheduledTasks {
     }
 
     /** 每天凌晨 3 点扫描超期未确认收货的订单，自动确认（auto_confirm_days 由配置控制） */
-    @Scheduled(cron = "0 0 3 * * *", zone = "UTC")
     public void autoConfirmReceipt() {
         try {
             virtualShipService.autoConfirmReceipt();
@@ -331,7 +340,6 @@ public class ScheduledTasks {
     // ======================== 订单同步定时链路 ========================
 
     /** 每 2 分钟拉一次闲鱼订单（BOUGHT+SOLD），同步入库并触发 NEW_ORDER 通知 */
-    @Scheduled(cron = "0 0/2 * * * *")
     public void autoSyncOrders() {
         List<XianyuAccount> accounts = accountMapper.selectList(scheduledIdentities());
         for (XianyuAccount acc : accounts) {
@@ -353,7 +361,6 @@ public class ScheduledTasks {
     // ======================== 收藏同步定时链路 ========================
 
     /** 每 30 分钟同步所有账号的收藏列表 */
-    @Scheduled(cron = "0 0/30 * * * *")
     public void autoSyncCollects() {
         try {
             int count = collectService.syncAllAccounts();
@@ -364,7 +371,6 @@ public class ScheduledTasks {
     }
 
     /** 每小时:15 检查收藏/关注目标的降价与下架（收藏关注改造 2026-12） */
-    @Scheduled(cron = "0 15 * * * *")
     public void autoTrackCollects() {
         try {
             Map<String, Object> r = collectService.trackAllAccounts();
@@ -374,10 +380,54 @@ public class ScheduledTasks {
         }
     }
 
+    // ======================== 其他散落的 @Scheduled 任务接入任务中心（P2） ========================
+
+    /** 通知日报（原 DigestService @Scheduled cron 0 0 9 * * ?） */
+    public void runNotifyDigest() {
+        try { digestService.scheduledRun(); } catch (Exception e) { log.warn("[Schedule] runNotifyDigest failed: {}", e.getMessage()); }
+    }
+
+    /** 日志清理（原 LogCleanupService @Scheduled cron 0 0 3 * * ?） */
+    public void runLogCleanup() {
+        try { logCleanupService.scheduledCleanup(); } catch (Exception e) { log.warn("[Schedule] runLogCleanup failed: {}", e.getMessage()); }
+    }
+
+    /** 消息保留清理（原 MessageRetentionService @Scheduled cron 0 30 4 * * ?） */
+    public void runMessageRetention() {
+        try { messageRetentionService.scheduledCleanup(); } catch (Exception e) { log.warn("[Schedule] runMessageRetention failed: {}", e.getMessage()); }
+    }
+
+    /** AI 客服对话归档到知识库（原 AiOpsService @Scheduled cron 0 30 1 * * ?） */
+    public void runAiOpsArchive() {
+        try { aiOpsService.archiveDailyToKnowledge(); } catch (Exception e) { log.warn("[Schedule] runAiOpsArchive failed: {}", e.getMessage()); }
+    }
+
+    /** 市场关键词爬取（原 MarketKeywordCrawlTask @Scheduled 每 5 分钟） */
+    public void runMarketKeywordCrawl() {
+        try { marketKeywordCrawlTask.crawlDueKeywords(); } catch (Exception e) { log.warn("[Schedule] runMarketKeywordCrawl failed: {}", e.getMessage()); }
+    }
+
+    /** 市场每日统计（原 MarketDailyComputeTask @Scheduled cron 0 17 2 * * ?） */
+    public void runMarketDailyCompute() {
+        try { marketDailyComputeTask.computeYesterday(); } catch (Exception e) { log.warn("[Schedule] runMarketDailyCompute failed: {}", e.getMessage()); }
+    }
+
+    // ======================== 钱包定时同步链路（A11） ========================
+
+    /** 每 2 小时同步所有 ACTIVE 账号的钱包（余额/账单/绑定账户），触发低余额/大额交易通知。 */
+    public void runWalletSync() {
+        try {
+            Map<Long, WalletSyncService.SyncResult> results = walletSyncService.syncAllAccounts();
+            long ok = results.values().stream().filter(r -> r.success).count();
+            log.info("[Schedule] wallet sync done: {}/{} accounts ok", ok, results.size());
+        } catch (Exception e) {
+            log.warn("[Schedule] wallet sync failed: {}", e.getMessage());
+        }
+    }
+
     // ======================== 监控任务定时链路 ========================
 
     /** 每 30 秒扫描到期监控任务（getDueTasks），逐个执行（executeTask） */
-    @Scheduled(cron = "0/30 * * * * *")
     public void runMonitorTasks() {
         try {
             List<MonitorTask> due = monitorTaskService.getDueTasks(50);

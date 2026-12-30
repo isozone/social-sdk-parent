@@ -61,6 +61,35 @@ public class OrderSyncService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     @org.springframework.context.annotation.Lazy
     private cn.net.rjnetwork.xianyu.manager.message.service.MessageService messageService;
+    /** 虚拟发货快通道（A8）：订单同步到 PAID 时立即触发，不等每分钟定时扫描。@Lazy 避免与 VirtualShipService 循环依赖。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private cn.net.rjnetwork.xianyu.manager.virtual.service.AutoShipService autoShipService;
+    /** 买家画像（P1-4）：订单 COMPLETED/REFUNDED/CLOSED 时更新成交/丢单统计。可选注入。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private cn.net.rjnetwork.xianyu.manager.buyer.service.BuyerProfileService buyerProfileService;
+
+    /** P1-4 订单成交 → 更新买家画像（总订单数/总成交额/可信度）。buyerId 为空则跳过。 */
+    private void onBuyerProfileDeal(XianyuOrder order) {
+        if (buyerProfileService == null || order.getBuyerId() == null) return;
+        try {
+            double amount = order.getAmount() != null ? order.getAmount().doubleValue() : 0.0;
+            buyerProfileService.onDeal(order.getBuyerId(), amount);
+        } catch (Exception e) {
+            log.warn("[OrderSync] buyer profile onDeal failed for order {}: {}", order.getOrderId(), e.getMessage());
+        }
+    }
+
+    /** P1-4 订单退款/关闭 → 降低买家可信度。 */
+    private void onBuyerProfileDealLost(XianyuOrder order) {
+        if (buyerProfileService == null || order.getBuyerId() == null) return;
+        try {
+            buyerProfileService.onDealLost(order.getBuyerId());
+        } catch (Exception e) {
+            log.warn("[OrderSync] buyer profile onDealLost failed for order {}: {}", order.getOrderId(), e.getMessage());
+        }
+    }
 
     public OrderSyncService(AccountMapper accountMapper, OrderMapper orderMapper,
                             ProductMapper productMapper,
@@ -512,6 +541,20 @@ public class OrderSyncService {
                     // BOT-D1 订单付款 → 触发商品专属回复（ORDER_PAID 场景）
                     if (OrderStatusMachine.PAID.equals(mappedStatus)) {
                         triggerItemReplyOnOrder(existing, "ORDER_PAID", accountName);
+                        // A8 快通道：支付成功立即尝试发货（幂等、已到期才执行，未到期交给定时扫描兜底）
+                        if (autoShipService != null) {
+                            try {
+                                autoShipService.onPaySuccess(accountId, existing.getId(), existing.getProductId(), null);
+                            } catch (Exception e) {
+                                log.warn("[OrderSync] onPaySuccess fast-path failed for order {}: {}", existing.getOrderId(), e.getMessage());
+                            }
+                        }
+                    }
+                    // P1-4 买家画像：订单 COMPLETED → onDeal；REFUNDED/CLOSED → onDealLost
+                    if (OrderStatusMachine.COMPLETED.equals(mappedStatus)) {
+                        onBuyerProfileDeal(existing);
+                    } else if (OrderStatusMachine.REFUNDED.equals(mappedStatus) || OrderStatusMachine.CLOSED.equals(mappedStatus)) {
+                        onBuyerProfileDealLost(existing);
                     }
                 }
                 tryCreateVirtualShipTask(existing);

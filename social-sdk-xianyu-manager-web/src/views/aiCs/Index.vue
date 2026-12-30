@@ -205,14 +205,14 @@ async function submitKnowledge() {
       dialogVisible.value = false
       loadData()
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] submitKnowledge failed', e); }
 }
 
 async function deleteKnowledge(row) {
   try {
     const res = await api.delete(`/ai/cs/knowledge/${row.id}`)
     if (res.success) loadData()
-  } catch (e) {}
+  } catch (e) { console.warn('[api] deleteKnowledge failed', e); }
 }
 
 onMounted(loadData)

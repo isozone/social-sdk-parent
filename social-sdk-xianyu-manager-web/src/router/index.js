@@ -213,6 +213,12 @@ const routes = [
         meta: { title: '登录续期日志' }
       },
       {
+        path: 'logs/token-renewal',
+        name: 'TokenRenewalLogs',
+        component: () => import('@/views/logs/tokenRenewal/Index.vue'),
+        meta: { title: 'Token 续期日志' }
+      },
+      {
         path: 'delivery-rules',
         name: 'DeliveryRules',
         component: () => import('@/views/deliveryRules/Index.vue'),

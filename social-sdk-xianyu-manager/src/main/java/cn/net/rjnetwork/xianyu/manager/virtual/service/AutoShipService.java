@@ -88,6 +88,10 @@ public class AutoShipService {
     private final ApplicationEventPublisher eventPublisher;
     @org.springframework.beans.factory.annotation.Autowired
     private cn.net.rjnetwork.xianyu.manager.sdk.XianyuMtopClientFactory xianyuMtopClientFactory;
+    /** VirtualShipService：用于幂等建任务（createShipTaskIfVirtual）；@Lazy 避免循环依赖（VirtualShipService 侧已持有本服务）。 */
+    @org.springframework.beans.factory.annotation.Autowired
+    @org.springframework.context.annotation.Lazy
+    private cn.net.rjnetwork.xianyu.manager.virtual.service.VirtualShipService virtualShipService;
     /** self 代理，用于调用 REQUIRES_NEW 固化 MESSAGE_SENT 标记。 */
     private AutoShipService self;
 
@@ -799,22 +803,31 @@ public class AutoShipService {
         return job.getId();
     }
 
-    /** 供消息同步链路在收到支付事件时直接触发：建 task → 入队 → 立即跑。 */
+    /**
+     * 支付成功事件快通道（A8）：订单同步解析到 PAID 时立即触发发货，无需等每分钟定时扫描。
+     *
+     * <p>幂等与配置语义统一委托 {@code VirtualShipService#createShipTaskIfVirtual}：
+     * 已存在任务不重复建、发货延迟（delaySeconds）/账号开关/恢复保护等全部沿用任务中心的既有逻辑，
+     * 避免本方法自建 task 时绕过这些保护造成重复发货或绕过恢复模式。</p>
+     *
+     * <p>若建好的任务已到期（executeAt 为空或 <= now）且为 PENDING，则立即处理；
+     * 否则（延迟发货/恢复保护 WAIT）由定时任务 autoScanVirtualShip 兜底触发，本方法只做幂等建任务。</p>
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onPaySuccess(Long accountId, Long orderId, Long productId, String sessionId) {
-        // A provider event alone is not proof of a matching paid local order.
-        // Guarded accounts use the order sync / createShipTaskIfVirtual path.
         if (recovery.scoped(accountId)) return;
-        VirtualShipTask task = new VirtualShipTask();
-        task.setAccountId(accountId);
-        task.setOrderId(orderId);
-        task.setProductId(productId);
-        task.setStatus("PENDING");
-        task.setRetryCount(0);
-        task.setMaxRetry(5);
-        taskMapper.insert(task);
-        log.info("[A8] pay success event → enqueue ship task orderId={} productId={}", orderId, productId);
-        // 立即跑一次（链路内含延迟/规则，不会无脑发）
+        VirtualShipTask task = virtualShipService.createShipTaskIfVirtual(orderId);
+        if (task == null) {
+            log.debug("[A8] onPaySuccess: order {} not virtual-shippable (or config disabled), skip fast path", orderId);
+            return;
+        }
+        boolean due = task.getExecuteAt() == null || !task.getExecuteAt().isAfter(LocalDateTime.now());
+        if (!"PENDING".equals(task.getStatus()) || !due) {
+            log.info("[A8] onPaySuccess: order {} task {} not due yet (status={}, executeAt={}), deferred to scheduled scan",
+                    orderId, task.getId(), task.getStatus(), task.getExecuteAt());
+            return;
+        }
+        log.info("[A8] pay success fast-path → ship task {} orderId={} productId={}", task.getId(), orderId, productId);
         processShipTask(task);
     }
 

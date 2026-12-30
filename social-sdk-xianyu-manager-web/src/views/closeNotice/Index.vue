@@ -68,7 +68,7 @@ async function loadList() {
     const res = await listCloseNoticeLogs({ page: page.value, size: size.value })
     if (res.success) { rows.value = res.data.records || []; total.value = res.data.total || 0 }
     else ElMessage.error(res.message || '加载失败')
-  } catch (e) {} finally { loading.value = false }
+  } catch (e) { console.warn('[api] loadList failed', e); } finally { loading.value = false }
 }
 
 function onPage(p) { page.value = p; loadList() }
@@ -79,7 +79,7 @@ async function onRunManually() {
     const res = await runCloseNoticeManually()
     if (res.success) { ElMessage.success('批次已触发，请刷新查看'); await loadList() }
     else ElMessage.error(res.message || '触发失败')
-  } catch (e) {} finally { running.value = false }
+  } catch (e) { console.warn('[api] onRunManually failed', e); } finally { running.value = false }
 }
 
 onMounted(() => loadList())

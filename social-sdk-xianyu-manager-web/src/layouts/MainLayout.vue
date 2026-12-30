@@ -400,6 +400,7 @@ const menuGroups = [
       { path: '/app/audit', title: '审计日志', icon: 'Document' },
       { path: '/app/logs/cookies-refresh', title: 'Cookie 刷新日志', icon: 'Refresh' },
       { path: '/app/logs/login-renew', title: '登录续期日志', icon: 'Avatar' },
+      { path: '/app/logs/token-renewal', title: 'Token 续期日志', icon: 'Key' },
       { path: '/app/logs', title: '日志管理', icon: 'Document' }
     ]
   },
@@ -477,29 +478,29 @@ async function loadScenarios() {
       scenarioMap.value = {}
       ;(res.data || []).forEach(it => { scenarioMap.value[it.scenario] = it.label })
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadScenarios failed', e); }
 }
 async function loadUnread() {
   try {
     const res = await notify.unreadCount()
     if (res.success) unread.value = res.data?.unread || 0
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadUnread failed', e); }
 }
 async function loadMessages() {
   try {
     const res = await notify.listMessages({ page: 1, size: 30 })
     if (res.success) messages.value = res.data?.records || []
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadMessages failed', e); }
 }
 async function openInbox() { inboxVisible.value = true; await loadMessages() }
 async function readMsg(m) {
-  if (!m.isRead) { try { await notify.markRead(m.id); m.isRead = true; await loadUnread() } catch (e) {} }
+  if (!m.isRead) { try { await notify.markRead(m.id); m.isRead = true; await loadUnread() } catch (e) { console.warn('[api] readMsg failed', e); } }
 }
 async function readAll() {
   try {
     const res = await notify.markAllRead()
     if (res.success) { messages.value.forEach(m => { m.isRead = true }); unread.value = 0; ElMessage.success('已全部标记为已读') }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] readAll failed', e); }
 }
 
 let pollTimer = null

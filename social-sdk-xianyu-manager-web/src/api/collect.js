@@ -64,3 +64,27 @@ export function runCollectTrack(accountId) {
 export function refreshCollectFollows(accountId) {
   return api.post('/collect/follow/refresh', null, { params: { accountId } })
 }
+
+// ===== G2 期望价阈值（null 清除） =====
+export function setCollectTargetPrice(id, targetPrice) {
+  return api.post(`/collect/${id}/target-price`, null, { params: { targetPrice } })
+}
+
+// ===== G2 价格历史（曲线） =====
+export function getCollectPriceHistory(id, accountId, limit = 100) {
+  return api.get(`/collect/${id}/price-history`, { params: { accountId, limit } })
+}
+
+// ===== G4 分组标签 =====
+export function listCollectGroups(accountId) {
+  return api.get('/collect/groups', { params: { accountId } })
+}
+
+export function setCollectGroup(id, groupName) {
+  return api.post(`/collect/${id}/group`, null, { params: { groupName } })
+}
+
+// ===== G5 事件类型统计（近 days 天） =====
+export function getCollectEventStats(accountId, days = 7) {
+  return api.get('/collect/events/stats', { params: { accountId, days } })
+}

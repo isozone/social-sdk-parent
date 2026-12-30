@@ -381,7 +381,7 @@ async function loadAccounts() {
   try {
     const res = await api.get('/accounts')
     if (res.success) accounts.value = res.data
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadAccounts failed', e); }
 }
 
 async function loadSessions() {

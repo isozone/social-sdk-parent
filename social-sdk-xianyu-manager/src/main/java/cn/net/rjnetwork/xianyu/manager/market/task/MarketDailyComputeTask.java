@@ -3,7 +3,6 @@ package cn.net.rjnetwork.xianyu.manager.market.task;
 import cn.net.rjnetwork.xianyu.manager.market.service.PriceHistoryService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -19,8 +18,7 @@ public class MarketDailyComputeTask {
         this.priceHistoryService = priceHistoryService;
     }
 
-    @Scheduled(cron = "0 17 2 * * ?")
-    public void computeYesterday() {
+        public void computeYesterday() {
         logger.info("开始计算市场每日统计...");
         List<String> keywords = priceHistoryService.getTrackedKeywords();
         LocalDate yesterday = LocalDate.now().minusDays(1);

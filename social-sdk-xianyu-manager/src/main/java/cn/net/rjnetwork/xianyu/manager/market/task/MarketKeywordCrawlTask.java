@@ -4,7 +4,6 @@ import cn.net.rjnetwork.xianyu.manager.market.model.MarketKeyword;
 import cn.net.rjnetwork.xianyu.manager.market.service.MarketKeywordService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
@@ -27,8 +26,7 @@ public class MarketKeywordCrawlTask {
     /**
      * 每 5 分钟检查一次，抓取到达间隔的关键词
      */
-    @Scheduled(cron = "0 */5 * * * ?")
-    public void crawlDueKeywords() {
+        public void crawlDueKeywords() {
         List<MarketKeyword> activeKeywords = marketKeywordService.listActive();
         if (activeKeywords.isEmpty()) return;
 

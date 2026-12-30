@@ -509,7 +509,7 @@ async function saveChannel() {
     } else {
       ElMessage.error(res.message || '保存失败')
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveChannel failed', e); }
   finally { saving.value = false }
 }
 
@@ -542,7 +542,7 @@ async function sendTest() {
     const res = await notify.testChannel(testForm.id, { title: testForm.title, body: testForm.body })
     if (res.success) ElMessage.success('测试消息已发送，请检查接收端')
     else ElMessage.error(res.message || '发送失败')
-  } catch (e) {}
+  } catch (e) { console.warn('[api] sendTest failed', e); }
   finally {
     testing.value = false
     testVisible.value = false
@@ -554,7 +554,7 @@ async function removeChannel(row) {
   try {
     const res = await notify.deleteChannel(row.id)
     if (res.success) { ElMessage.success('已删除'); await loadChannels() }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] removeChannel failed', e); }
 }
 
 // ===== 模板 =====
@@ -588,7 +588,7 @@ async function saveTemplate() {
     const res = await notify.upsertTemplate(payload)
     if (res.success) { ElMessage.success('已保存'); tplVisible.value = false; await loadTemplates() }
     else ElMessage.error(res.message || '保存失败')
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveTemplate failed', e); }
   finally { saving.value = false }
 }
 
@@ -597,7 +597,7 @@ async function toggleTemplate(row, v) {
   try {
     const res = await notify.upsertTemplate({ scenario: row.scenario, titleTpl: row.titleTpl, bodyTpl: row.bodyTpl, enabled: v })
     if (res.success) { row.enabled = v; ElMessage.success('已更新') }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] toggleTemplate failed', e); }
 }
 
 async function removeTemplate(row) {
@@ -605,7 +605,7 @@ async function removeTemplate(row) {
   try {
     const res = await notify.deleteTemplate(row.id)
     if (res.success) { ElMessage.success('已删除'); await loadTemplates() }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] removeTemplate failed', e); }
 }
 
 // ===== 订阅 =====
@@ -658,7 +658,7 @@ async function saveSub() {
     const res = await fn
     if (res.success) { ElMessage.success('已保存'); subVisible.value = false; await loadSubs() }
     else ElMessage.error(res.message || '保存失败')
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveSub failed', e); }
   finally { saving.value = false }
 }
 
@@ -683,7 +683,7 @@ async function removeSub(row) {
   try {
     const res = await notify.deleteSubscription(row.id)
     if (res.success) { ElMessage.success('已删除'); await loadSubs() }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] removeSub failed', e); }
 }
 
 // ===== 日志 =====
@@ -703,7 +703,7 @@ async function loadLogs(page = 1) {
       logs.value = res.data?.records || []
       logTotal.value = res.data?.total || 0
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadLogs failed', e); }
   finally { loadingLogs.value = false }
 }
 
@@ -730,7 +730,7 @@ async function loadDigest() {
       const m = res.data.minute != null ? res.data.minute : 0
       digestTime.value = String(h).padStart(2, '0') + ':' + String(m).padStart(2, '0')
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadDigest failed', e); }
   finally { loadingDigest.value = false }
 }
 
@@ -750,7 +750,7 @@ async function saveDigest() {
     const res = await notify.saveDigestConfig(payload)
     if (res.success) ElMessage.success('已保存')
     else ElMessage.error(res.message || '保存失败')
-  } catch (e) {}
+  } catch (e) { console.warn('[api] saveDigest failed', e); }
   finally { savingDigest.value = false }
 }
 
@@ -769,7 +769,7 @@ async function sendDigestNow() {
     } else {
       ElMessage.error(res.message || '发送失败')
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] sendDigestNow failed', e); }
   finally { sendingDigest.value = false }
 }
 
@@ -782,7 +782,7 @@ async function loadScenarios() {
       scenarioMap.value = {}
       scenarios.value.forEach(s => { scenarioMap.value[s.scenario] = s.label })
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadScenarios failed', e); }
 }
 async function loadChannels() {
   loadingChannels.value = true
@@ -793,7 +793,7 @@ async function loadChannels() {
       channelMap.value = {}
       channels.value.forEach(c => { channelMap.value[c.id] = c.name })
     }
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadChannels failed', e); }
   finally { loadingChannels.value = false }
 }
 async function loadTemplates() {
@@ -801,7 +801,7 @@ async function loadTemplates() {
   try {
     const res = await notify.listTemplates()
     if (res.success) templates.value = res.data || []
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadTemplates failed', e); }
   finally { loadingTemplates.value = false }
 }
 async function loadSubs() {
@@ -809,7 +809,7 @@ async function loadSubs() {
   try {
     const res = await notify.listSubscriptions()
     if (res.success) subscriptions.value = res.data || []
-  } catch (e) {}
+  } catch (e) { console.warn('[api] loadSubs failed', e); }
   finally { loadingSubs.value = false }
 }
 
