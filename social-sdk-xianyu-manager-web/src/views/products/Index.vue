@@ -551,49 +551,8 @@
       </template>
     </el-dialog>
 
-    <!-- 闲鱼商品发货配置 -->
-    <el-dialog v-model="showXianyuDeliveryDialog" title="配置商品发货信息" width="640px" :close-on-click-modal="false">
-      <el-form label-width="120px">
-        <el-form-item label="商品">
-          <span style="font-weight: 600;">{{ xianyuDeliveryForm.title }}</span>
-        </el-form-item>
-        <el-form-item label="商品类型">
-          <el-radio-group v-model="xianyuDeliveryForm.goodsType">
-            <el-radio-button value="VIRTUAL">虚拟商品</el-radio-button>
-            <el-radio-button value="PHYSICAL">实物商品</el-radio-button>
-          </el-radio-group>
-        </el-form-item>
-        <el-form-item label="发货类型" v-if="xianyuDeliveryForm.goodsType === 'VIRTUAL'">
-          <el-select v-model="xianyuDeliveryForm.deliverType" style="width: 100%;" @change="onXianyuDeliverTypeChange">
-            <el-option label="卡密" value="CARD" />
-            <el-option label="账号" value="ACCOUNT" />
-            <el-option label="链接文本" value="LINK" />
-            <el-option label="网盘文件" value="FILE" />
-          </el-select>
-        </el-form-item>
-        <template v-if="xianyuDeliveryForm.goodsType === 'VIRTUAL' && xianyuDeliveryForm.deliverType">
-          <el-form-item label="发货链接" v-if="xianyuDeliveryForm.deliverType === 'LINK'">
-            <el-input v-model="xianyuDeliverForm.link" placeholder="https://pan.quark.cn/s/xxx" />
-          </el-form-item>
-          <el-form-item label="卡密列表" v-if="xianyuDeliveryForm.deliverType === 'CARD'">
-            <el-input v-model="xianyuDeliverForm.cardsText" type="textarea" :rows="4" placeholder="每行一条，格式：卡号|密码" />
-          </el-form-item>
-          <el-form-item label="账号列表" v-if="xianyuDeliveryForm.deliverType === 'ACCOUNT'">
-            <el-input v-model="xianyuDeliverForm.accountsText" type="textarea" :rows="4" placeholder="每行一个，格式：账号|密码|服务器" />
-          </el-form-item>
-          <el-form-item label="文件路径" v-if="xianyuDeliveryForm.deliverType === 'FILE'">
-            <el-input v-model="xianyuDeliverForm.filePath" placeholder="/data/files/xxx.zip" />
-          </el-form-item>
-          <el-form-item label="发货消息模板">
-            <el-input v-model="xianyuDeliverForm.message" type="textarea" :rows="4" placeholder="留空使用默认发货话术" />
-          </el-form-item>
-        </template>
-      </el-form>
-      <template #footer>
-        <el-button @click="showXianyuDeliveryDialog = false">取消</el-button>
-        <el-button type="primary" :loading="xianyuDeliverySaving" @click="saveXianyuDelivery">保存</el-button>
-      </template>
-    </el-dialog>
+    <!-- 闲鱼商品发货配置（已拆分为独立组件） -->
+    <XianyuDeliveryDialog ref="xianyuDeliveryRef" @saved="loadProducts" />
 
   <!-- 商品详情抽屉（已拆分为独立组件） -->
   <ProductDetailDrawer
@@ -611,6 +570,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, MagicStick, VideoPlay, Link, Plus, UploadFilled, Download, DocumentCopy, Delete, EditPen } from '@element-plus/icons-vue'
 import api from '@/api/request'
 import ProductDetailDrawer from './drawer/ProductDetailDrawer.vue'
+import XianyuDeliveryDialog from './dialogs/XianyuDeliveryDialog.vue'
 import { optimizeTitle as optimizeTitleApi, optimizeDescription as optimizeDescriptionApi, extractKeywords as extractKeywordsApi } from '@/api/ai'
 
 const products = ref([])
@@ -641,10 +601,6 @@ const filters = ref({ accountId: null, keyword: '', status: 'ON_SALE' })
 const pagination = ref({ page: 1, size: 20, total: 0 })
 const localFormRef = ref(null)
 
-const showXianyuDeliveryDialog = ref(false)
-const xianyuDeliverySaving = ref(false)
-const xianyuDeliveryForm = ref({ id: null, title: '', goodsType: 'VIRTUAL', deliverType: 'CARD', deliverContentTemplate: '' })
-const xianyuDeliverForm = reactive({ link: '', cardsText: '', accountsText: '', filePath: '', message: '' })
 
 const localForm = reactive({
   id: null,
@@ -742,81 +698,15 @@ function parseDeliverJson(str) {
   deliverForm.message = str
 }
 
+const openXianyuDelivery = (row) => xianyuDeliveryRef.value?.open(row)
+const xianyuDeliveryRef = ref(null)
+
 const isDeliveryConfigured = (row) => Boolean(row.deliverType && row.deliverContentTemplate)
 
-const onXianyuDeliverTypeChange = () => {
-  Object.assign(xianyuDeliverForm, { link: '', cardsText: '', accountsText: '', filePath: '', message: '' })
-  xianyuDeliverForm.message = deliverMessageDefaults[xianyuDeliveryForm.value.deliverType] || ''
-}
 
-const parseXianyuDeliverJson = (str) => {
-  Object.assign(xianyuDeliverForm, { link: '', cardsText: '', accountsText: '', filePath: '', message: '' })
-  if (!str) return
-  try {
-    const obj = JSON.parse(str)
-    if (obj && typeof obj === 'object' && !Array.isArray(obj) && obj.type) {
-      xianyuDeliverForm.link = obj.link || ''
-      xianyuDeliverForm.cardsText = Array.isArray(obj.cards) ? obj.cards.join('\n') : ''
-      xianyuDeliverForm.accountsText = Array.isArray(obj.accounts) ? obj.accounts.join('\n') : ''
-      xianyuDeliverForm.filePath = obj.filePath || ''
-      xianyuDeliverForm.message = obj.message || ''
-      return
-    }
-  } catch { /* fallthrough */ }
-  xianyuDeliverForm.message = str
-}
 
-const openXianyuDelivery = (row) => {
-  xianyuDeliveryForm.value = {
-    id: row.id,
-    title: row.title,
-    goodsType: row.goodsType || 'VIRTUAL',
-    deliverType: row.deliverType || 'CARD',
-    deliverContentTemplate: row.deliverContentTemplate || ''
-  }
-  parseXianyuDeliverJson(row.deliverContentTemplate || '')
-  showXianyuDeliveryDialog.value = true
-}
 
-const buildXianyuDeliverJson = () => {
-  const t = xianyuDeliveryForm.value.deliverType
-  if (!t) return ''
-  const obj = { type: t, message: xianyuDeliverForm.message || '' }
-  if (t === 'LINK') obj.link = xianyuDeliverForm.link || ''
-  else if (t === 'CARD') obj.cards = xianyuDeliverForm.cardsText.split('\n').map(s => s.trim()).filter(Boolean)
-  else if (t === 'ACCOUNT') obj.accounts = xianyuDeliverForm.accountsText.split('\n').map(s => s.trim()).filter(Boolean)
-  else if (t === 'FILE') obj.filePath = xianyuDeliverForm.filePath || ''
-  return JSON.stringify(obj)
-}
 
-const saveXianyuDelivery = async () => {
-  const isVirtual = xianyuDeliveryForm.value.goodsType === 'VIRTUAL'
-  const t = xianyuDeliveryForm.value.deliverType
-  if (isVirtual && !t) return ElMessage.warning('请选择发货类型')
-  if (isVirtual && t === 'CARD' && !xianyuDeliverForm.cardsText.trim()) return ElMessage.warning('请填写卡密列表（每行一条）')
-  if (isVirtual && t === 'ACCOUNT' && !xianyuDeliverForm.accountsText.trim()) return ElMessage.warning('请填写账号列表（每行一个）')
-  if (isVirtual && t === 'LINK' && !xianyuDeliverForm.link.trim()) return ElMessage.warning('请填写发货链接')
-  if (isVirtual && t === 'FILE' && !xianyuDeliverForm.filePath.trim()) return ElMessage.warning('请填写文件路径')
-  xianyuDeliverySaving.value = true
-  try {
-    const res = await api.put(`/products/${xianyuDeliveryForm.value.id}/virtual-ship-config`, {
-      goodsType: xianyuDeliveryForm.value.goodsType,
-      deliverType: isVirtual ? t : null,
-      deliverContentTemplate: isVirtual ? buildXianyuDeliverJson() : null
-    })
-    if (res.success) {
-      ElMessage.success('发货配置已保存')
-      showXianyuDeliveryDialog.value = false
-      await loadProducts()
-    } else {
-      ElMessage.error(res.message || '保存失败')
-    }
-  } catch (e) {
-    ElMessage.error(e?.response?.data?.message || '保存失败')
-  } finally {
-    xianyuDeliverySaving.value = false
-  }
-}
 
 const batchForm = reactive({
   partialSuccess: true,
