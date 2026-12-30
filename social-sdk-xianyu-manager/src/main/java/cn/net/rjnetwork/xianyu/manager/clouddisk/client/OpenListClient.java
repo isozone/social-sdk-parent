@@ -273,6 +273,52 @@ public class OpenListClient {
         return get("/api/admin/driver/info?driver=" + URLEncoder.encode(driverName, "UTF-8"));
     }
 
+    // ============== 存储挂载（分页 / 详情 / 重载 / 全量驱动） ==============
+
+    /**
+     * GET /api/admin/storage/list — 分页获取挂载，保留 OpenList 的 total 便于后台翻页
+     */
+    public String listStoragesPaged(int page, int perPage, String orderby,
+                                    String orderDirection, String searchName,
+                                    String searchDriver) throws IOException {
+        StringBuilder q = new StringBuilder("/api/admin/storage/list?page=").append(page)
+            .append("&per_page=").append(perPage);
+        q.append("&orderby=").append(enc(orderby == null || orderby.isEmpty() ? "order" : orderby));
+        q.append("&order_direction=").append(enc(orderDirection == null || orderDirection.isEmpty() ? "ASC" : orderDirection));
+        q.append("&search_name=").append(enc(searchName == null ? "" : searchName));
+        q.append("&search_driver=").append(enc(searchDriver == null ? "" : searchDriver));
+        return get(q.toString());
+    }
+
+    /**
+     * GET /api/admin/storage/get?id=xxx — 单个挂载详情（编辑前取原始 config/other）
+     */
+    public String getStorage(long id) throws IOException {
+        return get("/api/admin/storage/get?id=" + id);
+    }
+
+    /**
+     * POST /api/admin/storage/load_all — 重新加载全部存储挂载
+     */
+    public String loadAllStorages() throws IOException {
+        return post("/api/admin/storage/load_all");
+    }
+
+    /**
+     * GET /api/admin/driver/list — OpenList 实际支持的全部驱动名
+     */
+    public String listAllDrivers() throws IOException {
+        return get("/api/admin/driver/list");
+    }
+
+    private static String enc(String v) {
+        try {
+            return URLEncoder.encode(v, "UTF-8");
+        } catch (java.io.UnsupportedEncodingException e) {
+            return "";
+        }
+    }
+
     // ============== HTTP 底层 ==============
 
     private String get(String endpoint) throws IOException {

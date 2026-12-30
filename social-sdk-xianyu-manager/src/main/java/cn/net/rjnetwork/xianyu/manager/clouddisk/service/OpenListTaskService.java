@@ -322,7 +322,55 @@ public class OpenListTaskService {
     /**
      * 从日志行中抓取 OpenList 自动生成的初始账号密码。
      */
+    private static final String ALLOWED_USER_CHARS =
+        "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_@-";
+
+    /**
+     * 取 key 后面紧跟的值（key 与值之间允许空格 + : 或 = + 空格）。
+     * <p>刻意不使用正则：Pattern 编译在栈空间较小的线程上会抛
+     * {@code Stack overflow during pattern compilation}，
+     * 而安装流程读日志的线程栈不确定，因此这里用字符扫描实现。</p>
+     */
+    private static String valueAfterKey(String line, String key) {
+        if (line == null || key == null) return null;
+        String lower = line.toLowerCase();
+        int from = 0;
+        while (true) {
+            int i = lower.indexOf(key, from);
+            if (i < 0) return null;
+            int j = i + key.length();
+            while (j < line.length() && (line.charAt(j) == ' ' || line.charAt(j) == '\t')) j++;
+            if (j < line.length() && (line.charAt(j) == ':' || line.charAt(j) == '=')) {
+                j++;
+                while (j < line.length() && (line.charAt(j) == ' ' || line.charAt(j) == '\t')) j++;
+                int start = j;
+                while (j < line.length() && !Character.isWhitespace(line.charAt(j))) j++;
+                if (j > start) return line.substring(start, j);
+            }
+            from = i + key.length();
+        }
+    }
+
+    private static String keepOnly(String value, String allowed) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (allowed.indexOf(ch) >= 0) sb.append(ch);
+        }
+        return sb.toString();
+    }
+
+    private static String dropOnly(String value, String banned) {
+        StringBuilder sb = new StringBuilder(value.length());
+        for (int i = 0; i < value.length(); i++) {
+            char ch = value.charAt(i);
+            if (banned.indexOf(ch) < 0) sb.append(ch);
+        }
+        return sb.toString();
+    }
+
     private void captureInitialCreds(String line) {
+
         if (initialCredsCaptured || line == null) return;
         String lower = line.toLowerCase();
         if (!lower.contains("username") && !lower.contains("password")) return;
@@ -330,23 +378,19 @@ public class OpenListTaskService {
         String username = null;
         String password = null;
 
-        java.util.regex.Pattern uPat = java.util.regex.Pattern.compile(
-            "(?:username|user)\\s*[:=]\\s*(\\S+)", java.util.regex.Pattern.CASE_INSENSITIVE);
-        java.util.regex.Pattern pPat = java.util.regex.Pattern.compile(
-            "(?:password|passwd)\\s*[:=]\\s*(\\S+)", java.util.regex.Pattern.CASE_INSENSITIVE);
-        java.util.regex.Matcher uMat = uPat.matcher(line);
-        java.util.regex.Matcher pMat = pPat.matcher(line);
-        if (uMat.find()) username = uMat.group(1).replaceAll("[^a-zA-Z0-9_@-]", "");
-        if (pMat.find()) password = pMat.group(1).replaceAll("[,;\"']", "");
+        String uRaw = valueAfterKey(line, "username");
+        if (uRaw == null) uRaw = valueAfterKey(line, "user");
+        String pRaw = valueAfterKey(line, "password");
+        if (pRaw == null) pRaw = valueAfterKey(line, "passwd");
+        if (uRaw != null) username = keepOnly(uRaw, ALLOWED_USER_CHARS);
+        if (pRaw != null) password = dropOnly(pRaw, ",;\"'");
 
         if (username == null && lower.contains("admin user has been initialized")) {
-            java.util.regex.Pattern altPat = java.util.regex.Pattern.compile(
-                "admin user has been initialized.*?username[:=\\s]+([^\\s,;]+).*?password[:=\\s]+([^\\s,;]+)",
-                java.util.regex.Pattern.CASE_INSENSITIVE);
-            java.util.regex.Matcher altMat = altPat.matcher(line);
-            if (altMat.find()) {
-                username = altMat.group(1);
-                password = altMat.group(2);
+            String altUser = valueAfterKey(line, "username");
+            String altPass = valueAfterKey(line, "password");
+            if (altUser != null && altPass != null) {
+                username = altUser;
+                password = altPass;
             }
         }
 

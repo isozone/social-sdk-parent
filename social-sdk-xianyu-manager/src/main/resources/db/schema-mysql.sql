@@ -364,6 +364,25 @@ CREATE INDEX idx_audit_log_action ON audit_log(action);
 CREATE INDEX idx_xianyu_wallet_account ON xianyu_wallet(account_id);
 CREATE INDEX idx_xianyu_wallet_transaction_account ON xianyu_wallet_transaction(account_id);
 CREATE INDEX idx_xianyu_collect_account ON xianyu_collect(account_id);
+CREATE INDEX idx_xianyu_collect_account_status ON xianyu_collect(account_id, target_status);
+CREATE INDEX idx_xianyu_collect_account_track ON xianyu_collect(account_id, track_enabled, target_type);
+
+CREATE TABLE IF NOT EXISTS xianyu_collect_event (
+    id BIGINT AUTO_INCREMENT PRIMARY KEY,
+    account_id BIGINT NOT NULL,
+    collect_id BIGINT,
+    target_type VARCHAR(16),
+    target_id VARCHAR(64),
+    target_name VARCHAR(256),
+    event_type VARCHAR(32) NOT NULL,
+    old_value VARCHAR(128),
+    new_value VARCHAR(128),
+    message VARCHAR(512),
+    notified INTEGER DEFAULT 0,
+    created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+CREATE INDEX idx_xianyu_collect_event_account ON xianyu_collect_event(account_id, created_at);
+CREATE INDEX idx_xianyu_collect_event_type ON xianyu_collect_event(account_id, event_type, created_at);
 
 -- ======================== AI 模块 ========================
 

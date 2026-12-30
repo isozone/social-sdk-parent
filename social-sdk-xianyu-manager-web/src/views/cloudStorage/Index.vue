@@ -134,33 +134,75 @@
 
       <!-- ============ 3. 存储挂载 ============ -->
       <el-tab-pane label="存储挂载" name="storages">
-        <section class="cs-panel">
-          <div class="cs-head2">
-            <div class="cs-panel-title">已挂载存储</div>
-            <el-button size="small" :loading="storageLoading" @click="loadStorages">刷新</el-button>
-          </div>
-          <el-table :data="storages" v-loading="storageLoading" max-height="420">
-            <template #empty><el-empty description="暂无挂载，可先通过 OpenList 自身界面添加" :image-size="60" /></template>
-            <el-table-column prop="mount_path" label="挂载路径" min-width="150" />
-            <el-table-column prop="driver" label="驱动" width="140" />
-            <el-table-column label="状态" width="110">
-              <template #default="{ row }">
-                <el-tag :type="row.enabled === false ? 'info' : 'success'" size="small">
-                  {{ row.enabled === false ? '已停用' : '已启用' }}
-                </el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="order" label="排序" width="90" />
-            <el-table-column label="操作" width="230" fixed="right">
-              <template #default="{ row }">
-                <el-button size="small" @click="enterDir(row.mount_path)">进入</el-button>
-                <el-button size="small" @click="toggleStorage(row)">{{ row.enabled === false ? '启用' : '停用' }}</el-button>
-                <el-button size="small" type="danger" @click="removeStorage(row)">删除</el-button>
-              </template>
-            </el-table-column>
-          </el-table>
-        </section>
+        <div class="toolbar">
+          <el-button type="primary" size="small" @click="openCreate">新增挂载</el-button>
+          <el-button size="small" :loading="loadingAll" @click="reloadAll">重载全部挂载</el-button>
+          <el-input v-model="storageFilter.name" size="small" placeholder="按挂载路径搜索" clearable style="width:180px" @keyup.enter="storagePage=1;loadStorages()" />
+          <el-input v-model="storageFilter.driver" size="small" placeholder="按驱动搜索" clearable style="width:150px" @keyup.enter="storagePage=1;loadStorages()" />
+          <el-button size="small" :loading="storageLoading" @click="loadStorages">查询</el-button>
+          <span class="hint-inline">共 {{ storageTotal }} 个挂载</span>
+        </div>
+
+        <el-table :data="storages" v-loading="storageLoading" size="small" max-height="440">
+          <el-table-column prop="id" label="ID" width="70" />
+          <el-table-column prop="driver" label="驱动" min-width="130" />
+          <el-table-column prop="mount_path" label="挂载路径" min-width="160" show-overflow-tooltip />
+          <el-table-column prop="order" label="排序" width="72" />
+          <el-table-column label="状态" width="96">
+            <template #default="{ row }">
+              <el-tag size="small" :type="isDisabled(row) ? 'info' : 'success'">{{ isDisabled(row) ? '已停用' : '已启用' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="连通性" width="104">
+            <template #default="{ row }">
+              <el-tag v-if="row.status" size="small" :type="row.status === 'work' ? 'success' : 'warning'">{{ row.status === 'work' ? '正常' : row.status }}</el-tag>
+              <span v-else class="muted">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="230" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" size="small" @click="enterMount(row)">进入</el-button>
+              <el-button link type="primary" size="small" @click="openEdit(row)">编辑</el-button>
+              <el-button link size="small" @click="toggleStorage(row)">{{ isDisabled(row) ? '启用' : '停用' }}</el-button>
+              <el-button link type="danger" size="small" @click="removeStorage(row)">删除</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+
+        <el-pagination v-if="storageTotal > storagePerPage" class="pager" layout="prev, pager, next, total, sizes"
+          :total="storageTotal" v-model:current-page="storagePage" v-model:page-size="storagePerPage"
+          :page-sizes="[10,20,50,100]" size="small" @current-change="loadStorages" @size-change="storagePage=1;loadStorages()" />
       </el-tab-pane>
+
+      <!-- 挂载编辑弹窗：字段由 OpenList driver schema 动态生成 -->
+      <el-dialog v-model="storageDialog" :title="storageForm.id ? '编辑挂载 #' + storageForm.id : '新增挂载'" width="720px" top="6vh">
+        <div v-loading="schemaLoading">
+          <el-form label-width="190px" label-position="right" size="small">
+            <el-form-item label="驱动" required>
+              <el-select v-model="storageForm.driver" filterable :disabled="!!storageForm.id" style="width:280px" @change="onDriverChange">
+                <el-option v-for="d in driverNames" :key="d" :label="d" :value="d" />
+              </el-select>
+            </el-form-item>
+            <el-form-item v-for="f in schemaFields" :key="f.name" :label="f.label">
+              <el-input v-if="f.type === 'password'" v-model="storageForm.values[f.name]" show-password :placeholder="f.default || ''" />
+              <el-input v-else-if="f.type === 'text'" v-model="storageForm.values[f.name]" type="textarea" :rows="2" :placeholder="f.default || ''" />
+              <el-input v-else-if="f.type === 'number'" v-model="storageForm.values[f.name]" :placeholder="f.default || ''" />
+              <el-select v-else-if="f.type === 'select'" v-model="storageForm.values[f.name]" clearable :placeholder="f.default || ''">
+                <el-option v-for="o in f.options" :key="o" :label="o" :value="o" />
+              </el-select>
+              <el-switch v-else-if="f.type === 'bool'" v-model="storageForm.values[f.name]" />
+              <el-input v-else v-model="storageForm.values[f.name]" :placeholder="f.default || ''" />
+              <div v-if="f.help" class="field-help">{{ f.help }}</div>
+              <div v-if="f.required && isEmptyVal(storageForm.values[f.name])" class="field-warn">此项为必填</div>
+            </el-form-item>
+            <el-form-item label="启用"><el-switch v-model="storageForm.disabled" :active-value="false" :inactive-value="true" /></el-form-item>
+          </el-form>
+        </div>
+        <template #footer>
+          <el-button size="small" @click="storageDialog = false">取消</el-button>
+          <el-button size="small" type="primary" :loading="savingStorage" @click="saveStorage">保存</el-button>
+        </template>
+      </el-dialog>
     </el-tabs>
   </div>
 </template>
@@ -173,6 +215,8 @@ import PagedTable from '@/components/PagedTable.vue'
 import {
   getOpenListStatus, installOpenList, startOpenList, stopOpenList, restartOpenList,
   getOpenListProgress, listStorages, deleteStorage, enableStorage, disableStorage,
+  listOpenListStoragesPaged, getOpenListStorage, loadAllOpenListStorages,
+  listAllOpenListDrivers, getOpenListDriverSchema, createOpenListStorage, updateOpenListStorage,
   listOpenListFiles, uploadOpenListFile, deleteOpenListFile,
   openListMkdir, openListRename, openListRawUrl, openListDownloadUrl
 } from '@/api/openList'
@@ -337,33 +381,206 @@ async function onUpload(e) {
   loadFiles()
 }
 
+const storagePage = ref(1)
+const storagePerPage = ref(20)
+const storageTotal = ref(0)
+const storageFilter = reactive({ name: '', driver: '' })
+const loadingAll = ref(false)
+const driverNames = ref([])
+const schemaFields = ref([])
+const schemaLoading = ref(false)
+const storageDialog = ref(false)
+const savingStorage = ref(false)
+const storageForm = reactive({ id: null, driver: '', disabled: true, values: {} })
+
+const COMMON_TOP = ['mount_path', 'order']
+
+function isDisabled(row) {
+  if (typeof row.disabled === 'boolean') return row.disabled
+  if (typeof row.enabled === 'boolean') return !row.enabled
+  return String(row.disabled ?? '').toLowerCase() === 'true'
+}
+function isEmptyVal(v) { return v === '' || v === null || v === undefined }
+
+function unwrap(res) {
+  // 后端 ApiResponse + OpenList 自身 code 双层包装
+  const outer = res?.data ?? res
+  if (typeof outer === 'string') {
+    try { return JSON.parse(outer) } catch { return null }
+  }
+  return outer
+}
+
 async function loadStorages() {
   storageLoading.value = true
   try {
-    const r = await listStorages()
-    const raw = typeof r.data === 'string' ? JSON.parse(r.data) : r.data
-    const inner = raw?.data ?? raw
-    storages.value = Array.isArray(inner) ? inner : (inner?.content || [])
-  } catch (e) {
-    storages.value = []
+    const raw = unwrap(await listOpenListStoragesPaged({
+      page: storagePage.value, perPage: storagePerPage.value,
+      searchName: storageFilter.name, searchDriver: storageFilter.driver
+    }))
+    const dd = raw?.data || {}
+    storages.value = Array.isArray(dd.content) ? dd.content : []
+    storageTotal.value = Number(dd.total || 0)
+  } catch (err) {
+    ElMessage.error('读取挂载列表失败：' + (err?.message || err))
+    storages.value = []; storageTotal.value = 0
   } finally { storageLoading.value = false }
 }
 
+async function reloadAll() {
+  loadingAll.value = true
+  const r = unwrap(await loadAllOpenListStorages().catch((e) => ({ message: e?.message })))
+  loadingAll.value = false
+  r?.code === 200 || r?.success !== false ? ElMessage.success('已重载全部挂载') : ElMessage.error(r?.message || '重载失败')
+}
+
+function parseSchema(data) {
+  if (!data) return []
+  const groups = Array.isArray(data) ? [data] : [data.common, data.additional]
+  const out = []
+  for (const list of groups) {
+    if (!Array.isArray(list)) continue
+    for (const it of list) {
+      const name = it.name || it.key
+      if (!name) continue
+      let options = []
+      if (Array.isArray(it.options)) options = it.options
+      else if (typeof it.options === 'string' && it.options.trim()) options = it.options.split(',').map((x) => x.trim()).filter(Boolean)
+      out.push({
+        name,
+        label: it.label || name,
+        type: (it.type || 'string').toLowerCase(),
+        required: !!it.required,
+        default: it.default === undefined || it.default === null ? '' : String(it.default),
+        help: it.help || '',
+        options
+      })
+    }
+  }
+  return out
+}
+
+async function ensureDrivers() {
+  if (driverNames.value.length) return
+  try {
+    const raw = unwrap(await listAllOpenListDrivers())
+    const dd = raw?.data
+    driverNames.value = Array.isArray(dd) ? dd.slice().sort() : Object.keys(dd || {}).sort()
+  } catch (e) {
+    ElMessage.warning('驱动列表获取失败，可先点「刷新」重试：' + (e?.message || e))
+  }
+}
+
+function castDefault(f) {
+  if (f.type === 'bool') return f.default === 'true'
+  return f.default ?? ''
+}
+
+async function loadSchema(driver) {
+  schemaFields.value = []
+  if (!driver) return
+  schemaLoading.value = true
+  try {
+    const raw = unwrap(await getOpenListDriverSchema(driver))
+    const fields = parseSchema(raw?.data)
+    schemaFields.value = fields
+    for (const f of fields) {
+      if (!(f.name in storageForm.values)) storageForm.values[f.name] = castDefault(f)
+    }
+  } catch (e) {
+    ElMessage.error('驱动配置项加载失败：' + (e?.message || e))
+  } finally { schemaLoading.value = false }
+}
+
+async function onDriverChange(d) { await loadSchema(d) }
+
+async function openCreate() {
+  storageForm.id = null
+  storageForm.driver = ''
+  storageForm.disabled = true
+  storageForm.values = {}
+  schemaFields.value = []
+  storageDialog.value = true
+  await ensureDrivers()
+}
+
+async function openEdit(row) {
+  storageForm.id = row.id
+  storageForm.driver = row.driver
+  storageForm.disabled = isDisabled(row)
+  storageForm.values = {}
+  storageDialog.value = true
+  await ensureDrivers()
+  await loadSchema(row.driver)
+  let detail = row
+  try {
+    const raw = unwrap(await getOpenListStorage(row.id))
+    if (raw?.data) detail = raw.data
+  } catch (e) { /* 详情失败则退回列表行 */ }
+  const addition = detail.addition || detail.config || {}
+  const merged = typeof addition === 'string' ? (() => { try { return JSON.parse(addition) } catch { return {} } })() : addition
+  for (const f of schemaFields.value) {
+    if (COMMON_TOP.includes(f.name)) {
+      storageForm.values[f.name] = f.name === 'order' ? String(detail.order ?? 0) : String(detail.mount_path ?? '')
+    } else if (f.name in merged) {
+      storageForm.values[f.name] = f.type === 'bool' ? String(merged[f.name]) === 'true' : merged[f.name]
+    } else if (f.name in detail) {
+      storageForm.values[f.name] = f.type === 'bool' ? String(detail[f.name]) === 'true' : detail[f.name]
+    } else {
+      storageForm.values[f.name] = castDefault(f)
+    }
+  }
+}
+
+async function saveStorage() {
+  const missing = schemaFields.value.filter((f) => f.required && isEmptyVal(storageForm.values[f.name]))
+  if (missing.length) return ElMessage.error('请填写必填项：' + missing.map((m) => m.label).join('、'))
+  const config = {}
+  for (const f of schemaFields.value) {
+    if (COMMON_TOP.includes(f.name)) continue
+    const v = storageForm.values[f.name]
+    config[f.name] = f.type === 'number' && v !== '' && !isNaN(Number(v)) ? Number(v) : v
+  }
+  const body = {
+    mount_path: storageForm.values.mount_path || '',
+    order: Number(storageForm.values.order || 0),
+    driver: storageForm.driver,
+    disabled: storageForm.disabled,
+    config
+  }
+  if (storageForm.id) body.id = storageForm.id
+  savingStorage.value = true
+  try {
+    const raw = unwrap(storageForm.id ? await updateOpenListStorage(body) : await createOpenListStorage(body))
+    const code = raw?.code
+    if (code !== undefined && code !== 200) return ElMessage.error(raw?.message || '保存失败')
+    ElMessage.success(storageForm.id ? '挂载已更新' : '挂载已添加')
+    storageDialog.value = false
+    await loadStorages()
+  } catch (e) {
+    ElMessage.error('保存失败：' + (e?.message || e))
+  } finally { savingStorage.value = false }
+}
+
+function enterMount(row) {
+  mainTab.value = 'files'
+  currentPath.value = row.mount_path || '/'
+  filePage.value = 1
+  loadFiles()
+}
+
 async function toggleStorage(row) {
-  const fn = row.enabled === false ? enableStorage : disableStorage
-  const r = await fn(row.id)
-  r?.success === false ? ElMessage.error(r.message) : (ElMessage.success('已切换'), loadStorages())
+  const fn = isDisabled(row) ? enableStorage : disableStorage
+  const r = unwrap(await fn(row.id).catch((e) => ({ message: e?.message })))
+  r?.code !== undefined && r.code !== 200 ? ElMessage.error(r.message || '切换失败') : (ElMessage.success('已切换'), loadStorages())
 }
 
 async function removeStorage(row) {
-  try { await ElMessageBox.confirm(`删除挂载 ${row.mount_path}？`, '确认', { type: 'warning' }) } catch { return }
-  const r = await deleteStorage(row.id)
-  r?.success === false ? ElMessage.error(r.message) : (ElMessage.success('已删除'), loadStorages())
-}
-
-async function prompt(message, def = '') {
-  try { const { value } = await ElMessageBox.prompt(message, '输入', { inputValue: def }); return value }
-  catch { return null }
+  try {
+    await ElMessageBox.confirm(`删除挂载 ${row.mount_path}？该操作不影响源数据。`, '确认删除', { type: 'warning' })
+  } catch { return }
+  const r = unwrap(await deleteStorage(row.id).catch((e) => ({ message: e?.message })))
+  r?.code !== undefined && r.code !== 200 ? ElMessage.error(r.message || '删除失败') : (ElMessage.success('已删除'), loadStorages())
 }
 
 onMounted(() => { loadStatus(); loadStorages(); loadFiles() })
@@ -390,4 +607,11 @@ onBeforeUnmount(() => { if (poll) clearInterval(poll) })
 .cs-cred { display: inline-flex; align-items: center; gap: var(--space-1); }
 .cs-panel-title { font-size: 14px; font-weight: 600; color: var(--text-1); }
 .mono { font-family: var(--font-mono, ui-monospace, monospace); font-size: 13px; }
+
+.toolbar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.pager { margin-top: 10px; justify-content: flex-end; }
+.hint-inline { color: var(--text-3, #888); font-size: 12px; }
+.muted { color: var(--text-3, #888); }
+.field-help { color: var(--text-3, #888); font-size: 12px; line-height: 1.5; }
+.field-warn { color: var(--el-color-danger, #f56c6c); font-size: 12px; }
 </style>

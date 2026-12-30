@@ -29,3 +29,38 @@ export function searchCollectItems(accountId, keyword) {
 export function lookupCollectTarget(accountId, targetType, targetId) {
   return api.get('/collect/lookup', { params: { accountId, targetType, targetId } })
 }
+
+// ===== 收藏统计 =====
+export function getCollectStats(accountId) {
+  return api.get('/collect/stats', { params: { accountId } })
+}
+
+// ===== 收藏变动记录 =====
+export function listCollectEvents(params) {
+  return api.get('/collect/events', { params })
+}
+
+// ===== 开关降价/下架跟踪 =====
+export function setCollectTrack(id, enabled) {
+  return api.post(`/collect/${id}/track`, null, { params: { enabled } })
+}
+
+// ===== 批量开关跟踪 =====
+export function batchTrackCollects(ids, enabled) {
+  return api.post('/collect/batch-track', { ids, enabled })
+}
+
+// ===== 批量删除收藏 =====
+export function batchDeleteCollects(ids) {
+  return api.post('/collect/batch-delete', { ids })
+}
+
+// ===== 立即执行一次跟踪检查 =====
+export function runCollectTrack(accountId) {
+  return api.post('/collect/track/run', null, { params: { accountId } })
+}
+
+// ===== 刷新关注状态 =====
+export function refreshCollectFollows(accountId) {
+  return api.post('/collect/follow/refresh', null, { params: { accountId } })
+}

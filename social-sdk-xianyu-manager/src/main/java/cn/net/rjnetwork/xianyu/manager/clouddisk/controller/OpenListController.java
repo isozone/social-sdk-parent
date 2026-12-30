@@ -191,6 +191,60 @@ public class OpenListController {
     /**
      * GET /api/cloud-storage/openlist/drivers — 获取驱动信息
      */
+    /**
+     * GET /api/cloud-storage/openlist/storages/list — 挂载分页列表（透传 OpenList 的 content + total）
+     */
+    @GetMapping("/storages/list")
+    public ApiResponse<String> listStoragesPage(@RequestParam(defaultValue = "1") int page,
+                                                @RequestParam(defaultValue = "20") int perPage,
+                                                @RequestParam(required = false) String orderby,
+                                                @RequestParam(required = false) String orderDirection,
+                                                @RequestParam(required = false) String searchName,
+                                                @RequestParam(required = false) String searchDriver) {
+        try {
+            return ApiResponse.ok(openListClient.listStoragesPaged(
+                page, perPage, orderby, orderDirection, searchName, searchDriver));
+        } catch (IOException e) {
+            return ApiResponse.error("获取挂载列表失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * GET /api/cloud-storage/openlist/storages/detail — 单个挂载详情
+     */
+    @GetMapping("/storages/detail")
+    public ApiResponse<String> getStorageDetail(@RequestParam long id) {
+        try {
+            return ApiResponse.ok(openListClient.getStorage(id));
+        } catch (IOException e) {
+            return ApiResponse.error("获取挂载详情失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * POST /api/cloud-storage/openlist/storages/load-all — 重新加载全部挂载
+     */
+    @PostMapping("/storages/load-all")
+    public ApiResponse<String> loadAllStorages() {
+        try {
+            return ApiResponse.ok(openListClient.loadAllStorages());
+        } catch (IOException e) {
+            return ApiResponse.error("重载挂载失败: " + e.getMessage());
+        }
+    }
+
+    /**
+     * GET /api/cloud-storage/openlist/drivers/remote — OpenList 实际支持的全部驱动
+     */
+    @GetMapping("/drivers/remote")
+    public ApiResponse<String> listRemoteDrivers() {
+        try {
+            return ApiResponse.ok(openListClient.listAllDrivers());
+        } catch (IOException e) {
+            return ApiResponse.error("获取驱动列表失败: " + e.getMessage());
+        }
+    }
+
     @GetMapping("/drivers")
     public ApiResponse<String> getDriverInfo(@RequestParam String driver) {
         try {

@@ -1,75 +1,290 @@
 <template>
-  <div class="page-root">
-    <el-card shadow="never">
+  <div class="page-root noflex">
+    <el-card style="margin: 0;">
       <!-- 卡片头 -->
       <div class="card-head">
         <div class="card-head-left">
           <div class="card-chip chip-green"><el-icon><Star /></el-icon></div>
           <div class="card-head-text">
             <div class="card-title">收藏关注</div>
-            <div class="card-sub">同步、管理与维护闲鱼商品 / 用户 / 店铺收藏列表</div>
+            <div class="card-sub">管理闲鱼商品收藏、用户/店铺关注、降价监控与变动记录</div>
           </div>
         </div>
         <div class="toolbar-right">
-          <el-button type="primary" size="small" :loading="syncing" :disabled="!selectedAccountId" @click="handleSync">
-            <el-icon><Refresh /></el-icon> 同步闲鱼收藏
-          </el-button>
-          <el-button type="success" size="small" @click="handleOpenAddDialog">
-            <el-icon><Plus /></el-icon> 添加收藏
-          </el-button>
+          <el-select v-model="selectedAccountId" @change="onAccountChange" placeholder="选择账号" style="width: 200px;">
+            <el-option v-for="a in accounts" :key="a.id" :label="a.accountName" :value="a.id" />
+          </el-select>
         </div>
       </div>
 
-      <!-- 筛选工具栏 -->
-      <div class="page-toolbar">
-        <div class="toolbar-left">
-          <el-form :inline="true" :model="filterState" class="filter-bar">
-            <el-form-item label="账号">
-              <el-select v-model="selectedAccountId" @change="loadCollects" placeholder="选择账号" style="width: 200px;">
-                <el-option v-for="a in accounts" :key="a.id" :label="a.accountName" :value="a.id" />
-              </el-select>
-            </el-form-item>
-            <el-form-item label="类型">
-              <el-select v-model="selectedType" @change="loadCollects" placeholder="全部" style="width: 120px;" clearable>
-                <el-option label="全部" value="" />
-                <el-option label="商品" value="ITEM" />
-                <el-option label="用户" value="USER" />
-                <el-option label="店铺" value="SHOP" />
-              </el-select>
-            </el-form-item>
-          </el-form>
+      <el-tabs v-model="activeTab" @tab-change="onTabChange" class="collect-tabs">
+        <el-tab-pane label="收藏商品" name="items" />
+        <el-tab-pane label="我的关注" name="follows" />
+        <el-tab-pane label="降价监控" name="tracking" />
+        <el-tab-pane label="变动记录" name="events" />
+      </el-tabs>
+
+      <!-- ============ 收藏商品 ============ -->
+      <div v-show="activeTab === 'items'">
+        <div class="page-toolbar">
+          <div class="toolbar-left">
+            <el-form inline @submit.prevent>
+              <el-form-item label="状态">
+                <el-select v-model="itemFilter.status" clearable placeholder="全部状态" style="width: 120px;" @change="handleSearchItems">
+                  <el-option label="在售" value="ON_SALE" />
+                  <el-option label="已下架" value="OFF_SALE" />
+                  <el-option label="已售出" value="SOLD" />
+                  <el-option label="已删除" value="DELETED" />
+                  <el-option label="未知" value="UNKNOWN" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="跟踪">
+                <el-select v-model="itemFilter.trackEnabled" placeholder="全部" style="width: 100px;" @change="handleSearchItems">
+                  <el-option label="全部" value="" />
+                  <el-option label="已开启" value="true" />
+                  <el-option label="已关闭" value="false" />
+                </el-select>
+              </el-form-item>
+              <el-form-item label="关键词">
+                <el-input v-model="itemFilter.keyword" placeholder="名称/ID，回车搜索" clearable style="width: 200px;" @keyup.enter="handleSearchItems" @clear="handleSearchItems" />
+              </el-form-item>
+            </el-form>
+          </div>
+          <div class="toolbar-right">
+            <el-button type="primary" size="small" :loading="syncing" :disabled="!selectedAccountId" @click="handleSync">
+              <el-icon><Refresh /></el-icon> 同步闲鱼收藏
+            </el-button>
+            <el-button type="success" size="small" @click="handleOpenAddDialog">
+              <el-icon><Plus /></el-icon> 添加收藏
+            </el-button>
+            <el-button type="danger" size="small" :disabled="!selectedItems.length" :loading="batchDeleting" @click="handleBatchDelete">批量删除</el-button>
+            <el-button size="small" :disabled="!selectedItems.length" :loading="batchTracking" @click="handleBatchTrack(true)">批量开启跟踪</el-button>
+            <el-button size="small" :disabled="!selectedItems.length" :loading="batchTracking" @click="handleBatchTrack(false)">批量关闭跟踪</el-button>
+          </div>
         </div>
+
+        <PagedTable
+          v-model:page="itemsPage" v-model:pageSize="itemsSize"
+          :rows="items" :loading="itemsLoading" :total="itemsTotal"
+          :page-sizes="[20, 50, 100]" height="420" empty-text="暂无商品收藏"
+          @page-change="loadItems" @size-change="onItemsSize"
+          @selection-change="rows => selectedItems = rows"
+        >
+          <el-table-column type="selection" width="45" />
+          <el-table-column label="封面" width="70">
+            <template #default="{ row }">
+              <el-image v-if="row.targetImage" :src="row.targetImage" style="width:48px;height:48px;border-radius:8px;" fit="cover" />
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="商品" min-width="220" show-overflow-tooltip>
+            <template #default="{ row }">
+              <a class="item-link" @click.prevent="openItem(row)">{{ row.targetName || row.targetId }}</a>
+            </template>
+          </el-table-column>
+          <el-table-column label="现价" width="90">
+            <template #default="{ row }">{{ formatPrice(row.currentPrice) }}</template>
+          </el-table-column>
+          <el-table-column label="原价" width="90">
+            <template #default="{ row }">
+              <span v-if="row.originalPrice != null" class="price-orig">¥{{ row.originalPrice }}</span>
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="状态" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="statusColor(row.targetStatus)">{{ statusLabel(row.targetStatus) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="跟踪" width="80">
+            <template #default="{ row }">
+              <el-switch :model-value="!!row.trackEnabled" @change="v => handleToggleTrack(row, v)" />
+            </template>
+          </el-table-column>
+          <el-table-column label="收藏时间" width="170">
+            <template #default="{ row }">{{ formatTime(row.collectedAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="90" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" text type="danger" @click="handleRemove(row)">移除</el-button>
+            </template>
+          </el-table-column>
+        </PagedTable>
       </div>
 
-      <PagedTable
-        :rows="collects" :loading="loading" :total="collectTotal"
-        v-model:page="collectPage" v-model:pageSize="collectSize" :page-sizes="[20, 50, 100]"
-        height="420" empty-text="暂无收藏关注数据"
-        @page-change="loadCollects" @size-change="onCollectSize"
-      >
-        <el-table-column prop="id" label="ID" width="60" />
-        <el-table-column prop="targetType" label="类型" width="80">
-          <template #default="{ row }">
-            <el-tag size="small" :type="typeColor(row.targetType)">{{ typeLabel(row.targetType) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column prop="targetId" label="目标ID" width="180" show-overflow-tooltip />
-        <el-table-column prop="targetName" label="名称" min-width="220" show-overflow-tooltip />
-        <el-table-column prop="collectedAt" label="收藏时间" width="180">
-          <template #default="{ row }">{{ formatTime(row.collectedAt) }}</template>
-        </el-table-column>
-        <el-table-column label="操作" width="140" fixed="right">
-          <template #default="{ row }">
-            <el-button size="small" text type="primary" @click="openItem(row.targetId)">查看</el-button>
-            <el-button size="small" text type="danger" @click="handleRemove(row)">移除</el-button>
-          </template>
-        </el-table-column>
-        <template #empty><el-empty description="暂无收藏" /></template>
-      </PagedTable>
+      <!-- ============ 我的关注 ============ -->
+      <div v-show="activeTab === 'follows'">
+        <div class="page-toolbar">
+          <div class="toolbar-left">
+            <span class="cell-dim" style="font-size:13px;">共 {{ followsTotal }} 条用户/店铺关注</span>
+          </div>
+          <div class="toolbar-right">
+            <el-button type="primary" size="small" :disabled="!selectedAccountId" :loading="followsLoadingRefresh" @click="handleRefreshFollows">刷新关注状态</el-button>
+            <el-button type="success" size="small" @click="handleOpenFollowDialog">
+              <el-icon><Plus /></el-icon> 添加关注
+            </el-button>
+          </div>
+        </div>
+
+        <PagedTable
+          v-model:page="followsPage" v-model:pageSize="followsSize"
+          :rows="follows" :loading="followsLoading" :total="followsTotal"
+          :page-sizes="[20, 50, 100]" height="420" empty-text="暂无关注"
+          @page-change="loadFollows" @size-change="onFollowsSize"
+        >
+          <el-table-column label="名称" min-width="200" show-overflow-tooltip">
+            <template #default="{ row }">
+              <span>{{ row.targetName || row.targetId }}</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="类型" width="90">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.targetType === 'SHOP' ? 'warning' : 'info'">{{ row.targetType === 'SHOP' ? '店铺' : '用户' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="关注状态" width="110">
+            <template #default="{ row }">
+              <el-tag size="small" :type="followColor(row.followStatus)">{{ followLabel(row.followStatus) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="粉丝数" width="100">
+            <template #default="{ row }">
+              <span v-if="getFollowers(row.targetMeta) != null">{{ getFollowers(row.targetMeta) }}</span>
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="关注时间" width="170">
+            <template #default="{ row }">{{ formatTime(row.collectedAt) }}</template>
+          </el-table-column>
+          <el-table-column label="操作" width="120" fixed="right">
+            <template #default="{ row }">
+              <el-button size="small" text type="danger" @click="handleRemoveFollow(row)">取消关注</el-button>
+            </template>
+          </el-table-column>
+        </PagedTable>
+      </div>
+
+      <!-- ============ 降价监控 ============ -->
+      <div v-show="activeTab === 'tracking'">
+        <div class="page-toolbar">
+          <div class="toolbar-left">
+            <el-switch v-model="onlyDrops" active-text="仅看降价" style="margin-right: 16px;" />
+            <span class="cell-dim" style="font-size:13px;">{{ onlyDrops ? trackingItems.filter(isDropped).length : trackingTotal }} / {{ trackingTotal }} 条参与跟踪</span>
+          </div>
+          <div class="toolbar-right">
+            <el-button size="small" @click="handleRefreshTracking">立即刷新</el-button>
+            <el-button type="primary" size="small" :disabled="!selectedAccountId" :loading="checkingNow" @click="handleRunCheck">立即检查一次</el-button>
+          </div>
+        </div>
+
+        <PagedTable
+          v-model:page="trackingPage" v-model:pageSize="trackingSize"
+          :rows="onlyDrops ? trackingItems.filter(isDropped) : trackingItems"
+          :loading="trackingLoading"
+          :total="onlyDrops ? trackingItems.filter(isDropped).length : trackingTotal"
+          :page-sizes="[20, 50, 100]" height="420" empty-text="暂无开启跟踪的商品"
+          @page-change="loadTracking" @size-change="onTrackingSize"
+        >
+          <el-table-column label="商品" min-width="200" show-overflow-tooltip">
+            <template #default="{ row }">
+              <a class="item-link" @click.prevent="openItem(row)">{{ row.targetName || row.targetId }}</a>
+            </template>
+          </el-table-column>
+          <el-table-column label="现价" width="90">
+            <template #default="{ row }">{{ formatPrice(row.currentPrice) }}</template>
+          </el-table-column>
+          <el-table-column label="上次价" width="90">
+            <template #default="{ row }">
+              <span v-if="row.lastPrice != null" class="price-orig">¥{{ row.lastPrice }}</span>
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="降幅" width="110">
+            <template #default="{ row }">
+              <span v-if="priceDropInfo(row)" class="price-drop">
+                <b>-{{ priceDropInfo(row).percent }}%</b>
+                <small>（-¥{{ priceDropInfo(row).diff }}）</small>
+              </span>
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="价格更新" width="170">
+            <template #default="{ row }">{{ formatTime(row.priceUpdatedAt) || "-" }}</template>
+          </el-table-column>
+          <el-table-column label="最近跟踪" width="170">
+            <template #default="{ row }">{{ formatTime(row.lastTrackedAt) || "-" }}</template>
+          </el-table-column>
+          <el-table-column label="跟踪" width="80">
+            <template #default="{ row }">
+              <el-switch :model-value="!!row.trackEnabled" @change="v => handleToggleTrack(row, v)" />
+            </template>
+          </el-table-column>
+        </PagedTable>
+      </div>
+
+      <!-- ============ 变动记录 ============ -->
+      <div v-show="activeTab === 'events'">
+        <div class="page-toolbar">
+          <div class="toolbar-left">
+            <el-select v-model="eventFilter.eventType" clearable placeholder="全部类型" style="width: 140px;" @change="handleSearchEvents">
+              <el-option label="降价" value="PRICE_DROP" />
+              <el-option label="涨价" value="PRICE_RISE" />
+              <el-option label="下架" value="OFF_SALE" />
+              <el-option label="恢复在售" value="BACK_ON_SALE" />
+              <el-option label="售出" value="SOLD" />
+              <el-option label="失效" value="DELETED" />
+              <el-option label="关注变化" value="FOLLOW_CHANGED" />
+            </el-select>
+            <el-button size="small" @click="handleEventQuickFilter('PRICE_DROP')">仅看降价</el-button>
+            <el-button size="small" @click="handleEventQuickFilter('OFF_SALE')">仅看下架/失效</el-button>
+          </div>
+        </div>
+
+        <PagedTable
+          v-model:page="eventsPage" v-model:pageSize="eventsSize"
+          :rows="events" :loading="eventsLoading" :total="eventsTotal"
+          :page-sizes="[20, 50, 100]" height="420" empty-text="暂无变动记录"
+          @page-change="loadEvents" @size-change="onEventsSize"
+        >
+          <el-table-column label="时间" width="170">
+            <template #default="{ row }">{{ formatTime(row.createdAt) }}</template>
+          </el-table-column>
+          <el-table-column label="类型" width="100">
+            <template #default="{ row }">
+              <el-tag size="small" :type="eventColor(row.eventType)">{{ eventTypeLabel(row.eventType) }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="对象" min-width="180" show-overflow-tooltip">
+            <template #default="{ row }">{{ row.targetName || row.targetId }}</template>
+          </el-table-column>
+          <el-table-column label="变化" width="160">
+            <template #default="{ row }">
+              <span v-if="row.oldValue || row.newValue">
+                <span class="price-orig">{{ row.oldValue ?? "-" }}</span>
+                <span style="margin: 0 4px;">→</span>
+                <b>{{ row.newValue ?? "-" }}</b>
+              </span>
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="说明" min-width="180" show-overflow-tooltip">
+            <template #default="{ row }">
+              <span v-if="row.message">{{ row.message }}</span>
+              <span v-else class="cell-dim">-</span>
+            </template>
+          </el-table-column>
+          <el-table-column label="已通知" width="80">
+            <template #default="{ row }">
+              <el-tag v-if="row.notified === 1 || row.notified === true" size="small" type="success">是</el-tag>
+              <el-tag v-else size="small" type="info">否</el-tag>
+            </template>
+          </el-table-column>
+        </PagedTable>
+      </div>
     </el-card>
 
-    <!-- 添加收藏弹窗 -->
-    <el-dialog v-model="showAddDialog" title="添加收藏" width="660px" destroy-on-close>
+    <!-- 添加收藏/关注弹窗 -->
+    <el-dialog v-model="showAddDialog" :title="addForm.targetType === 'ITEM' ? '添加收藏' : '添加关注'" width="660px" destroy-on-close>
       <el-form :model="addForm" label-width="80px">
         <el-form-item label="类别">
           <el-radio-group v-model="addForm.targetType" @change="onTypeChange">
@@ -98,14 +313,14 @@
             <a v-if="addForm.targetType==='ITEM'" href="https://www.goofish.com/" target="_blank">闲鱼商品链接</a>
             <a v-else-if="addForm.targetType==='USER'" href="https://www.goofish.com/" target="_blank">用户主页链接</a>
             <span v-else>店铺链接或ID</span>
-            ，或直接在右侧输入目标ID
+            ，或直接在输入框中填写目标ID
           </div>
         </el-form-item>
       </el-form>
 
       <div v-if="addForm.targetId" class="selected-preview">
         <el-descriptions :column="2" size="small" border>
-          <el-descriptions-item label="类型">{{ typeLabel(addForm.targetType) }}</el-descriptions-item>
+          <el-descriptions-item label="类型">{{ addForm.targetType === 'ITEM' ? '商品' : addForm.targetType === 'USER' ? '用户' : '店铺' }}</el-descriptions-item>
           <el-descriptions-item label="ID">{{ addForm.targetId }}</el-descriptions-item>
           <el-descriptions-item label="名称" :span="2">
             <el-input v-model="addForm.targetName" placeholder="自动识别失败时可手填" size="small" />
@@ -153,29 +368,82 @@
 
       <template #footer>
         <el-button @click="handleCloseAddDialog">取消</el-button>
-        <el-button type="primary" :loading="adding" @click="handleAdd">确定收藏</el-button>
+        <el-button type="primary" :loading="adding" @click="handleAdd">{{ addForm.targetType === 'ITEM' ? '确定收藏' : '确定关注' }}</el-button>
       </template>
     </el-dialog>
   </div>
 </template>
 
 <script setup>
-import { ref, reactive, computed, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Refresh, Search, Star, Plus } from '@element-plus/icons-vue'
+import { Star, Refresh, Plus, Search } from '@element-plus/icons-vue'
+import PagedTable from '@/components/PagedTable.vue'
 import api from '@/api/request'
-import { listCollects, addCollect, removeCollect, syncCollects, searchCollectItems, lookupCollectTarget } from '@/api/collect'
+import {
+  listCollects,
+  addCollect,
+  removeCollect,
+  syncCollects,
+  searchCollectItems,
+  lookupCollectTarget,
+  getCollectStats,
+  listCollectEvents,
+  setCollectTrack,
+  batchTrackCollects,
+  batchDeleteCollects,
+  runCollectTrack,
+  refreshCollectFollows
+} from '@/api/collect'
 
+const activeTab = ref('items')
 const accounts = ref([])
-const collects = ref([])
 const selectedAccountId = ref(null)
-const selectedType = ref('')
+
+// 各 Tab 首次进入懒加载
+const loadedTabs = ref({ items: false, follows: false, tracking: false, events: false })
+
+// ===== items Tab =====
+const items = ref([])
+const itemsLoading = ref(false)
+const itemsTotal = ref(0)
+const itemsPage = ref(1)
+const itemsSize = ref(20)
+const itemFilter = ref({ status: '', trackEnabled: '', keyword: '' })
+const selectedItems = ref([])
+const batchDeleting = ref(false)
+const batchTracking = ref(false)
+const syncing = ref(false)
+
+// ===== follows Tab =====
+const follows = ref([])
+const followsLoading = ref(false)
+const followsTotal = ref(0)
+const followsPage = ref(1)
+const followsSize = ref(20)
+const followsLoadingRefresh = ref(false)
+
+// ===== tracking Tab =====
+const trackingItems = ref([])
+const trackingLoading = ref(false)
+const trackingTotal = ref(0)
+const trackingPage = ref(1)
+const trackingSize = ref(20)
+const onlyDrops = ref(false)
+const checkingNow = ref(false)
+
+// ===== events Tab =====
+const events = ref([])
+const eventsLoading = ref(false)
+const eventsTotal = ref(0)
+const eventsPage = ref(1)
+const eventsSize = ref(20)
+const eventFilter = ref({ eventType: '' })
+
+// ===== 添加收藏/关注弹窗 =====
 const showAddDialog = ref(false)
 const adding = ref(false)
-const syncing = ref(false)
-const loading = ref(false)
 const addForm = ref({ targetType: 'ITEM', targetId: '', targetName: '', accountId: null })
-
 const quickInput = ref('')
 const parsing = ref(false)
 const searchKeyword = ref('')
@@ -183,14 +451,135 @@ const searchResults = ref([])
 const searching = ref(false)
 const searched = ref(false)
 
-const filterState = reactive({})
-
 const quickInputPlaceholder = computed(() => {
   if (addForm.value.targetType === 'ITEM') return '粘贴商品链接，如 https://www.goofish.com/item?id=xxx'
   if (addForm.value.targetType === 'USER') return '粘贴用户主页链接，如 https://www.goofish.com/user?id=xxx'
   return '粘贴店铺链接或输入店铺ID'
 })
 
+// ===== 通用数据加载 =====
+function isDropped(row) {
+  return row.currentPrice != null && row.lastPrice != null && row.currentPrice < row.lastPrice
+}
+
+async function loadItems() {
+  if (!selectedAccountId.value) return
+  itemsLoading.value = true
+  try {
+    const params = { accountId: selectedAccountId.value, targetType: 'ITEM', page: itemsPage.value, size: itemsSize.value }
+    if (itemFilter.value.status) params.status = itemFilter.value.status
+    if (itemFilter.value.trackEnabled !== '') params.trackEnabled = itemFilter.value.trackEnabled
+    if (itemFilter.value.keyword) params.keyword = itemFilter.value.keyword
+    const res = await listCollects(params)
+    if (res.success) {
+      items.value = res.data?.records || []
+      itemsTotal.value = res.data?.total ?? items.value.length
+    } else ElMessage.error(res.message || '加载商品收藏失败')
+  } catch (e) {
+    ElMessage.error('加载商品收藏失败：' + (e?.response?.data?.message || e.message))
+    items.value = []
+    itemsTotal.value = 0
+  } finally { itemsLoading.value = false }
+}
+
+async function loadFollows() {
+  if (!selectedAccountId.value) return
+  followsLoading.value = true
+  try {
+    // USER 与 SHOP 各请求一次，客户端合并 + 排序 + 切页（后端 targetType 只支持单值）
+    const base = { accountId: selectedAccountId.value, page: 1, size: followsPage.value * followsSize.value }
+    const [userRes, shopRes] = await Promise.all([
+      listCollects({ ...base, targetType: 'USER' }),
+      listCollects({ ...base, targetType: 'SHOP' }),
+    ])
+    if (userRes.success && shopRes.success) {
+      const merged = [
+        ...(userRes.data?.records || []),
+        ...(shopRes.data?.records || [])
+      ].sort((a, b) => new Date(b.collectedAt) - new Date(a.collectedAt))
+      followsTotal.value = (userRes.data?.total || 0) + (shopRes.data?.total || 0)
+      const start = (followsPage.value - 1) * followsSize.value
+      follows.value = merged.slice(start, start + followsSize.value)
+    } else ElMessage.error((userRes.success ? '' : userRes.message) || (shopRes.success ? '' : shopRes.message) || '加载关注列表失败')
+  } catch (e) {
+    ElMessage.error('加载关注列表失败：' + (e?.response?.data?.message || e.message))
+    follows.value = []
+    followsTotal.value = 0
+  } finally { followsLoading.value = false }
+}
+
+async function loadTracking() {
+  if (!selectedAccountId.value) return
+  trackingLoading.value = true
+  try {
+    const res = await listCollects({ accountId: selectedAccountId.value, targetType: 'ITEM', trackEnabled: true, page: trackingPage.value, size: trackingSize.value })
+    if (res.success) {
+      trackingItems.value = res.data?.records || []
+      trackingTotal.value = res.data?.total ?? trackingItems.value.length
+    } else ElMessage.error(res.message || '加载跟踪列表失败')
+  } catch (e) {
+    ElMessage.error('加载跟踪列表失败：' + (e?.response?.data?.message || e.message))
+    trackingItems.value = []
+    trackingTotal.value = 0
+  } finally { trackingLoading.value = false }
+}
+
+async function loadEvents() {
+  if (!selectedAccountId.value) return
+  eventsLoading.value = true
+  try {
+    const params = { accountId: selectedAccountId.value, page: eventsPage.value, size: eventsSize.value }
+    if (eventFilter.value.eventType) params.eventType = eventFilter.value.eventType
+    const res = await listCollectEvents(params)
+    if (res.success) {
+      events.value = res.data?.records || []
+      eventsTotal.value = res.data?.total ?? events.value.length
+    } else ElMessage.error(res.message || '加载变动记录失败')
+  } catch (e) {
+    ElMessage.error('加载变动记录失败：' + (e?.response?.data?.message || e.message))
+    events.value = []
+    eventsTotal.value = 0
+  } finally { eventsLoading.value = false }
+}
+
+function loadTabData(tab) {
+  if (tab === 'items') return loadItems()
+  if (tab === 'follows') return loadFollows()
+  if (tab === 'tracking') return loadTracking()
+  if (tab === 'events') return loadEvents()
+  return Promise.resolve()
+}
+
+function reloadLoadedTabs() {
+  return Promise.all(['items', 'follows', 'tracking', 'events'].filter(t => loadedTabs.value[t]).map(loadTabData))
+}
+
+function onItemsSize() { itemsPage.value = 1; loadItems() }
+function onFollowsSize() { followsPage.value = 1; loadFollows() }
+function onTrackingSize() { trackingPage.value = 1; loadTracking() }
+function onEventsSize() { eventsPage.value = 1; loadEvents() }
+
+async function onTabChange(name) {
+  if (!selectedAccountId.value) return
+  if (!loadedTabs.value[name]) {
+    loadedTabs.value[name] = true
+    await loadTabData(name)
+  }
+}
+
+function resetAllTabs() {
+  loadedTabs.value = { items: false, follows: false, tracking: false, events: false }
+  items.value = []; itemsTotal.value = 0; itemsPage.value = 1
+  follows.value = []; followsTotal.value = 0; followsPage.value = 1
+  trackingItems.value = []; trackingTotal.value = 0; trackingPage.value = 1
+  events.value = []; eventsTotal.value = 0; eventsPage.value = 1
+  selectedItems.value = []
+  itemFilter.value = { status: '', trackEnabled: '', keyword: '' }
+  eventFilter.value = { eventType: '' }
+  onTabChange(activeTab.value)
+}
+
+// ===== 账号 =====
 async function loadAccounts() {
   try {
     const res = await api.get('/accounts')
@@ -199,43 +588,160 @@ async function loadAccounts() {
       if (accounts.value.length > 0 && !selectedAccountId.value) {
         selectedAccountId.value = accounts.value[0].id
         addForm.value.accountId = accounts.value[0].id
-        await loadCollects()
+        await onTabChange(activeTab.value)
       }
     }
-  } catch (e) { /* ignore */ }
+  } catch (e) { /* 账号列表加载失败不影响页面结构 */ }
 }
 
-const collectPage = ref(1)
-const collectSize = ref(20)
-const collectTotal = ref(0)
-function onCollectSize() { collectPage.value = 1 }
+async function onAccountChange() {
+  addForm.value.accountId = selectedAccountId.value
+  resetAllTabs()
+}
 
-async function loadCollects() {
-  if (!selectedAccountId.value) return
-  loading.value = true
+// ===== items 操作 =====
+function handleSearchItems() {
+  itemsPage.value = 1
+  loadItems()
+}
+
+function handleBatchDelete() {
+  if (!selectedItems.value.length) { ElMessage.warning('请先勾选要删除的收藏'); return }
+  ElMessageBox.confirm(`确认删除选中的 ${selectedItems.value.length} 条收藏？`, '批量删除', { type: 'warning' }).then(async () => {
+    batchDeleting.value = true
+    try {
+      const res = await batchDeleteCollects(selectedItems.value.map(r => r.id))
+      if (res.success) {
+        ElMessage.success(`已删除 ${res.data ?? selectedItems.value.length} 条`)
+        selectedItems.value = []
+        await loadItems()
+        await reloadLoadedTabs()
+      } else ElMessage.error(res.message || '批量删除失败')
+    } catch (e) { ElMessage.error('批量删除失败') }
+    finally { batchDeleting.value = false }
+  }).catch(() => {})
+}
+
+async function handleBatchTrack(enabled) {
+  if (!selectedItems.value.length) { ElMessage.warning('请先勾选商品'); return }
+  batchTracking.value = true
   try {
-    const params = {
-      accountId: selectedAccountId.value,
-      page: collectPage.value,
-      size: collectSize.value
-    }
-    if (selectedType.value) params.targetType = selectedType.value
-    const res = await listCollects(params)
+    const res = await batchTrackCollects(selectedItems.value.map(r => r.id), enabled)
     if (res.success) {
-      // 后端已改为返回 Page：records + total
-      collects.value = res.data?.records || res.data || []
-      collectTotal.value = res.data?.total ?? collects.value.length
-    } else {
-      ElMessage.error(res.message || '加载收藏列表失败')
-    }
-  } catch (e) {
-    ElMessage.error('加载收藏列表失败：' + (e?.response?.data?.message || e.message))
-    collects.value = []
-    collectTotal.value = 0
-  }
-  finally { loading.value = false }
+      ElMessage.success(`已${enabled ? '开启' : '关闭'} ${res.data ?? selectedItems.value.length} 条跟踪`)
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '批量操作失败')
+  } catch (e) { ElMessage.error('批量操作失败') }
+  finally { batchTracking.value = false }
 }
 
+async function handleToggleTrack(row, v) {
+  try {
+    const res = await setCollectTrack(row.id, v)
+    if (res.success) {
+      row.trackEnabled = v
+      ElMessage.success(v ? '已开启跟踪' : '已关闭跟踪')
+      await reloadLoadedTabs()
+    } else {
+      ElMessage.error(res.message || '操作失败')
+    }
+  } catch (e) { ElMessage.error('操作失败') }
+}
+
+async function handleRemove(row) {
+  try {
+    await ElMessageBox.confirm(`确定要移除「${row.targetName || row.targetId}」？`, '确认移除', { type: 'warning' })
+  } catch { return }
+  try {
+    const res = await removeCollect(row.id)
+    if (res.success) {
+      ElMessage.success('已移除')
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '移除失败')
+  } catch (e) { ElMessage.error('移除失败') }
+}
+
+async function handleSync() {
+  if (!selectedAccountId.value) return
+  syncing.value = true
+  try {
+    const res = await syncCollects(selectedAccountId.value)
+    if (res.success) {
+      ElMessage.success(res.data > 0 ? `同步完成，新增 ${res.data} 条` : '同步完成，无新增')
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '同步失败')
+  } catch (e) { ElMessage.error('同步失败') }
+  finally { syncing.value = false }
+}
+
+// ===== follows 操作 =====
+async function handleRemoveFollow(row) {
+  try {
+    await ElMessageBox.confirm(`确定取消关注「${row.targetName || row.targetId}」？`, '确认取消关注', { type: 'warning' })
+  } catch { return }
+  try {
+    const res = await removeCollect(row.id)
+    if (res.success) {
+      ElMessage.success('已取消关注')
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '取消关注失败')
+  } catch (e) { ElMessage.error('取消关注失败') }
+}
+
+async function handleRefreshFollows() {
+  if (!selectedAccountId.value) return
+  followsLoadingRefresh.value = true
+  try {
+    const res = await refreshCollectFollows(selectedAccountId.value)
+    if (res.success) {
+      ElMessage.success(`已刷新 ${res.data ?? 0} 条关注状态`)
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '刷新失败')
+  } catch (e) { ElMessage.error('刷新失败') }
+  finally { followsLoadingRefresh.value = false }
+}
+
+function handleOpenFollowDialog() {
+  addForm.value = { targetType: 'USER', targetId: '', targetName: '', accountId: selectedAccountId.value }
+  quickInput.value = ''
+  searchKeyword.value = ''
+  searchResults.value = []
+  searched.value = false
+  showAddDialog.value = true
+}
+
+// ===== tracking 操作 =====
+async function handleRunCheck() {
+  if (!selectedAccountId.value) return
+  checkingNow.value = true
+  try {
+    const res = await runCollectTrack(selectedAccountId.value)
+    if (res.success) {
+      const d = res.data || {}
+      ElMessage.success(`检查完成：共 ${d.checked ?? 0} 条，降价 ${d.priceDrops ?? 0} 条，下架/失效 ${d.offSales ?? 0} 条，已通知 ${d.notified ?? 0} 条`)
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '检查失败')
+  } catch (e) { ElMessage.error('检查失败') }
+  finally { checkingNow.value = false }
+}
+
+function handleRefreshTracking() {
+  loadTracking()
+}
+
+// ===== events 操作 =====
+function handleSearchEvents() {
+  eventsPage.value = 1
+  loadEvents()
+}
+
+function handleEventQuickFilter(type) {
+  eventFilter.value.eventType = eventFilter.value.eventType === type ? '' : type
+  eventsPage.value = 1
+  loadEvents()
+}
+
+// ===== 添加弹窗 =====
 function handleOpenAddDialog() {
   addForm.value = { targetType: 'ITEM', targetId: '', targetName: '', accountId: selectedAccountId.value }
   quickInput.value = ''
@@ -273,10 +779,10 @@ function parseXianyuUrl(input) {
   if (/^\d+$/.test(input)) return input
   try {
     const url = new URL(input)
-    let id = url.searchParams.get('id')
+    const id = url.searchParams.get('id')
     if (id) return id
     const pathMatch = url.pathname.match(/\/(item|user|shop)\/(\d+)/)
-    if (pathMatch) return pathMatch[2]
+    if (pathMatch) return pathMatch[1]
   } catch (e) {
     const numMatch = input.match(/(\d{6,})/)
     if (numMatch) return numMatch[1]
@@ -305,8 +811,7 @@ async function onQuickInputConfirm() {
     addForm.value.targetId = targetId
     addForm.value.targetName = ''
     ElMessage.warning('自动查询名称失败，可手填名称后继续')
-  }
-  finally { parsing.value = false }
+  } finally { parsing.value = false }
 }
 
 async function handleSearch() {
@@ -347,54 +852,67 @@ async function handleAdd() {
     if (res.success) {
       ElMessage.success(addForm.value.targetType === 'ITEM' ? '已添加并同步到闲鱼' : '已添加')
       handleCloseAddDialog()
-      await loadCollects()
-    } else {
-      ElMessage.error(res.message || '添加失败')
-    }
+      await reloadLoadedTabs()
+    } else ElMessage.error(res.message || '添加失败')
   } catch (e) { ElMessage.error('添加失败') }
   finally { adding.value = false }
 }
 
-async function handleRemove(row) {
-  try {
-    await ElMessageBox.confirm(`确定要移除收藏「${row.targetName || row.targetId}」？`, '确认移除', { type: 'warning' })
-  } catch { return }
-  try {
-    const res = await removeCollect(row.id)
-    if (res.success) {
-      ElMessage.success('已移除')
-      await loadCollects()
-    } else {
-      ElMessage.error(res.message || '移除失败')
-    }
-  } catch (e) { ElMessage.error('移除失败') }
+// ===== 展示辅助 =====
+function openItem(row) {
+  const url = row.detailUrl || `https://www.goofish.com/item?id=${row.targetId}`
+  window.open(url, '_blank')
 }
 
-async function handleSync() {
-  if (!selectedAccountId.value) return
-  syncing.value = true
-  try {
-    const res = await syncCollects(selectedAccountId.value)
-    if (res.success && res.data > 0) {
-      ElMessage.success(`同步完成，新增 ${res.data} 条`)
-      await loadCollects()
-    } else if (res.success) {
-      ElMessage.success('同步完成，无新增')
-    } else {
-      ElMessage.error(res.message || '同步失败')
-    }
-  } catch (e) { ElMessage.error('同步失败') }
-  finally { syncing.value = false }
+function statusLabel(s) {
+  return { ON_SALE: '在售', OFF_SALE: '已下架', SOLD: '已售出', DELETED: '已删除', UNKNOWN: '未知' }[s] || s || '未知'
+}
+function statusColor(s) {
+  return { ON_SALE: 'success', OFF_SALE: 'danger', SOLD: 'warning', DELETED: 'info', UNKNOWN: 'info' }[s] || 'info'
+}
+function followLabel(s) {
+  return { FOLLOWING: '已关注', MUTUAL: '互相关注', NOT_FOLLOWING: '未关注', UNKNOWN: '未知' }[s] || s || '未知'
+}
+function followColor(s) {
+  return { FOLLOWING: 'success', MUTUAL: 'primary', NOT_FOLLOWING: 'warning', UNKNOWN: 'info' }[s] || 'info'
+}
+function eventTypeLabel(t) {
+  return { PRICE_DROP: '降价', PRICE_RISE: '涨价', OFF_SALE: '下架', BACK_ON_SALE: '恢复在售', SOLD: '售出', DELETED: '失效', FOLLOW_CHANGED: '关注变化' }[t] || t
+}
+function eventColor(t) {
+  return { PRICE_DROP: 'danger', PRICE_RISE: 'warning', OFF_SALE: 'danger', BACK_ON_SALE: 'success', SOLD: 'warning', DELETED: 'info', FOLLOW_CHANGED: 'primary' }[t] || 'info'
 }
 
-function openItem(itemId) { window.open(`https://www.goofish.com/item?id=${itemId}`, '_blank') }
+function priceDropInfo(row) {
+  if (row.currentPrice == null || row.lastPrice == null || row.currentPrice >= row.lastPrice) return null
+  const diff = row.lastPrice - row.currentPrice
+  const percent = ((diff / row.lastPrice) * 100).toFixed(1)
+  return { diff, percent }
+}
 
-function typeLabel(t) { return { ITEM: '商品', USER: '用户', SHOP: '店铺' }[t] || t }
-function typeColor(t) { return { ITEM: 'success', USER: 'warning', SHOP: 'danger' }[t] || 'info' }
+function formatPrice(v) {
+  if (v == null || v === '') return '-'
+  return `¥${v}`
+}
 
 function formatTime(t) {
   if (!t) return ''
   try { return new Date(t).toLocaleString('zh-CN') } catch { return t }
+}
+
+function getFollowers(meta) {
+  if (!meta) return null
+  try {
+    const m = typeof meta === 'string' ? JSON.parse(meta) : meta
+    return m?.followers != null ? m.followers : m?.followerCount ?? null
+  } catch { return null }
+}
+
+// 统计入口：卡片头右侧或后续扩展用
+async function loadStats() {
+  if (!selectedAccountId.value) return null
+  const res = await getCollectStats(selectedAccountId.value)
+  return res.success ? res.data : null
 }
 
 onMounted(loadAccounts)
@@ -402,8 +920,25 @@ onMounted(loadAccounts)
 
 <style scoped>
 .filter-bar :deep(.el-form-item) { margin-bottom: 0; }
-.page-root { padding: 0; }
 
+/* 单元格弱色文本 */
+.cell-dim { color: var(--text-3); }
+
+/* 商品链接 */
+.item-link {
+  color: var(--brand-2);
+  cursor: pointer;
+  text-decoration: none;
+  &:hover { text-decoration: underline; }
+}
+
+/* 划线价 */
+.price-orig { color: var(--text-3); text-decoration: line-through; }
+
+/* 降幅（红色） */
+.price-drop { color: var(--color-danger); }
+
+/* 搜索结果 */
 .search-results {
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
@@ -427,5 +962,6 @@ onMounted(loadAccounts)
 }
 
 .input-tip { font-size: 12px; color: var(--text-3); margin-top: 4px; line-height: 1.5; }
-.input-tip a { color: var(--brand-2); text-decoration: none; &:hover { text-decoration: underline; } }
+.input-tip a { color: var(--brand-2); text-decoration: none; }
+.input-tip a:hover { text-decoration: underline; }
 </style>

@@ -43,6 +43,15 @@ export const openListRawUrl = (path) => api.get('/cloud-storage/openlist/files/r
 export const openListDownloadUrl = (path) => `/api/cloud-storage/openlist/files/download?path=${encodeURIComponent(path)}`
 
 // ============== 账号管理 API ==============
+// —— 存储挂载（对齐 OpenList 后台：分页 / 详情 / 全量驱动 / 重载） ——
+export const listOpenListStoragesPaged = (params) => api.get('/cloud-storage/openlist/storages/list', { params })
+export const getOpenListStorage = (id) => api.get('/cloud-storage/openlist/storages/detail', { params: { id } })
+export const loadAllOpenListStorages = () => api.post('/cloud-storage/openlist/storages/load-all')
+export const listAllOpenListDrivers = () => api.get('/cloud-storage/openlist/drivers/remote')
+export const getOpenListDriverSchema = (driver) => api.get('/cloud-storage/openlist/drivers', { params: { driver } })
+export const createOpenListStorage = (body) => api.post('/cloud-storage/openlist/storages', body)
+export const updateOpenListStorage = (body) => api.post('/cloud-storage/openlist/storages/update', body)
+
 export const listStorageAccounts = (accountId) => api.get('/cloud-storage/accounts', { params: accountId ? { accountId } : {} })
 export const getStorageAccount = (id) => api.get(`/cloud-storage/accounts/${id}`)
 export const deleteStorageAccount = (id) => api.delete(`/cloud-storage/accounts/${id}`)

@@ -338,6 +338,21 @@ CREATE TABLE IF NOT EXISTS xianyu_collect (
     target_type VARCHAR(16) DEFAULT 'ITEM',
     target_id VARCHAR(64),
     target_name VARCHAR(256),
+    -- 新增：状态跟踪 / 降价监控字段（收藏关注改造 2026-12）
+    target_image VARCHAR(512),
+    current_price REAL,
+    last_price REAL,
+    original_price REAL,
+    price_updated_at DATETIME,
+    target_status VARCHAR(16) DEFAULT 'UNKNOWN',
+    follow_status VARCHAR(16),
+    source VARCHAR(16) DEFAULT 'MANUAL',
+    track_enabled INTEGER DEFAULT 1,
+    last_tracked_at DATETIME,
+    status_raw VARCHAR(64),
+    seller_id VARCHAR(64),
+    detail_url VARCHAR(512),
+    target_meta TEXT,
     collected_at DATETIME,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -364,6 +379,27 @@ CREATE INDEX IF NOT EXISTS idx_audit_log_action ON audit_log(action);
 CREATE INDEX IF NOT EXISTS idx_xianyu_wallet_account ON xianyu_wallet(account_id);
 CREATE INDEX IF NOT EXISTS idx_xianyu_wallet_transaction_account ON xianyu_wallet_transaction(account_id);
 CREATE INDEX IF NOT EXISTS idx_xianyu_collect_account ON xianyu_collect(account_id);
+-- 降价/下架跟踪：按账号+状态/跟踪开关取被跟踪目标
+CREATE INDEX IF NOT EXISTS idx_xianyu_collect_account_status ON xianyu_collect(account_id, target_status);
+CREATE INDEX IF NOT EXISTS idx_xianyu_collect_account_track ON xianyu_collect(account_id, track_enabled, target_type);
+
+-- 收藏目标变动事件（降价/下架/恢复/售出/关注变化），供「变动记录」Tab 与通知去重
+CREATE TABLE IF NOT EXISTS xianyu_collect_event (
+    id INTEGER PRIMARY KEY,
+    account_id INTEGER NOT NULL,
+    collect_id INTEGER,
+    target_type VARCHAR(16),
+    target_id VARCHAR(64),
+    target_name VARCHAR(256),
+    event_type VARCHAR(32) NOT NULL,
+    old_value VARCHAR(128),
+    new_value VARCHAR(128),
+    message VARCHAR(512),
+    notified INTEGER DEFAULT 0,
+    created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS idx_xianyu_collect_event_account ON xianyu_collect_event(account_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_xianyu_collect_event_type ON xianyu_collect_event(account_id, event_type, created_at);
 
 -- ======================== AI 模块 ========================
 
