@@ -553,6 +553,8 @@ public class DatabaseInitializer {
         ensureColumn("xianyu_order", "tracking_no", "VARCHAR(64)");
         ensureColumn("xianyu_order", "order_status", "VARCHAR(32) DEFAULT 'CREATED'");
         ensureColumn("xianyu_order", "pre_refund_status", "VARCHAR(32)");
+        // A10 催确认收货防重复催字段：ConfirmReceiptService / 虚拟发货扫描会查这一列，旧库缺失会让每分钟调度报 Unknown column
+        ensureColumn("xianyu_order", "receipt_reminded_at", "DATETIME");
     }
 
     private void ensureMessageColumns() {
