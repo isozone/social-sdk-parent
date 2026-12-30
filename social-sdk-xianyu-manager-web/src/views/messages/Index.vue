@@ -1065,108 +1065,110 @@ onUnmounted(() => {
   font-weight: 600;
 }
 
-/* ============ 微信桌面版视觉语言覆盖（纯样式，不改逻辑） ============ */
-/* 会话列表：浅灰底 + 选中态加深，贴近微信左栏 */
-.chat-row :deep(.el-col),
-.message-container { background: var(--bg-surface-1); }
+/* ============ 会话区视觉：完全由主题 token 派生，随明暗主题自适应 ============ */
 
+/* 左栏会话项：头像 + 名称/摘要，选中态用品牌浅底 */
 .session-list-body .session-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  border-radius: 4px;
-  margin: 2px 8px;
-  transition: background-color .12s ease;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  margin: 2px var(--space-2);
+  border-radius: var(--radius-md);
+  border-left: 2px solid transparent;
+  transition: background-color .14s ease, border-color .14s ease;
 }
-.session-list-body .session-item:hover { background: var(--bg-hover, rgba(0, 0, 0, .05)); }
-.session-list-body .session-item.active { background: #c9c9c9; }
+.session-list-body .session-item:hover { background: var(--bg-surface-2); }
+.session-list-body .session-item.active {
+  background: var(--brand-soft);
+  border-left-color: var(--brand);
+}
+.session-list-body .session-item.active .name { color: var(--brand); font-weight: 500; }
 
 .session-list-body .session-row-1 .name {
   font-size: 14px;
   font-weight: 400;
   color: var(--text-1);
-  max-width: 62%;
+  max-width: 60%;
 }
 .session-list-body .session-row-1 .time {
   font-size: 12px;
   color: var(--text-3);
-  font-weight: 400;
 }
 .session-list-body .session-row-2 .last-msg {
   font-size: 13px;
+  color: var(--text-2);
+}
+
+/* 未读：品牌化的弱强调，不用刺眼纯红 */
+.session-list-body .session-item.unread .name { font-weight: 600; }
+.session-list-body :deep(.el-badge__content.is-dot) {
+  background: var(--color-danger);
+  border: 1px solid var(--bg-surface-1);
+}
+
+/* 聊天区背景用画布色，与卡片表面形成层次 */
+.chat-messages {
+  background: var(--bg-canvas);
+  padding: var(--space-5);
+}
+
+/* 气泡：对方=表面色+hairline，自己=品牌色 */
+.chat-messages .bubble {
+  max-width: 64%;
+  padding: 10px var(--space-4);
+  border-radius: var(--radius-lg);
+  font-size: 14px;
+  line-height: 1.55;
+  box-shadow: none;
+}
+.chat-messages .msg-wrapper:not(.mine) .bubble {
+  background: var(--bg-surface-1);
+  color: var(--text-1);
+  border: 1px solid var(--border-hairline);
+  border-bottom-left-radius: var(--radius-sm);
+}
+.chat-messages .msg-wrapper.mine .bubble {
+  background: var(--brand);
+  color: #ffffff;
+  border-bottom-right-radius: var(--radius-sm);
+}
+.chat-messages .msg-wrapper.mine .bubble .auto-reply-tag {
+  background: rgba(255, 255, 255, .18);
+  color: #ffffff;
+  border-color: transparent;
+}
+.chat-messages .msg-wrapper.mine .bubble-text a { color: #ffffff; }
+
+/* 时间分隔：居中弱化 */
+.msg-time {
+  text-align: center;
+  margin: var(--space-4) auto var(--space-3);
+  font-size: 12px;
   color: var(--text-3);
 }
 
-/* 聊天区：微信浅灰背景 */
-.chat-messages {
-  background: var(--bg-soft, #f5f5f5);
-  padding: 16px 20px;
-}
-
-/* 气泡：微信式方角小圆角 + 自己绿、对方白 */
-.chat-messages .bubble {
-  position: relative;
-  max-width: 62%;
-  padding: 9px 13px;
-  border-radius: 4px;
-  font-size: 14px;
-  line-height: 1.5;
-  box-shadow: 0 1px 1px rgba(0, 0, 0, .06);
-}
-.chat-messages .msg-wrapper:not(.mine) .bubble {
-  background: var(--bg-surface-1, #ffffff);
-  color: var(--text-1);
-  border-top-left-radius: 0;
-}
-.chat-messages .msg-wrapper.mine .bubble {
-  background: #95ec69;
-  color: #191919;
-  border-top-right-radius: 0;
-}
-.chat-messages .msg-wrapper:not(.mine) .bubble::before,
-.chat-messages .msg-wrapper.mine .bubble::before {
-  content: "";
-  position: absolute;
-  top: 0;
-  border: 6px solid transparent;
-}
-.chat-messages .msg-wrapper:not(.mine) .bubble::before {
-  left: -10px;
-  border-right-color: var(--bg-surface-1, #ffffff);
-  border-bottom-width: 0;
-}
-.chat-messages .msg-wrapper.mine .bubble::before {
-  right: -10px;
-  border-left-color: #95ec69;
-  border-bottom-width: 0;
-}
-
-/* 时间分隔：微信式居中灰色小药丸 */
-.msg-time {
-  display: block;
-  text-align: center;
-  margin: 12px auto;
-}
-.msg-time > * ,
-.msg-time {
-  font-size: 12px;
-  color: #b2b2b2;
-}
-
-/* 输入区：白底 + 顶部分隔线 */
+/* 输入区：表面色 + 顶部 hairline，快捷话术条弱化为副层 */
 .chat-input {
-  background: var(--bg-soft, #f5f5f5);
-  border-top: 1px solid var(--border);
-  padding: 10px 16px 14px;
+  background: var(--bg-surface-1);
+  border-top: 1px solid var(--border-hairline);
+  padding: var(--space-3) var(--space-4) var(--space-4);
 }
+.quick-reply-bar {
+  background: var(--bg-surface-2);
+  border-radius: var(--radius-md);
+  padding: var(--space-2) var(--space-3);
+}
+.quick-reply-label { color: var(--text-2); }
+.quick-reply-tip { color: var(--text-3); }
 
-/* 人工接管标识：改为微信风格的弱提示 */
+/* 人工接管：沿用主题 warning 语义色 */
 .tag-takeover {
-  background: rgba(230, 162, 60, .12);
-  color: #b27418;
-  border-radius: 3px;
-  padding: 1px 6px;
+  background: var(--bg-surface-2);
+  color: var(--color-warning);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: 1px var(--space-2);
   font-size: 12px;
   font-weight: 400;
 }
