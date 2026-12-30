@@ -19,10 +19,27 @@ public class OpenListClient {
     }
 
     private String getBaseUrl() {
-        return properties.getUrl().replaceFirst("/$", "");
+        return stripTrailingSlash(properties.getUrl());
     }
 
     /** 暴露给 Service 使用 */
+    /**
+     * 去掉 URL 尾部斜杠。
+     * <p>原先用 {@code replaceFirst("/$", "")}，在栈空间较小的线程上
+     * Pattern 编译会抛 {@code Stack overflow during pattern compilation}，
+     * 导致 OpenList 全部接口（含网盘文件列举）失败；此逻辑无需正则。</p>
+     */
+    private static String stripTrailingSlash(String url) {
+        if (url == null || url.isEmpty()) {
+            return url;
+        }
+        int end = url.length();
+        while (end > 0 && url.charAt(end - 1) == '/') {
+            end--;
+        }
+        return url.substring(0, end);
+    }
+
     public String getBaseUrlPublic() {
         return getBaseUrl();
     }
@@ -36,7 +53,7 @@ public class OpenListClient {
     public String getPublicBaseUrl() {
         String pub = properties.getPublicUrl();
         if (pub != null && !pub.isBlank()) {
-            return pub.replaceFirst("/$", "");
+            return stripTrailingSlash(pub);
         }
         return getBaseUrl();
     }
