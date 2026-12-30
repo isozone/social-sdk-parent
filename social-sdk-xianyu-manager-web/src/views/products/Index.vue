@@ -595,95 +595,13 @@
       </template>
     </el-dialog>
 
-  <!-- 商品详情抽屉 -->
-  <el-drawer v-model="showDetailDrawer" :title="detail && detail._source === 'local' ? '本地商品详情' : '商品详情'" size="50%" direction="rtl">
-    <div v-if="detail" style="padding: 0 20px 20px;">
-      <!-- 主图 + 视频预览 -->
-      <el-carousel v-if="detail.images && detail.images.length" height="260px" style="margin-bottom: 16px; border-radius: 8px; overflow: hidden;">
-        <el-carousel-item v-for="(img, idx) in detail.images" :key="idx">
-          <el-image :src="normalizeImageUrl(img)" fit="contain" style="width: 100%; height: 100%;" :preview-src-list="detail.images.map(normalizeImageUrl)" />
-        </el-carousel-item>
-      </el-carousel>
-
-      <el-descriptions :column="2" border>
-        <el-descriptions-item label="ID">{{ detail.id }}</el-descriptions-item>
-        <el-descriptions-item label="状态">
-          <el-tag :type="detail._source === 'local' ? localStatusType(detail.status) : statusType(detail.status)">
-            {{ detail._source === 'local' ? localStatusLabel(detail.status) : statusLabel(detail.status) }}
-          </el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="标题" :span="2">{{ detail.title }}</el-descriptions-item>
-        <el-descriptions-item label="价格">¥{{ detail.price }}</el-descriptions-item>
-        <el-descriptions-item label="原价">¥{{ detail.originalPrice || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="库存">{{ detail.stock }}</el-descriptions-item>
-        <!-- 闲鱼商品字段 -->
-        <template v-if="detail._source !== 'local'">
-          <el-descriptions-item label="浏览">{{ detail.viewCount || 0 }}</el-descriptions-item>
-          <el-descriptions-item label="收藏">{{ detail.favoriteCount || 0 }}</el-descriptions-item>
-          <el-descriptions-item label="闲鱼 ID">{{ detail.itemId || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="品类">{{ detail.categoryId || '-' }}</el-descriptions-item>
-        </template>
-        <!-- 本地商品字段 -->
-        <template v-else>
-          <el-descriptions-item label="发布账号">{{ accountName(detail.accountId) }}</el-descriptions-item>
-          <el-descriptions-item label="创建时间">{{ detail.createdAt || '-' }}</el-descriptions-item>
-          <el-descriptions-item label="更新时间">{{ detail.updatedAt || '-' }}</el-descriptions-item>
-        </template>
-        <el-descriptions-item label="商品类型">
-          <el-tag size="small">{{ goodsTypeLabel(detail.goodsType) }}</el-tag>
-        </el-descriptions-item>
-        <el-descriptions-item label="发货类型">
-          <el-tag size="small" v-if="detail.deliverType">{{ deliverTypeLabel(detail.deliverType) }}</el-tag>
-          <span v-else style="color: var(--text-3);">-</span>
-        </el-descriptions-item>
-      </el-descriptions>
-
-      <!-- 本地商品：发布失败原因 -->
-      <el-alert v-if="detail._source === 'local' && detail.publishError" type="error" :closable="false"
-        :title="`发布失败：${detail.publishError}`" style="margin-top: 16px;" show-icon>
-        <template #default>
-          <el-button size="small" type="primary" :loading="detail._retrying" @click="handleRetryPublish(detail)"
-            style="margin-top: 8px;">
-            <el-icon><Refresh /></el-icon> 重试发布
-          </el-button>
-        </template>
-      </el-alert>
-
-      <!-- 描述 -->
-      <el-card style="margin-top: 16px;" v-if="detail.description">
-        <template #header><span>📝 商品描述</span></template>
-        <div style="white-space: pre-wrap; line-height: 1.6;">{{ detail.description }}</div>
-      </el-card>
-
-      <!-- 发货模板 -->
-      <el-card style="margin-top: 16px;" v-if="detail.deliverContentTemplate">
-        <template #header><span>📦 发货内容模板</span></template>
-        <div style="white-space: pre-wrap; line-height: 1.6; font-family: monospace;">{{ detail.deliverContentTemplate }}</div>
-      </el-card>
-
-      <!-- 视频列表 -->
-      <el-card style="margin-top: 16px;" v-if="detail.videos && detail.videos.length">
-        <template #header><span>🎥 视频列表</span></template>
-        <div style="display: flex; flex-direction: column; gap: 8px;">
-          <div v-for="(v, idx) in detail.videos" :key="idx" style="display: flex; align-items: center; gap: 12px;">
-            <span style="color: var(--text-3); min-width: 50px;">视频 {{ idx + 1 }}</span>
-            <el-link :href="v" target="_blank" type="primary" :underline="false">
-              <el-icon><VideoPlay /></el-icon> {{ v }}
-            </el-link>
-          </div>
-        </div>
-      </el-card>
-
-      <!-- 详情页链接 -->
-      <el-card style="margin-top: 16px;" v-if="detail.detailUrl">
-        <template #header><span>🔗 闲鱼详情</span></template>
-        <el-link :href="detail.detailUrl" target="_blank" type="primary">
-          <el-icon><Link /></el-icon> 在闲鱼打开
-        </el-link>
-      </el-card>
-    </div>
-    <el-empty v-else description="加载中..." />
-  </el-drawer>
+  <!-- 商品详情抽屉（已拆分为独立组件） -->
+  <ProductDetailDrawer
+    v-model="showDetailDrawer"
+    :detail="detail"
+    :fn="detailHelpers"
+    @retry="handleRetryPublish"
+  />
   </div>
 </template>
 
@@ -692,6 +610,7 @@ import { ref, reactive, computed, onMounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Refresh, MagicStick, VideoPlay, Link, Plus, UploadFilled, Download, DocumentCopy, Delete, EditPen } from '@element-plus/icons-vue'
 import api from '@/api/request'
+import ProductDetailDrawer from './drawer/ProductDetailDrawer.vue'
 import { optimizeTitle as optimizeTitleApi, optimizeDescription as optimizeDescriptionApi, extractKeywords as extractKeywordsApi } from '@/api/ai'
 
 const products = ref([])
@@ -1681,4 +1600,16 @@ async function customUpload(options, field) {
 }
 
 onMounted(() => { loadAccounts(); loadProducts(); loadAiModels() })
+// 抽屉复用本页同一套标签/格式化实现，防止列表与详情文案不一致
+const detailHelpers = {
+  normalizeImageUrl,
+  statusType,
+  statusLabel,
+  localStatusType,
+  localStatusLabel,
+  goodsTypeLabel,
+  deliverTypeLabel,
+  accountName
+}
+
 </script>
