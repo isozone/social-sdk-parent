@@ -71,6 +71,12 @@
         {
             "root": "packages/products",
             "pages": [
+      {
+        "path": "group/index",
+        "style": {
+          "navigationBarTitleText": "商品分组"
+        }
+      },
                 {
                     "path": "detail/index",
                     "style": {
@@ -325,6 +331,12 @@
         {
             "root": "packages/bot",
             "pages": [
+      {
+        "path": "agent/index",
+        "style": {
+          "navigationBarTitleText": "Agent 回复"
+        }
+      },
                 {
                     "path": "delivery-rules/index",
                     "style": {
