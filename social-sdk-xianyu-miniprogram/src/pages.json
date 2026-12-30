@@ -234,6 +234,12 @@
         {
             "root": "packages/storage",
             "pages": [
+      {
+        "path": "openlist/index",
+        "style": {
+          "navigationBarTitleText": "OpenList 网盘"
+        }
+      },
                 {
                     "path": "cloud-storage/index",
                     "style": {
