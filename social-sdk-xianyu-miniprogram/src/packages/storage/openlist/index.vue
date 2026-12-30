@@ -124,6 +124,66 @@
       <view v-if="fileTotal > files.length" class="more" @tap="loadFiles(true)">加载更多</view>
     </view>
 
+    <!-- ========== 站点设置 ========== -->
+    <view v-if="cur === 'set'" class="body">
+      <view class="fi">
+        <text class="fk">搜索 key</text>
+        <input class="finput" v-model="setSearch" placeholder="如 site_title" />
+      </view>
+      <view class="btns">
+        <button class="btn" size="mini" :loading="setLoading" @tap="loadSettings">刷新</button>
+        <button class="btn pri" size="mini" :disabled="!setChanged.length" :loading="setSaving" @tap="submitSettings">保存{{ setChanged.length ? '(' + setChanged.length + ')' : '' }}</button>
+        <button class="btn" size="mini" :disabled="!setChanged.length" @tap="discardSettings">放弃</button>
+        <picker :range="groupNames" @change="onGroupPick"><view class="chip">{{ groupLabel }}</view></picker>
+      </view>
+      <view class="tip">设置项、类型与 help 全部来自 OpenList 的 setting/list，共 {{ settings.length }} 项；仅提交已改动项。</view>
+      <view v-for="it in shownSettings" :key="it.key" class="card">
+        <view class="fi">
+          <text class="fk">{{ it.key }}<text v-if="setDirty[it.key]" class="req"> *</text></text>
+          <switch v-if="it.type === 'bool'" :checked="String(it.value) === 'true'" @change="(e: any) => (it.value = e.detail.value ? 'true' : 'false')" />
+          <input v-else class="finput" :value="String(it.value ?? '')" @input="(e: any) => (it.value = e.detail.value)" />
+        </view>
+        <text v-if="it.help" class="help">{{ it.help }}</text>
+      </view>
+      <view v-if="!shownSettings.length" class="empty">{{ setLoading ? '加载中…' : '无匹配设置项' }}</view>
+    </view>
+
+    <!-- ========== 用户管理 ========== -->
+    <view v-if="cur === 'user'" class="body">
+      <view class="btns">
+        <button class="btn pri" size="mini" @tap="openUserAdd">新建用户</button>
+        <button class="btn" size="mini" :loading="userLoading" @tap="loadUsers">刷新</button>
+        <text class="tip">共 {{ userTotal }} 个用户；该版本无 token 管理接口，强制下线只能改其密码。</text>
+      </view>
+      <view v-for="u in users" :key="u.id" class="card">
+        <view class="row"><text class="k">#{{ u.id }} {{ u.username }}</text><text :class="['v', u.disabled ? 'off' : 'ok']">{{ u.disabled ? '已禁用' : '正常' }}</text></view>
+        <view class="row"><text class="k">角色 / 权限</text><text class="v">{{ roleLabel(u.role) }} / {{ u.permission }}</text></view>
+        <view class="row"><text class="k">根路径</text><text class="v">{{ u.base_path || '/' }}</text></view>
+        <view class="btns">
+          <button class="btn" size="mini" @tap="openUserEdit(u)">编辑</button>
+          <button class="btn" size="mini" @tap="toggleUser(u)">{{ u.disabled ? '启用' : '禁用' }}</button>
+          <button class="btn warn" size="mini" @tap="removeUser(u)">删除</button>
+        </view>
+      </view>
+      <view v-if="userTotal > users.length" class="more" @tap="loadUsers(true)">加载更多</view>
+
+      <view v-if="userOpen" class="mask" @tap="userOpen = false">
+        <view class="sheet" @tap.stop>
+          <view class="sheet-t">{{ userForm.id ? '编辑用户 #' + userForm.id : '新建用户' }}</view>
+          <view class="fi"><text class="fk">用户名</text><input class="finput" v-model="userForm.username" :disabled="!!userForm.id" /></view>
+          <view class="fi"><text class="fk">{{ userForm.id ? '新密码' : '密码' }}</text><input class="finput" password v-model="userForm.password" :placeholder="userForm.id ? '留空不改' : '必填'" /></view>
+          <picker :range="roleNames" @change="onRolePick"><view class="fi"><text class="fk">角色</text><text class="fv">{{ roleLabel(userForm.role) }}</text></view></picker>
+          <view class="fi"><text class="fk">权限位</text><input class="finput" type="number" v-model="userForm.permission" /></view>
+          <view class="fi"><text class="fk">根路径</text><input class="finput" v-model="userForm.basePath" placeholder="/" /></view>
+          <view class="fi"><text class="fk">禁用</text><switch :checked="userForm.disabled" @change="(e: any) => (userForm.disabled = e.detail.value)" /></view>
+          <view class="btns">
+            <button class="btn" size="mini" @tap="userOpen = false">取消</button>
+            <button class="btn pri" size="mini" :loading="userSaving" @tap="saveUser">保存</button>
+          </view>
+        </view>
+      </view>
+    </view>
+
     <!-- ========== Token 获取 ========== -->
     <view v-if="cur === 'token'" class="body">
       <view class="card">
@@ -150,11 +210,12 @@ import {
   listStoragesPaged, deleteStorage, enableStorage, disableStorage,
   loadAllStorages, enableAllStorages, disableAllStorages,
   createStorage, remoteDrivers, driverSchema,
-  listFiles, mkdir, deleteFile
+  listFiles, mkdir, deleteFile,
+  getSettings, saveSettings, listUsers, createUser, updateUser, deleteUser
 } from '@/api/openList'
 
 const TOKEN_SITE = 'https://api.oplist.org/'
-const TABS = [{ k: 'info', n: '基础信息' }, { k: 'mount', n: '存储挂载' }, { k: 'files', n: '文件管理' }, { k: 'token', n: 'Token' }]
+const TABS = [{ k: 'info', n: '信息' }, { k: 'mount', n: '挂载' }, { k: 'files', n: '文件' }, { k: 'set', n: '设置' }, { k: 'user', n: '用户' }, { k: 'token', n: 'Token' }]
 
 const cur = ref('info')
 const status = ref<any>({})
@@ -340,6 +401,8 @@ function switchTab(k: string) {
   cur.value = k
   if (k === 'mount' && !mounts.value.length) loadMounts()
   if (k === 'files' && !files.value.length) loadFiles()
+  if (k === 'set' && !settings.value.length) loadSettings()
+  if (k === 'user' && !users.value.length) loadUsers()
 }
 
 async function loadFiles(append = false) {
@@ -396,6 +459,144 @@ function doMkdir() {
   })
 }
 
+// ===== 站点设置 =====
+const settings = ref<any[]>([])
+const original = reactive({} as any)
+const setLoading = ref(false)
+const setSaving = ref(false)
+const setSearch = ref('')
+const groupSel = ref(-1)
+const groupNames = ['全部分组', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13']
+const groupLabel = computed(() => (groupSel.value === -1 ? '全部分组' : '分组 ' + groupSel.value))
+const setDirty = computed(() => {
+  const m: any = {}
+  settings.value.forEach((x) => { if (String(x.value ?? '') !== String(original[x.key] ?? '')) m[x.key] = true })
+  return m
+})
+const setChanged = computed(() => settings.value.filter((x) => setDirty.value[x.key]).map((x) => x.key))
+const shownSettings = computed(() => {
+  const kw = setSearch.value.trim().toLowerCase()
+  return settings.value.filter((x) => {
+    if (groupSel.value !== -1 && Number(x.group) !== groupSel.value) return false
+    if (kw && !String(x.key).toLowerCase().includes(kw)) return false
+    return true
+  })
+})
+
+async function loadSettings() {
+  setLoading.value = true
+  try {
+    const raw = unwrap(await getSettings(-1))
+    if (raw && raw.code !== 200) return toast(raw.message || '读取设置失败', 'error')
+    const list = Array.isArray(raw.data) ? raw.data : []
+    list.forEach((x: any) => {
+      x.value = x.value == null ? '' : String(x.value)
+      if (!(x.key in original)) original[x.key] = x.value
+    })
+    settings.value = list
+  } catch (e: any) { toast('读取设置失败：' + (e?.message || e), 'error') }
+  finally { setLoading.value = false }
+}
+function onGroupPick(e: any) { groupSel.value = Number(e.detail.value) - 1 }
+function discardSettings() { settings.value.forEach((x) => { x.value = String(original[x.key] ?? '') }); toast('已还原') }
+async function submitSettings() {
+  const items = settings.value.filter((x) => setDirty.value[x.key]).map((x) => ({
+    key: x.key, value: String(x.value ?? ''), type: x.type, help: x.help || '',
+    options: typeof x.options === 'string' ? x.options : (x.options || []).join(','),
+    group: Number(x.group) || 0, flag: x.flag, flags: x.flag, index: x.index || 0
+  }))
+  if (!items.length) return
+  setSaving.value = true
+  try {
+    const raw = unwrap(await saveSettings(items))
+    if (raw && raw.code && raw.code !== 200) return toast(raw.message || '保存失败', 'error')
+    items.forEach((x) => { original[x.key] = x.value })
+    toast('已保存 ' + items.length + ' 项', 'success')
+    loadSettings()
+  } catch (e: any) { toast('保存失败：' + (e?.message || e), 'error') }
+  finally { setSaving.value = false }
+}
+
+// ===== 用户管理 =====
+const ROLES = [{ v: 1, n: '访客（只读）' }, { v: 2, n: '访客（可写）' }, { v: 3, n: '普通用户' }, { v: 4, n: '管理员' }]
+const roleNames = ROLES.map((r) => r.n + '（' + r.v + '）')
+const roleLabel = (r: any) => (ROLES.find((x) => x.v === Number(r)) || { n: 'role=' + r }).n
+const users = ref<any[]>([])
+const userPage = ref(1)
+const userTotal = ref(0)
+const userLoading = ref(false)
+const userOpen = ref(false)
+const userSaving = ref(false)
+const userForm = reactive({ id: null as any, username: '', password: '', role: 3, permission: '0', basePath: '', disabled: false })
+
+async function loadUsers(append = false) {
+  userLoading.value = true
+  try {
+    const p = append ? userPage.value + 1 : 1
+    const raw = unwrap(await listUsers({ page: p, perPage: 20 }))
+    if (raw && raw.code && raw.code !== 200) return toast(raw.message || '读取用户失败', 'error')
+    const dd = (raw && raw.data) || {}
+    const list = Array.isArray(dd.content) ? dd.content : []
+    users.value = append ? users.value.concat(list) : list
+    userTotal.value = Number(dd.total || 0)
+    userPage.value = p
+  } catch (e: any) { toast('读取用户失败：' + (e?.message || e), 'error') }
+  finally { userLoading.value = false }
+}
+function openUserAdd() {
+  userForm.id = null; userForm.username = ''; userForm.password = ''
+  userForm.role = 3; userForm.permission = '0'; userForm.basePath = ''; userForm.disabled = false
+  userOpen.value = true
+}
+function openUserEdit(u: any) {
+  userForm.id = u.id; userForm.username = u.username; userForm.password = ''
+  userForm.role = Number(u.role) || 3; userForm.permission = String(u.permission ?? '0')
+  userForm.basePath = u.base_path || ''; userForm.disabled = !!u.disabled
+  userOpen.value = true
+}
+function onRolePick(e: any) { userForm.role = ROLES[Number(e.detail.value)].v }
+async function saveUser() {
+  if (!userForm.username) return toast('用户名不能为空', 'error')
+  if (!userForm.id && !userForm.password) return toast('新建用户必须设置密码', 'error')
+  const body: any = {
+    username: userForm.username, role: Number(userForm.role), permission: Number(userForm.permission || 0),
+    disabled: !!userForm.disabled, base_path: userForm.basePath || '/'
+  }
+  if (userForm.password) body.password = userForm.password
+  if (userForm.id) { body.id = userForm.id }
+  userSaving.value = true
+  try {
+    const raw = unwrap(await (userForm.id ? updateUser(body) : createUser(body)))
+    if (raw && raw.code && raw.code !== 200) return toast(raw.message || '保存失败', 'error')
+    toast(userForm.id ? '用户已更新' : '用户已创建', 'success')
+    userOpen.value = false; loadUsers()
+  } catch (e: any) { toast('保存失败：' + (e?.message || e), 'error') }
+  finally { userSaving.value = false }
+}
+async function toggleUser(u: any) {
+  try {
+    const raw = unwrap(await updateUser({
+      id: u.id, username: u.username, role: Number(u.role), permission: Number(u.permission || 0),
+      disabled: !u.disabled, base_path: u.base_path || '/'
+    }))
+    if (raw && raw.code && raw.code !== 200) return toast(raw.message || '切换失败', 'error')
+    toast('已切换', 'success'); loadUsers()
+  } catch (e: any) { toast('切换失败：' + (e?.message || e), 'error') }
+}
+function removeUser(u: any) {
+  uni.showModal({
+    title: '确认删除', content: '删除用户 ' + u.username + '？',
+    success: async (r) => {
+      if (!r.confirm) return
+      try {
+        const raw = unwrap(await deleteUser(u.id))
+        if (raw && raw.code && raw.code !== 200) return toast(raw.message || '删除失败', 'error')
+        toast('已删除', 'success'); loadUsers()
+      } catch (e: any) { toast('删除失败：' + (e?.message || e), 'error') }
+    }
+  })
+}
+
 onLoad(() => { loadStatus(); loadMounts(); loadFiles() })
 </script>
 
@@ -416,6 +617,7 @@ onLoad(() => { loadStatus(); loadMounts(); loadFiles() })
 .btn { background: var(--bg-surface-2, #f2f3f5); color: var(--text-1, #333); border-radius: 10rpx; font-size: 25rpx; margin: 0; }
 .btn.pri { background: var(--color-primary, #1890ff); color: #fff; }
 .btn.warn { background: var(--color-danger, #f56c6c); color: #fff; }
+.chip { padding: 8rpx 20rpx; font-size: 24rpx; color: var(--el-text-color-secondary, #666); background: var(--bg-surface-2, #f2f3f5); border-radius: 10rpx; }
 .tip { font-size: 23rpx; color: var(--el-text-color-secondary, #909399); line-height: 1.7; margin-top: 12rpx; }
 .empty { text-align: center; color: var(--el-text-color-placeholder, #bbb); font-size: 26rpx; padding: 60rpx 0; }
 .more { text-align: center; color: var(--color-primary, #1890ff); font-size: 26rpx; padding: 24rpx; }
