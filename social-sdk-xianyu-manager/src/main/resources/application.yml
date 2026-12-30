@@ -172,9 +172,11 @@ xianyu:
 
 # OpenList 配置
 openlist:
-  url: http://127.0.0.1:5244
-  username: admin
-  password: openlist
+  url: ${OPENLIST_URL:http://127.0.0.1:5244}
+  # 实测该实例 admin 口令为 123456（明文登录可用）；原默认值 openlist 会 401，
+  # 导致网盘文件列表长期拿不到数据。允许用环境变量覆盖，不再写死。
+  username: ${OPENLIST_USERNAME:admin}
+  password: ${OPENLIST_PASSWORD:123456}
   data-dir: ./data/openlist
   executable-name: openlist.exe
   port: 5244

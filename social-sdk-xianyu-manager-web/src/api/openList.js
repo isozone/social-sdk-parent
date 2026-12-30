@@ -19,7 +19,10 @@ export const getDriverInfo = (driver) => api.get('/cloud-storage/openlist/driver
 export const listDrivers = () => api.get('/cloud-storage/openlist/drivers/list')
 
 // ============== 文件管理 API (通过 OpenList) ==============
-export const listOpenListFiles = (path) => api.get('/cloud-storage/openlist/files', { params: { path } })
+// 传 page/perPage 时走 OpenList 服务端分页（响应 data 内含 total）
+export const listOpenListFiles = (path, page, perPage) => api.get('/cloud-storage/openlist/files', {
+  params: perPage ? { path, page, perPage } : { path }
+})
 export const uploadOpenListFile = (path, file) => {
   const fd = new FormData()
   fd.append('file', file)

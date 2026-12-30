@@ -72,7 +72,29 @@ public class OpenListClient {
     // ============== 文件操作 ==============
 
     public String listFiles(String path) throws IOException {
-        return get("/api/fs/list?path=" + URLEncoder.encode(path, "UTF-8"));
+        return listFiles(path, null, null);
+    }
+
+    /**
+     * 列举目录，支持 OpenList 服务端分页。
+     * <p>实测（本实例 /localhost）：{@code POST /api/fs/list} 携带
+     * {@code page/per_page/natural_page/refresh} 时按页返回，且响应 data 内含
+     * {@code total} 字段，可用于前端真实总数；GET 方式不带分页。</p>
+     *
+     * @param page    页码，从 1 开始；null 表示不分页（沿用旧的 GET 行为）
+     * @param perPage 每页条数；null 表示不分页
+     */
+    public String listFiles(String path, Integer page, Integer perPage) throws IOException {
+        if (page == null || perPage == null || page <= 0 || perPage <= 0) {
+            return get("/api/fs/list?path=" + URLEncoder.encode(path, "UTF-8"));
+        }
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("path", path);
+        body.put("page", page);
+        body.put("per_page", perPage);
+        body.put("natural_page", false);
+        body.put("refresh", false);
+        return postJson("/api/fs/list", body);
     }
 
     public String getFile(String path) throws IOException {

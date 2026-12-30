@@ -236,12 +236,15 @@ public class OpenListController {
     // ============== 文件代理接口 ==============
 
     /**
-     * GET /api/cloud-storage/openlist/files?path=/baidu — 列出目录下的文件
+     * GET /api/cloud-storage/openlist/files?path=/baidu&page=1&perPage=20 — 列出目录下的文件
+     * <p>传 page/perPage 时走 OpenList 服务端分页（响应 data 含 total）；不传则全量返回。</p>
      */
     @GetMapping("/files")
-    public ApiResponse<String> listFiles(@RequestParam String path) {
+    public ApiResponse<String> listFiles(@RequestParam String path,
+                                         @RequestParam(required = false) Integer page,
+                                         @RequestParam(required = false) Integer perPage) {
         try {
-            String json = openListClient.listFiles(path);
+            String json = openListClient.listFiles(path, page, perPage);
             return ApiResponse.ok(json);
         } catch (IOException e) {
             return ApiResponse.error("列出文件失败: " + e.getMessage());

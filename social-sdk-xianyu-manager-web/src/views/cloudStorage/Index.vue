@@ -140,7 +140,7 @@
         <div class="cs-head">
           <span>📄 文件管理</span>
           <div class="cs-tools">
-            <el-input v-model="filterMountPath" placeholder="输入挂载路径，如 /baidu" clearable class="cs-path" @change="loadFiles" />
+            <el-input v-model="filterMountPath" placeholder="输入挂载路径，如 /baidu" clearable class="cs-path" @change="onPathChange" />
             <el-button type="primary" size="small" @click="showUploadDialog = true" :disabled="!filterMountPath">
               <el-icon><Upload /></el-icon> 上传文件
             </el-button>
@@ -151,8 +151,12 @@
         </div>
       </template>
 
-      <el-table :data="files" stripe v-loading="fileLoading" max-height="520">
-        <template #empty><el-empty description="暂无文件" :image-size="60" /></template>
+      <PagedTable
+        :rows="files" :loading="fileLoading" :total="fileTotal"
+        v-model:page="filePage" v-model:pageSize="fileSize" :page-sizes="[20, 50, 100]"
+        max-height="520" empty-text="该目录下暂无文件"
+        @page-change="loadFiles" @size-change="onFileSize"
+      >
         <el-table-column prop="name" label="文件名" min-width="200" />
         <el-table-column label="大小" width="100">
           <template #default="{ row }">{{ formatSize(row.size) }}</template>
@@ -175,7 +179,7 @@
             </el-button>
           </template>
         </el-table-column>
-      </el-table>
+      </PagedTable>
 
     </el-card>
 
@@ -200,6 +204,7 @@
 </template>
 
 <script setup>
+import PagedTable from '@/components/PagedTable.vue'
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -349,6 +354,11 @@ const statusText = s => {
 // ============== 文件管理 ==============
 const files = ref([])
 const showDefaultCreds = ref(false)
+const filePage = ref(1)
+const fileSize = ref(20)
+const fileTotal = ref(0)
+function onFileSize() { filePage.value = 1 }
+function onPathChange() { filePage.value = 1; fileTotal.value = 0; loadFiles() }
 const fileLoading = ref(false)
 const filterMountPath = ref(null)
 const showUploadDialog = ref(false)
@@ -366,17 +376,19 @@ const formatSize = bytes => {
 const loadFiles = async () => {
   if (!filterMountPath.value) {
     files.value = []
+    fileTotal.value = 0
     return
   }
   fileLoading.value = true
   try {
-    const res = await listOpenListFiles(filterMountPath.value)
+    const res = await listOpenListFiles(filterMountPath.value, filePage.value, fileSize.value)
     // 解析 OpenList 返回的文件列表
     if (res.data) {
       let fileList = []
       try {
         const data = typeof res.data === 'string' ? JSON.parse(res.data) : res.data
         if (data && data.data && data.data.content) {
+          fileTotal.value = data.data.total ?? data.data.content.length
           fileList = data.data.content.map(item => ({
             name: item.name,
             size: item.size || 0,
