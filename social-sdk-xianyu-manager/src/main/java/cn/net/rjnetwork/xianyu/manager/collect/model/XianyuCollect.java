@@ -1,5 +1,7 @@
 package cn.net.rjnetwork.xianyu.manager.collect.model;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
 import lombok.EqualsAndHashCode;
@@ -55,8 +57,10 @@ public class XianyuCollect extends BaseEntity {
     /** 扩展信息 JSON（粉丝数、关注数、降价次数等，按需解析） */
     private String targetMeta;
     /** 期望价阈值（元）：降价监控命中基准，newPrice 低于此值触发 PRICE_HIT_TARGET 事件 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private BigDecimal targetPrice;
     /** 分组标签（G4）：如「要买的」「参考款」，便于浏览分类 */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private String groupName;
     /** 关注目标（USER/SHOP）上次检查的商品数快照（G3 上新感知基线，targetMeta 冗余字段，避免 JSON 解析） */
     private Integer targetItemCount;

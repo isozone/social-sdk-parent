@@ -870,6 +870,10 @@ public class DatabaseInitializer {
         } catch (Exception e) {
             logger.warn("ensureCollectSchema skipped: {}", e.getMessage());
         }
+        // 存量库价格历史表建表时漏了 BaseEntity 的审计列，Mapper 会 SELECT created_at/updated_at/deleted，需幂等补齐
+        ensureColumn("xianyu_collect_price_history", "created_at", "TIMESTAMP DEFAULT CURRENT_TIMESTAMP");
+        ensureColumn("xianyu_collect_price_history", "updated_at", "TIMESTAMP DEFAULT CURRENT_TIMESTAMP");
+        ensureColumn("xianyu_collect_price_history", "deleted", "INTEGER DEFAULT 0");
     }
 
     private String buildCollectEventDdl() {
@@ -910,7 +914,10 @@ public class DatabaseInitializer {
                 + "collect_id BIGINT NOT NULL, "
                 + "price REAL NOT NULL, "
                 + "source VARCHAR(16), "
-                + "recorded_at " + ts + ")"
+                + "recorded_at " + ts + ", "
+                + "created_at " + ts + ", "
+                + "updated_at " + ts + ", "
+                + "deleted INTEGER DEFAULT 0)"
                 + (mysql ? " ENGINE=InnoDB DEFAULT CHARSET=utf8mb4" : "");
     }
 

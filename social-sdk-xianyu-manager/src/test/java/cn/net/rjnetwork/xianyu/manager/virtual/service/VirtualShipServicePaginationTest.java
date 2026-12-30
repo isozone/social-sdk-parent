@@ -4,11 +4,12 @@ import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.clouddisk.service.ShipMaterialService;
 import cn.net.rjnetwork.xianyu.manager.order.mapper.OrderMapper;
 import cn.net.rjnetwork.xianyu.manager.product.mapper.ProductMapper;
+import cn.net.rjnetwork.xianyu.manager.virtual.mapper.ShipCardMapper;
 import cn.net.rjnetwork.xianyu.manager.virtual.mapper.VirtualCardPoolMapper;
 import cn.net.rjnetwork.xianyu.manager.virtual.mapper.VirtualShipConfigMapper;
 import cn.net.rjnetwork.xianyu.manager.virtual.mapper.VirtualShipTaskMapper;
+import cn.net.rjnetwork.xianyu.manager.virtual.model.ShipCard;
 import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualShipTask;
-import cn.net.rjnetwork.xianyu.manager.virtual.model.VirtualCardPool;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.ApplicationEventPublisher;
@@ -51,11 +52,11 @@ class VirtualShipServicePaginationTest {
 
     @Test
     void pageCardsKeepsTotalAndPagingMetadata() {
-        VirtualShipTaskMapper mapper = mock(VirtualShipTaskMapper.class);
-        VirtualCardPoolMapper cardMapper = mock(VirtualCardPoolMapper.class);
+        VirtualShipTaskMapper taskMapper = mock(VirtualShipTaskMapper.class);
+        ShipCardMapper shipCardMapper = mock(ShipCardMapper.class);
         VirtualShipService service = new VirtualShipService(
-                mapper,
-                cardMapper,
+                taskMapper,
+                mock(VirtualCardPoolMapper.class),
                 mock(VirtualShipConfigMapper.class),
                 mock(ProductMapper.class),
                 mock(OrderMapper.class),
@@ -63,12 +64,13 @@ class VirtualShipServicePaginationTest {
                 mock(VirtualMessageSender.class),
                 mock(ShipMaterialService.class),
                 mock(ApplicationEventPublisher.class));
+        service.setShipCardMapper(shipCardMapper);
 
-        Page<VirtualCardPool> page = new Page<>(3, 50, 120);
-        page.setRecords(List.of(new VirtualCardPool()));
-        when(cardMapper.selectPage(any(), any())).thenReturn(page);
+        Page<ShipCard> page = new Page<>(3, 50, 120);
+        page.setRecords(List.of(new ShipCard()));
+        when(shipCardMapper.selectPage(any(), any())).thenReturn(page);
 
-        Page<VirtualCardPool> result = service.pageCards(null, "AVAILABLE", 3, 50);
+        Page<ShipCard> result = service.pageCards(null, "AVAILABLE", 3, 50);
 
         assertSame(page, result);
         assertEquals(120, result.getTotal());
