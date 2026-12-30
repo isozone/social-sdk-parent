@@ -21,7 +21,12 @@
 
       <!-- 会话管理 -->
       <div class="tab-content" v-show="activeTab === 'sessions'">
-        <el-table :data="sessions" stripe size="small">
+        <PagedTable
+          :rows="sessions" :loading="loading" :total="sessionsTotal"
+          v-model:page="sessionsPage" v-model:pageSize="sessionsSize"
+          :page-sizes="[20, 50, 100]" empty-text="暂无会话"
+          @page-change="loadSessions" @size-change="onSessionsSize"
+        >
           <el-table-column prop="buyerNickname" label="买家昵称" width="140" />
           <el-table-column prop="buyerId" label="买家ID" width="140" />
           <el-table-column label="状态" width="100">
@@ -31,13 +36,17 @@
           </el-table-column>
           <el-table-column prop="lastMessageAt" label="最后消息" width="180" />
           <el-table-column prop="createdAt" label="创建时间" width="180" />
-          <template #empty><el-empty description="暂无会话" /></template>
-        </el-table>
+        </PagedTable>
       </div>
 
       <!-- 议价记录 -->
       <div class="tab-content" v-show="activeTab === 'bargains'">
-        <el-table :data="sessionStates" stripe size="small">
+        <PagedTable
+          :rows="sessionStates" :loading="loading" :total="bargainTotal"
+          v-model:page="bargainPage" v-model:pageSize="bargainSize"
+          :page-sizes="[20, 50, 100]" empty-text="暂无议价记录"
+          @page-change="loadBargains" @size-change="onBargainSize"
+        >
           <el-table-column prop="sessionId" label="会话ID" width="100" />
           <el-table-column prop="bargainRound" label="议价轮次" sortable width="100" />
           <el-table-column prop="originalPrice" label="原价" width="100" />
@@ -50,8 +59,7 @@
               </el-tag>
             </template>
           </el-table-column>
-          <template #empty><el-empty description="暂无议价记录" /></template>
-        </el-table>
+        </PagedTable>
       </div>
 
       <!-- 知识库 -->
@@ -59,7 +67,12 @@
         <div class="page-toolbar">
           <el-button type="primary" size="small" @click="showAddDialog"><el-icon><Plus /></el-icon> 新增知识条目</el-button>
         </div>
-        <el-table :data="knowledgeList" stripe size="small">
+        <PagedTable
+          :rows="knowledgePage" :loading="loading" :total="knowledgeList.length"
+          v-model:page="knowledgePageIndex" :page-sizes="[20, 50, 100]"
+          empty-text="暂无知识条目"
+          @size-change="onKnowledgeSize"
+        >
           <el-table-column prop="question" label="问题" min-width="200" />
           <el-table-column prop="answer" label="答案" min-width="300" />
           <el-table-column label="分类" width="100">
@@ -73,8 +86,7 @@
               <el-button size="small" type="danger" link @click="deleteKnowledge(row)">删除</el-button>
             </template>
           </el-table-column>
-          <template #empty><el-empty description="暂无知识条目" /></template>
-        </el-table>
+        </PagedTable>
       </div>
 
       <!-- 新增知识条目弹窗 -->
@@ -109,14 +121,67 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import api from '@/api/request'
+import PagedTable from '@/components/PagedTable.vue'
+import { ElMessage } from 'element-plus'
 import { ChatLineRound, Refresh, Plus } from '@element-plus/icons-vue'
 
 const activeTab = ref('sessions')
+const loading = ref(false)
 const sessions = ref([])
+const sessionsTotal = ref(0)
+const sessionsPage = ref(1)
+const sessionsSize = ref(20)
 const sessionStates = ref([])
+const bargainTotal = ref(0)
+const bargainPage = ref(1)
+const bargainSize = ref(20)
 const knowledgeList = ref([])
+const knowledgePageIndex = ref(1)
+const knowledgePageSize = ref(20)
+
+const knowledgePage = computed(() => {
+  const start = (knowledgePageIndex.value - 1) * knowledgePageSize.value
+  return knowledgeList.value.slice(start, start + knowledgePageSize.value)
+})
+
+function onSessionsSize() { sessionsPage.value = 1; loadSessions() }
+function onBargainSize() { bargainPage.value = 1; loadBargains() }
+function onKnowledgeSize() { knowledgePageIndex.value = 1 }
+
+async function loadSessions() {
+  loading.value = true
+  try {
+    const res = await api.get('/ai/cs/sessions', { params: { page: sessionsPage.value, size: sessionsSize.value } })
+    sessions.value = res.data?.records || res.data || []
+    sessionsTotal.value = res.data?.total ?? sessions.value.length
+  } catch (e) {
+    ElMessage.error('加载会话失败：' + (e?.response?.data?.message || e.message))
+  } finally { loading.value = false }
+}
+
+async function loadBargains() {
+  loading.value = true
+  try {
+    const res = await api.get('/ai/cs/session-states', { params: { page: bargainPage.value, size: bargainSize.value } })
+    sessionStates.value = res.data?.records || res.data || []
+    bargainTotal.value = res.data?.total ?? sessionStates.value.length
+  } catch (e) {
+    ElMessage.error('加载议价记录失败：' + (e?.response?.data?.message || e.message))
+  } finally { loading.value = false }
+}
+
+async function loadData() {
+  loading.value = true
+  try {
+    const kr = await api.get('/ai/cs/knowledge')
+    knowledgeList.value = kr.data?.records || kr.data || []
+  } catch (e) {
+    ElMessage.error('加载知识库失败：' + (e?.response?.data?.message || e.message))
+  } finally { loading.value = false }
+  await Promise.all([loadSessions(), loadBargains()])
+}
 
 const dialogVisible = ref(false)
 const knowledgeForm = ref({
@@ -125,21 +190,6 @@ const knowledgeForm = ref({
   category: 'GENERAL',
   priority: 0
 })
-
-async function loadData() {
-  try {
-    const [sr, kr, ssr] = await Promise.all([
-      api.get('/ai/cs/sessions?page=1&size=50'),
-      api.get('/ai/cs/knowledge'),
-      api.get('/ai/cs/session-states?page=1&size=50')
-    ])
-    if (sr.success) sessions.value = sr.data?.records || sr.data || []
-    if (kr.success) knowledgeList.value = kr.data?.records || kr.data || []
-    // 修复 Bug：之前议价记录 tab 永远空 —— sessionStates 从未被加载。
-    // 现在并行拉取 /ai/cs/session-states，兼容裸数组和分页对象两种返回格式。
-    if (ssr && ssr.success) sessionStates.value = ssr.data?.records || ssr.data || []
-  } catch (e) {}
-}
 
 function showAddDialog() {
   knowledgeForm.value = { question: '', answer: '', category: 'GENERAL', priority: 0 }
