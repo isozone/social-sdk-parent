@@ -72,7 +72,7 @@
               <el-icon><EditPen /></el-icon> 批量改运费
             </el-button>
           </el-tooltip>
-          <el-button v-if="activeTab === 'local'" type="warning" @click="showImportDialog = true">
+          <el-button v-if="activeTab === 'local'" type="warning" @click="importDialogRef?.open()">
             <el-icon><Download /></el-icon> 批量导入
           </el-button>
           <el-button v-if="activeTab === 'local'" type="info" @click="handleDownloadTemplate('csv')">
@@ -203,107 +203,11 @@
       </template>
     </el-dialog>
 
-    <!-- 本地商品 批量导入对话框 -->
-    <el-dialog v-model="showImportDialog" title="批量导入本地商品" width="780px" :close-on-click-modal="false" @close="resetImportDialog">
-      <el-steps :active="importStep" finish-status="success" style="margin-bottom: 20px;">
-        <el-step title="上传文件" />
-        <el-step title="预览校验" />
-        <el-step title="确认导入" />
-      </el-steps>
-
-      <!-- Step 1: 上传 -->
-      <div v-if="importStep === 0">
-        <el-upload drag :auto-upload="false" :on-change="handleImportFileChange" :show-file-list="false" accept=".csv,.xlsx,.xls">
-          <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-          <div class="el-upload__text">拖拽 CSV / Excel 文件到此处，或 <em>点击上传</em></div>
-          <template #tip>
-            <div style="font-size: 12px; color: var(--text-3); margin-top: 8px;">
-              列：account_name, title, price, stock, images, goods_type, deliver_type, deliver_content_template, description, shipping_mode
-            </div>
-          </template>
-        </el-upload>
-        <div v-if="importFile" style="margin-top: 12px;">
-          <el-tag type="success">已选择：{{ importFile.name }}</el-tag>
-        </div>
-        <el-divider>导入选项</el-divider>
-        <el-form :model="importForm" label-width="140px">
-          <el-form-item label="默认商品类型">
-            <el-radio-group v-model="importForm.defaultGoodsType">
-              <el-radio value="PHYSICAL">实物</el-radio>
-              <el-radio value="VIRTUAL">虚拟</el-radio>
-            </el-radio-group>
-          </el-form-item>
-          <el-form-item label="发货内容分隔符">
-            <el-input v-model="importForm.deliverContentSeparator" style="width: 200px;" />
-            <span style="font-size: 12px; color: var(--text-3); margin-left: 8px;">虚拟商品卡密分隔符（默认 |||）</span>
-          </el-form-item>
-          <el-form-item label="去重"><el-switch v-model="importForm.deduplicate" /></el-form-item>
-          <el-form-item label="重复时覆盖" v-if="importForm.deduplicate">
-            <el-switch v-model="importForm.overwriteDuplicate" />
-          </el-form-item>
-        </el-form>
-      </div>
-
-      <!-- Step 2: 预览 -->
-      <div v-if="importStep === 1">
-        <el-alert v-if="importPreview" type="info" :closable="false" style="margin-bottom: 16px;">
-          <template #title>
-            共 {{ importPreview.totalRows }} 行，有效 {{ importPreview.validRows }} 行，
-            错误 {{ (importPreview.errors || []).length }} 条，重复 {{ importPreview.duplicateCount }} 条
-          </template>
-        </el-alert>
-        <el-table v-if="importPreview && importPreview.items && importPreview.items.length" :data="importPreview.items" stripe max-height="300">
-          <el-table-column prop="rowNum" label="行号" width="60" />
-          <el-table-column prop="title" label="标题" min-width="160" show-overflow-tooltip />
-          <el-table-column prop="shippingMode" label="运费" width="90">
-            <template #default="{ row }">
-              <el-tag size="small" effect="plain" :type="shippingTagType(row.shippingMode)">{{ shippingLabel(row.shippingMode) }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="价格" width="80">
-            <template #default="{ row }">¥{{ row.price }}</template>
-          </el-table-column>
-          <el-table-column prop="stock" label="库存" width="60" />
-          <el-table-column label="类型" width="70">
-            <template #default="{ row }"><el-tag size="small">{{ row.goodsType === 'VIRTUAL' ? '虚拟' : '实物' }}</el-tag></template>
-          </el-table-column>
-          <el-table-column label="图片" width="60">
-            <template #default="{ row }">
-              <el-tag v-if="row.images && row.images.length" size="small" type="success">{{ row.images.length }} 张</el-tag>
-              <span v-else style="color: var(--text-3);">-</span>
-            </template>
-          </el-table-column>
-        </el-table>
-        <el-alert v-if="importPreview && importPreview.errors && importPreview.errors.length" type="error" style="margin-top: 16px;">
-          <template #title>错误详情</template>
-          <div style="max-height: 120px; overflow-y: auto;">
-            <div v-for="(e, idx) in importPreview.errors" :key="idx" style="font-size: 12px; line-height: 1.8;">
-              第 {{ e.row }} 行 / {{ e.field }}：{{ e.message }}
-            </div>
-          </div>
-        </el-alert>
-      </div>
-
-      <!-- Step 3: 结果 -->
-      <div v-if="importStep === 2 && importResult">
-        <el-result icon="success" title="导入完成">
-          <template #sub-title>成功 {{ importResult.imported }} 条，跳过 {{ importResult.skipped }} 条，失败 {{ importResult.failed }} 条</template>
-        </el-result>
-        <el-alert v-if="importResult.errors && importResult.errors.length" type="warning" style="margin-top: 16px;">
-          <template #title>失败详情</template>
-          <div style="max-height: 120px; overflow-y: auto;">
-            <div v-for="(e, idx) in importResult.errors" :key="idx" style="font-size: 12px; line-height: 1.8;">{{ e }}</div>
-          </div>
-        </el-alert>
-      </div>
-
-      <template #footer>
-        <el-button @click="importStep > 0 ? importStep-- : showImportDialog = false">{{ importStep > 0 ? '上一步' : '取消' }}</el-button>
-        <el-button v-if="importStep === 0" type="primary" :loading="importUploading" :disabled="!importFile" @click="handleImportPreview">预览校验</el-button>
-        <el-button v-if="importStep === 1" type="success" :loading="importUploading" @click="handleImportConfirm">确认导入</el-button>
-        <el-button v-if="importStep === 2" @click="showImportDialog = false">完成</el-button>
-      </template>
-    </el-dialog>
+    <!-- 本地商品批量导入（已拆分为独立组件） -->
+    <ProductImportDialog ref="importDialogRef" :fn="detailHelpers"
+                         :preview-api="localProductApi.previewLocalProductImport"
+                         :confirm-api="localProductApi.confirmLocalProductImport"
+                         @imported="loadLocalProducts" />
 
     <!-- AI 优化文案对话框 -->
     <!-- AI 文案优化弹窗（已拆分为独立组件） -->
@@ -527,6 +431,7 @@ import api from '@/api/request'
 import ProductDetailDrawer from './drawer/ProductDetailDrawer.vue'
 import XianyuDeliveryDialog from './dialogs/XianyuDeliveryDialog.vue'
 import AiOptimizeDialog from './dialogs/AiOptimizeDialog.vue'
+import ProductImportDialog from './dialogs/ProductImportDialog.vue'
 
 const products = ref([])
 const localProducts = ref([])
@@ -540,7 +445,6 @@ const syncing = ref(false)
 const batchPublishing = ref(false)
 const showCreateDialog = ref(false)
 const showLocalCreateDialog = ref(false)
-const showImportDialog = ref(false)
 const showBatchShippingDialog = ref(false)
 const batchShippingMode = ref('NONE')
 const batchShippingLoading = ref(false)
@@ -653,6 +557,7 @@ function parseDeliverJson(str) {
 const openXianyuDelivery = (row) => xianyuDeliveryRef.value?.open(row)
 const xianyuDeliveryRef = ref(null)
 const aiOptimizeRef = ref(null)
+const importDialogRef = ref(null)
 function openAiOptimize() {
   aiOptimizeRef.value?.open({
     productTitle: createForm.value?.title || '',
@@ -679,84 +584,6 @@ const batchForm = reactive({
   delayMs: 2000,
   retryTimes: 0
 })
-
-// ===== 批量导入 =====
-const importPreview = ref(null)
-const importResult = ref(null)
-const importUploading = ref(false)
-const importStep = ref(0)
-const importFile = ref(null)
-const importForm = reactive({
-  deduplicate: false,
-  overwriteDuplicate: false,
-  defaultGoodsType: 'PHYSICAL',
-  deliverContentSeparator: '\\|\\|\\|'
-})
-
-function handleImportFileChange(uploadFile) {
-  importFile.value = uploadFile.raw || uploadFile
-  importPreview.value = null
-  importResult.value = null
-  return false
-}
-
-async function handleImportPreview() {
-  if (!importFile.value) return ElMessage.warning('请选择 CSV 文件')
-  importUploading.value = true
-  try {
-    const res = await localProductApi.previewLocalProductImport({
-      file: importFile.value,
-      deduplicate: importForm.deduplicate,
-      overwriteDuplicate: importForm.overwriteDuplicate,
-      defaultGoodsType: importForm.defaultGoodsType,
-      deliverContentSeparator: importForm.deliverContentSeparator
-    })
-    if (res.success) {
-      importPreview.value = res.data
-      const total = res.data.totalRows || 0
-      const valid = res.data.validRows || 0
-      const errs = (res.data.errors || []).length
-      ElMessage.success(`预览完成：共 ${total} 行，有效 ${valid} 行，错误 ${errs} 条`)
-    } else {
-      ElMessage.error(res.message || '预览失败')
-    }
-  } catch (e) { ElMessage.error('预览失败：' + (e?.message || '')) }
-  finally { importUploading.value = false }
-}
-
-async function handleImportConfirm() {
-  if (!importFile.value) return ElMessage.warning('请选择 CSV 文件')
-  try {
-    await ElMessageBox.confirm(
-      `确认导入？将把 ${importPreview.value?.validRows || 0} 个商品写入本地商品表。`,
-      '确认导入', { type: 'warning' }
-    )
-  } catch { return }
-  importUploading.value = true
-  try {
-    const res = await localProductApi.confirmLocalProductImport({
-      file: importFile.value,
-      deduplicate: importForm.deduplicate,
-      overwriteDuplicate: importForm.overwriteDuplicate,
-      defaultGoodsType: importForm.defaultGoodsType,
-      deliverContentSeparator: importForm.deliverContentSeparator
-    })
-    if (res.success) {
-      importResult.value = res.data
-      ElMessage.success(`导入完成：成功 ${res.data.imported}，跳过 ${res.data.skipped}，失败 ${res.data.failed}`)
-      await loadLocalProducts()
-    } else {
-      ElMessage.error(res.message || '导入失败')
-    }
-  } catch (e) { ElMessage.error('导入失败：' + (e?.message || '')) }
-  finally { importUploading.value = false }
-}
-
-function resetImportDialog() {
-  importPreview.value = null
-  importResult.value = null
-  importFile.value = null
-}
 
 // 模板下载：走后端接口动态生成，与 LocalProductService 列名常量严格对齐（避免前端硬编码过时）
 async function handleDownloadTemplate(type = 'csv') {
@@ -1399,7 +1226,9 @@ const detailHelpers = {
   localStatusLabel,
   goodsTypeLabel,
   deliverTypeLabel,
-  accountName
+  accountName,
+  shippingTagType,
+  shippingLabel
 }
 
 </script>
