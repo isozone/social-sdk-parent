@@ -43,8 +43,8 @@
         title="开关即时生效：停用后该任务到点会被跳过并记录为 SKIPPED。修改 cron 需重启服务后按新周期执行。" />
 
       <el-table :data="rows" stripe v-loading="loading" max-height="calc(100vh - 300px)">
-        <el-table-column prop="taskName" label="任务" min-width="150" />
-        <el-table-column prop="taskKey" label="标识" min-width="160" class-name="mono" />
+        <el-table-column prop="taskName" label="任务" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="taskKey" label="标识" width="240" class-name="mono" show-overflow-tooltip />
         <el-table-column label="分类" width="100">
           <template #default="{ row }">{{ catLabel(row.category) }}</template>
         </el-table-column>
