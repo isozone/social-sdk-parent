@@ -28,7 +28,11 @@
             {{ row.accountId ? (accountMap[row.accountId] || row.accountId + ' (已删除)') : '全局' }}
           </template>
         </el-table-column>
-        <el-table-column prop="serviceName" label="服务" min-width="150" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip' }" />
+        <el-table-column prop="serviceName" label="服务" min-width="180" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip' }">
+          <template #default="{ row }">
+            <span class="nowrap-cell">{{ row.serviceName }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" min-width="120">
           <template #default="{ row }">
             <el-tag :type="stateType(row.state)" effect="dark">
@@ -144,5 +148,6 @@ function formatTime(t) {
 
 <style scoped>
 .page-root { padding: 0; }
+.nowrap-cell { white-space: nowrap; }
 .card-header { display: flex; justify-content: space-between; align-items: center; }
 </style>

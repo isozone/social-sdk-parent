@@ -69,7 +69,7 @@
             <span class="time-cell">{{ formatTime(row.lastLoginAt) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="420" fixed="right">
+        <el-table-column label="操作" width="420" fixed="right" class-name="accounts-action-cell">
           <template #default="{ row }">
             <el-button size="small" type="primary" text @click="viewDetail(row)">详情</el-button>
             <el-button size="small" type="warning" text @click="editAccount(row)">编辑</el-button>
@@ -944,4 +944,6 @@ onMounted(loadAccounts)
 .recovery-heading, .recovery-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .recovery-row { padding: 12px 0 6px; border-top: 1px solid var(--el-border-color-lighter); font-size: 14px; }
 .recovery-row p { color: var(--el-text-color-regular); margin: 6px 0; line-height: 1.55; }
+.accounts-action-cell .cell { white-space: nowrap; display: flex; flex-wrap: nowrap; gap: 8px; align-items: center; }
+.accounts-action-cell .cell .el-button { flex: 0 0 auto; margin-left: 0 !important; }
 </style>

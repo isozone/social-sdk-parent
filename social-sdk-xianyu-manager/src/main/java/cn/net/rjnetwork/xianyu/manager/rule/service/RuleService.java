@@ -107,8 +107,10 @@ public class RuleService {
         rule.setCreatedAt(LocalDateTime.now());
         rule.setUpdatedAt(LocalDateTime.now());
         ruleMapper.insert(rule);
-        // 清除缓存
-        ruleCache.remove(request.getAccountId());
+        // 清除缓存（accountId 允许为空；ConcurrentHashMap.remove(null) 会 NPE）
+        if (request.getAccountId() != null) {
+            ruleCache.remove(request.getAccountId());
+        }
         return rule;
     }
 

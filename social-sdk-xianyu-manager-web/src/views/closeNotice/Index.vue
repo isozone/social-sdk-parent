@@ -32,8 +32,12 @@
             <el-tag :type="statusType(row.status)" size="small">{{ row.status }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="startedAt" label="开始时间" width="170" />
-        <el-table-column prop="endedAt" label="结束时间" width="170" />
+        <el-table-column prop="startedAt" label="开始时间" width="180">
+          <template #default="{ row }"><span class="mono-time">{{ fmtTime(row.startedAt) }}</span></template>
+        </el-table-column>
+        <el-table-column prop="endedAt" label="结束时间" width="180">
+          <template #default="{ row }"><span class="mono-time">{{ fmtTime(row.endedAt) }}</span></template>
+        </el-table-column>
         <el-table-column prop="failureSummary" label="失败摘要" min-width="280" show-overflow-tooltip />
       </el-table>
 
@@ -60,6 +64,13 @@ const statusType = (s) => {
   if (s === 'FAILED') return 'danger'
   if (s === 'PARTIAL') return 'warning'
   return 'info'
+}
+
+function fmtTime(v) {
+  if (!v) return '—'
+  // 后端返回 ISO 字符串（含 T），转成 YYYY-MM-DD HH:mm:ss
+  const s = String(v).replace('T', ' ')
+  return s.length >= 19 ? s.slice(0, 19) : s
 }
 
 async function loadList() {

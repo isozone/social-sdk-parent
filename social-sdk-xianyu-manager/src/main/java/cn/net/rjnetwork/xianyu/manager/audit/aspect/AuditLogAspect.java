@@ -19,6 +19,10 @@ import java.time.LocalDateTime;
 @Component
 public class AuditLogAspect {
 
+    private static final com.fasterxml.jackson.databind.ObjectMapper MAPPER =
+            new com.fasterxml.jackson.databind.ObjectMapper()
+                    .configure(com.fasterxml.jackson.databind.SerializationFeature.FAIL_ON_EMPTY_BEANS, false);
+
     private final AuditService auditService;
 
     public AuditLogAspect(AuditService auditService) {
@@ -93,7 +97,18 @@ public class AuditLogAspect {
         StringBuilder sb = new StringBuilder();
         for (Object arg : joinPoint.getArgs()) {
             if (arg != null) {
-                sb.append(arg.getClass().getSimpleName()).append(": ").append(arg).append("; ");
+                String json;
+                try {
+                    json = MAPPER.writeValueAsString(arg);
+                } catch (Exception e) {
+                    json = String.valueOf(arg);
+                }
+                // 去掉参数类型名，只留 JSON 值；HTTP 请求对象/字节数组等噪音过滤
+                if (arg instanceof jakarta.servlet.http.HttpServletRequest ||
+                    arg instanceof byte[]) {
+                    continue;
+                }
+                sb.append(json).append(" | ");
             }
         }
         return sb.toString();

@@ -5,8 +5,12 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpRequestMethodNotSupportedException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -45,6 +49,34 @@ public class GlobalExceptionHandler {
     public ApiResponse<Void> handleAccessDenied(AccessDeniedException e) {
         logger.warn("Access Denied: {}", e.getMessage());
         return ApiResponse.fail("ACCESS_DENIED", "Access denied");
+    }
+
+    @ExceptionHandler(MissingServletRequestParameterException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiResponse<Void> handleMissingParam(MissingServletRequestParameterException e) {
+        logger.warn("Missing request parameter: {}", e.getParameterName());
+        return ApiResponse.fail("MISSING_PARAMETER", "缺少必填参数: " + e.getParameterName());
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiResponse<Void> handleTypeMismatch(MethodArgumentTypeMismatchException e) {
+        logger.warn("Argument type mismatch: {} = {}", e.getName(), e.getValue());
+        return ApiResponse.fail("INVALID_ARGUMENT", "参数类型错误: " + e.getName());
+    }
+
+    @ExceptionHandler(HttpRequestMethodNotSupportedException.class)
+    @ResponseStatus(HttpStatus.METHOD_NOT_ALLOWED)
+    public ApiResponse<Void> handleMethodNotSupported(HttpRequestMethodNotSupportedException e) {
+        logger.warn("Method not allowed: {}", e.getMessage());
+        return ApiResponse.fail("METHOD_NOT_ALLOWED", "请求方法不支持: " + e.getMessage());
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    @ResponseStatus(HttpStatus.BAD_REQUEST)
+    public ApiResponse<Void> handleUnreadable(HttpMessageNotReadableException e) {
+        logger.warn("Unreadable request body: {}", e.getMostSpecificCause().getMessage());
+        return ApiResponse.fail("INVALID_BODY", "请求体解析失败");
     }
 
     @ExceptionHandler(NoResourceFoundException.class)

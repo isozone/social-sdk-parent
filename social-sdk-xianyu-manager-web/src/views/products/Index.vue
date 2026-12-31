@@ -107,14 +107,16 @@
               <el-tag :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="发货配置" width="160">
+          <el-table-column label="发货配置" width="170">
             <template #default="{ row }">
-              <el-tag size="small" :type="isDeliveryConfigured(row) ? 'success' : 'warning'">
-                {{ isDeliveryConfigured(row) ? '已配置' : '未配置' }}
-              </el-tag>
-              <el-button size="small" link type="primary" @click="openXianyuDelivery(row)">
-                {{ isDeliveryConfigured(row) ? '修改' : '配置发货' }}
-              </el-button>
+              <div style="display: flex; align-items: center; gap: 6px; white-space: nowrap;">
+                <el-tag size="small" :type="isDeliveryConfigured(row) ? 'success' : 'warning'">
+                  {{ isDeliveryConfigured(row) ? '已配置' : '未配置' }}
+                </el-tag>
+                <el-button size="small" link type="primary" @click="openXianyuDelivery(row)">
+                  {{ isDeliveryConfigured(row) ? '修改' : '配置发货' }}
+                </el-button>
+              </div>
             </template>
           </el-table-column>
           <el-table-column prop="viewCount" label="浏览" width="70" />

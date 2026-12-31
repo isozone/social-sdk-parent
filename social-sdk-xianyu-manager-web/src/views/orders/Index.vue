@@ -75,9 +75,9 @@
         </el-table-column>
         <el-table-column prop="itemId" label="商品ID" width="150" show-overflow-tooltip />
         <el-table-column prop="itemTitle" label="商品标题" min-width="200" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip', placement: 'top-start' }" />
-        <el-table-column label="关联商品" width="130">
+        <el-table-column label="关联商品" width="150">
           <template #default="{ row }">
-            <el-tag v-if="row.productId" size="small" :type="row.goodsType === 'VIRTUAL' ? 'warning' : 'info'">
+            <el-tag v-if="row.productId" size="small" :type="row.goodsType === 'VIRTUAL' ? 'warning' : 'info'" style="white-space: nowrap;">
               #{{ row.productId }} · {{ row.goodsType || 'PHYSICAL' }}
             </el-tag>
             <span v-else style="color: var(--el-text-color-placeholder, var(--el-text-color-secondary));">未关联</span>
@@ -126,7 +126,7 @@
           </template>
         </el-table-column>
         <el-table-column v-if="activeTab !== 'BOUGHT'" prop="deliverContent" label="发货内容快照" min-width="200" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip', placement: 'top-start' }" />
-        <el-table-column label="操作" width="240" fixed="right">
+        <el-table-column label="操作" width="280" fixed="right" class-name="orders-action-cell">
           <template #default="{ row }">
             <!-- 卖家视角：卖出订单未闭环时始终显示发货入口 -->
             <template v-if="row.type === 'SOLD' && !isOrderClosed(row)">
@@ -671,4 +671,6 @@ function contactBuyer(row) {
 .order-tabs :deep(.el-tabs__nav) {
   display: inline-flex;
 }
+.orders-action-cell .cell { white-space: nowrap; display: flex; flex-wrap: nowrap; gap: 6px; align-items: center; }
+.orders-action-cell .cell .el-button { flex: 0 0 auto; margin-left: 0 !important; }
 </style>
