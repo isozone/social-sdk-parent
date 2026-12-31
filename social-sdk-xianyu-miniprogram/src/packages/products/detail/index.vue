@@ -6,6 +6,8 @@
       <view class="nav-actions"></view>
     </view>
     <scroll-view scroll-y class="main-scroll">
+      <view v-if="loading" class="loading-hint">加载中…</view>
+      <template v-else-if="loaded">
       <view class="carousel">
         <image v-if="product.images?.length" :src="product.images[0]" mode="aspectFill" class="carousel-img" />
         <view v-else class="carousel-placeholder">🐟</view>
@@ -32,6 +34,8 @@
         <view class="a-btn" @click="editProduct"><text class="a-icon">✏️</text><text>编辑</text></view>
         <view class="a-btn" @click="deleteProduct"><text class="a-icon">🗑</text><text class="del-text">删除</text></view>
       </view>
+      </template>
+      <view v-else class="loading-hint empty">未找到商品</view>
     </scroll-view>
   </view>
 </template>
@@ -40,13 +44,17 @@ import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import { api } from '@/api/request'
 const product = ref<any>({})
+const loading = ref(false)
+const loaded = ref(false)
 const statusText = computed(() => ({ ON_SALE: '在售', OFF_SALE: '已下架', DRAFT: '草稿' }[product.value.status] || product.value.status))
 onLoad(async (options: any) => {
   if (options?.id) await loadDetail(Number(options.id))
 })
 async function loadDetail(id: number) {
-  try { product.value = await api.get(`/api/mini/products/${id}`, undefined, false) }
+  loading.value = true
+  try { product.value = await api.get(`/api/mini/products/${id}`, undefined, false); loaded.value = true }
   catch (e: any) { uni.showToast({ title: e?.message || '加载失败', icon: 'none' }) }
+  finally { loading.value = false }
 }
 async function polish() { try { await api.post(`/api/mini/products/${product.value.id}/polish`); uni.showToast({ title: '擦亮成功', icon: 'success' }) } catch {} }
 async function shelfToggle() {
@@ -67,6 +75,7 @@ function deleteProduct() {
 .nav-bar{display:flex;align-items:center;justify-content:space-between;height:88rpx;padding:0 24rpx;background:#fff;border-bottom:1rpx solid #e5e7eb}
 .nav-back{display:flex;align-items:center;gap:8rpx;font-size:28rpx;color:#4f46e5;font-weight:600;text-decoration:none}.nav-arrow{font-size:36rpx;font-weight:300}.nav-title{font-size:32rpx;font-weight:700;color:#111827}.nav-actions{display:flex;gap:16rpx}
 .main-scroll{height:calc(100vh - 88rpx)}
+.loading-hint{text-align:center;font-size:24rpx;color:#9ca3af;padding:60rpx 0}
 .carousel{height:480rpx;background:linear-gradient(135deg,#e0e7ff,#c7d2fe);display:flex;align-items:center;justify-content:center;position:relative}
 .carousel-img{width:100%;height:100%}.carousel-placeholder{font-size:120rpx}
 .dots{position:absolute;bottom:20rpx;left:50%;transform:translateX(-50%);display:flex;gap:10rpx}.dot{width:12rpx;height:12rpx;border-radius:6rpx;background:rgba(255,255,255,.4)}.dot.active{width:32rpx;background:#fff;border-radius:8rpx}

@@ -3,7 +3,7 @@
         <view class="nav-bar">
       <navigator url="/packages/accounts/list/index" hover-class="none" class="nav-back"><text class="nav-arrow">‹</text><text>返回</text></navigator>
       <text class="nav-title">添加账号</text>
-      <view class="nav-actions"><text class="nav-sub" @click="goQr">扫码登录</text></view>
+      <view class="nav-actions"></view>
     </view>
 
     <scroll-view scroll-y class="main-scroll">
@@ -24,7 +24,6 @@ async function createAccount() {
   try { await api.post('/api/mini/accounts', form.value, false); uni.showToast({ title: '添加成功', icon: 'success' }); setTimeout(() => uni.navigateBack(), 800) }
   catch (e: any) { uni.showToast({ title: e?.message || '添加失败', icon: 'none' }) }
 }
-function goQr() { uni.showToast({ title: '扫码功能开发中', icon: 'none' }) }
 </script>
 <style scoped lang="scss">
 .page-account-add{min-height:100vh;background:#f5f5f7}

@@ -6,6 +6,7 @@
     </view>
     <scroll-view scroll-y class="content-area">
       <view v-if="loading" class="loading-hint">加载中...</view>
+      <view v-if="!loading && !data" class="loading-hint">未找到该评价</view>
       <view v-if="!loading && data">
         <view class="product-card">
           <view class="pc-title">{{ data.productTitle }}</view>
