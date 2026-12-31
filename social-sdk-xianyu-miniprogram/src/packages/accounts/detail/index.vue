@@ -36,13 +36,12 @@
   </view>
 </template>
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { api } from '@/api/request'
 const account = ref<any>({})
-onMounted(async () => {
-  const pages = getCurrentPages() as any[]
-  const prev = pages[pages.length - 2]?.options || {}
-  if (prev.id) await loadAccount(Number(prev.id))
+onLoad(async (options: any) => {
+  if (options?.id) await loadAccount(Number(options.id))
 })
 async function loadAccount(id: number) {
   try { const r = await api.get(`/api/mini/accounts/${id}`, undefined, false); account.value = r }

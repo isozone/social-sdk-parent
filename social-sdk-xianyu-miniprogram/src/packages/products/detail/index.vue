@@ -36,14 +36,13 @@
   </view>
 </template>
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { api } from '@/api/request'
 const product = ref<any>({})
 const statusText = computed(() => ({ ON_SALE: '在售', OFF_SALE: '已下架', DRAFT: '草稿' }[product.value.status] || product.value.status))
-onMounted(async () => {
-  const pages = getCurrentPages() as any[]
-  const prev = pages[pages.length - 2]?.options || {}
-  if (prev.id) await loadDetail(Number(prev.id))
+onLoad(async (options: any) => {
+  if (options?.id) await loadDetail(Number(options.id))
 })
 async function loadDetail(id: number) {
   try { product.value = await api.get(`/api/mini/products/${id}`, undefined, false) }

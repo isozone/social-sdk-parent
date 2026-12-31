@@ -38,7 +38,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, nextTick } from 'vue'
+import { ref, nextTick } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { api } from '@/api/request'
 import { getSessionHistory, sendMessage } from '@/api/messages'
 
@@ -51,12 +52,10 @@ const inputText = ref('')
 const anchorId = ref('')
 const quickReplies = ref<string[]>(['在的亲~', '当天发货哦', '包邮的', '价格就是标价'])
 
-onMounted(async () => {
-  const pages = getCurrentPages() as any[]
-  const cur = pages[pages.length - 1]?.options || {}
-  accountId.value = Number(cur.accountId || 0)
-  sessionId.value = String(cur.sessionId || '')
-  userName.value = decodeURIComponent(cur.userName || '')
+onLoad(async (options: any) => {
+  accountId.value = Number(options?.accountId || 0)
+  sessionId.value = String(options?.sessionId || '')
+  userName.value = decodeURIComponent(options?.userName || '')
   await loadHistory()
 })
 

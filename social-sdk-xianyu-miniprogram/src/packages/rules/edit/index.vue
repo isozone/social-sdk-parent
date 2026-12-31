@@ -61,7 +61,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { getRule, createRule, updateRule, deleteRule, testRule } from '@/api/rules'
 import { useAccountStore } from '@/store/modules/account'
 import type { TestRuleMatchResult } from '@/types/rule'
@@ -87,15 +88,13 @@ function accountLabel(a: any) {
   return a?.nickname || a?.accountName || a?.username || `账号 ${a?.id ?? ''}`
 }
 
-onMounted(async () => {
+onLoad(async (options: any) => {
   if (!accountStore.list.length) {
     await accountStore.fetchList().catch(() => {})
   }
-  const pages = getCurrentPages() as any[]
-  const cur = pages[pages.length - 1]?.options || {}
-  if (cur.id) {
+  if (options?.id) {
     isEdit.value = true
-    ruleId.value = Number(cur.id)
+    ruleId.value = Number(options.id)
     await load()
   } else if (accountStore.current) {
     form.value.accountId = Number(accountStore.current.id) || 0

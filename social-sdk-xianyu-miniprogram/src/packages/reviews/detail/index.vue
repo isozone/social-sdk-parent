@@ -56,7 +56,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { ref } from 'vue'
+import { onLoad } from '@dcloudio/uni-app'
 import { getList, submitReview, refund } from '@/api/reviews'
 import type { ReviewItem } from '@/api/reviews'
 
@@ -67,10 +68,8 @@ const replyContent = ref('')
 const myRating = ref(5)
 const refundReason = ref('')
 
-onMounted(async () => {
-  const pages = getCurrentPages() as any[]
-  const cur = pages[pages.length - 1]?.options || {}
-  reviewId.value = Number(cur.id || 0)
+onLoad(async (options: any) => {
+  reviewId.value = Number(options?.id || 0)
   await load()
 })
 
