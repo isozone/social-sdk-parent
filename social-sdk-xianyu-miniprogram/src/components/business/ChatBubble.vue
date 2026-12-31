@@ -58,6 +58,5 @@ function formatTime(s: string) {
 .cb-text { display: block; white-space: pre-wrap; word-break: break-all; }
 .cb-image { width: 320rpx; border-radius: 18rpx; display: block; }
 .cb-ai-tag { display: inline-flex; align-items: center; gap: 6rpx; font-size: 18rpx; background: rgba(79,70,229,.1); color: #4f46e5; padding: 4rpx 12rpx; border-radius: 8rpx; margin-top: 10rpx; font-weight: 600; }
-.cb-ai-tag::before { content: ''; width: 8rpx; height: 8rpx; border-radius: 50%; background: #7c3aed; }
 .cb-time { font-size: 18rpx; color: #9ca3af; margin-top: 6rpx; }
 </style>

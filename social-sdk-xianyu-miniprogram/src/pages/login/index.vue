@@ -263,13 +263,6 @@ function showForgotTip() {
   position: relative;
 }
 
-.logo::after {
-  content: '';
-  position: absolute;
-  inset: -10rpx;
-  border-radius: 56rpx;
-  border: 2rpx solid rgba(255, 255, 255, 0.12);
-}
 
 .brand {
   font-size: 60rpx;
@@ -344,10 +337,6 @@ input:focus {
   border-color: rgba(99, 102, 241, 0.7);
   background: rgba(79, 70, 229, 0.1);
   box-shadow: 0 0 0 8rpx rgba(79, 70, 229, 0.15);
-}
-
-input::placeholder {
-  color: #6b7280;
 }
 
 .input-suffix input {
@@ -436,13 +425,6 @@ input::placeholder {
   font-size: 24rpx;
 }
 
-.divider::before,
-.divider::after {
-  content: '';
-  flex: 1;
-  height: 2rpx;
-  background: rgba(255, 255, 255, 0.06);
-}
 
 .quick-logins {
   display: flex;

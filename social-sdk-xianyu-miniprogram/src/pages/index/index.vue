@@ -129,16 +129,6 @@ const maxTrend = computed(() => {
   overflow: hidden;
 }
 
-.hero-section::before {
-  content: '';
-  position: absolute;
-  top: -40%;
-  right: -15%;
-  width: 440rpx;
-  height: 440rpx;
-  background: radial-gradient(circle, rgba(34, 211, 238, 0.2), transparent 70%);
-  border-radius: 50%;
-}
 
 .hero-content { position: relative; z-index: 1; }
 

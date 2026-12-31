@@ -155,10 +155,8 @@ function showMenu() {
 .msg-text { display: block; white-space: pre-wrap; word-break: break-all; }
 .msg-image { width: 320rpx; border-radius: 18rpx; display: block; }
 .ai-tag { display: inline-flex; align-items: center; gap: 6rpx; font-size: 18rpx; background: rgba(79,70,229,.1); color: #4f46e5; padding: 4rpx 12rpx; border-radius: 8rpx; margin-top: 10rpx; font-weight: 600; }
-.ai-tag::before { content: ''; width: 8rpx; height: 8rpx; border-radius: 50%; background: #7c3aed; }
 
 .quick-replies { background: #fff; border-top: 1rpx solid #e5e7eb; padding: 16rpx 24rpx; overflow-x: auto; display: flex; gap: 12rpx; flex-shrink: 0; }
-.quick-replies::-webkit-scrollbar { display: none; }
 .qr-btn { flex-shrink: 0; padding: 10rpx 24rpx; border-radius: 24rpx; font-size: 22rpx; font-weight: 500; background: rgba(79,70,229,.06); color: #4f46e5; border: 1rpx solid rgba(79,70,229,.12); }
 .qr-btn:active { background: rgba(79,70,229,.12); transform: scale(.96); }
 

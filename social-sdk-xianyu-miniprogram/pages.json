@@ -385,8 +385,7 @@
         "navigationBarTextStyle": "black",
         "navigationBarTitleText": "AI鱼多宝",
         "navigationBarBackgroundColor": "#F8F8F9",
-        "backgroundColor": "#F5F5F7",
-        "backgroundExtractStyle": "frostedGlass"
+        "backgroundColor": "#F5F5F7"
     },
     "tabBar": {
         "color": "#999999",

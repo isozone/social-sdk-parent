@@ -26,7 +26,7 @@ page {
   box-sizing: border-box;
 }
 
-*, *::before, *::after {
+view, text, button, image, input, scroll-view, swiper, swiper-item, navigator, picker, picker-view, form, label, block, canvas, camera, cover-image, cover-view, icon, keyboard-accessory, map, official-account, open-data, progress, rich-text, slider, video, voice, ad, ad-complain, ad-custom, ad-feedback, button, input, label, navigator, picker, progress, radio, rich-text, slider, switch, video, view, web-view {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
@@ -35,13 +35,6 @@ page {
 /* safe areas */
 .safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
-}
-
-/* scrollbar hidden */
-::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
 }
 
 /* global button reset */
@@ -60,8 +53,4 @@ button {
   text-decoration: none;
 }
 
-/* selection */
-::selection {
-  background-color: rgba(79, 70, 229, 0.3);
-}
 </style>
