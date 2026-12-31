@@ -71,6 +71,12 @@
         {
             "root": "packages/products",
             "pages": [
+      {
+        "path": "group/index",
+        "style": {
+          "navigationBarTitleText": "商品分组"
+        }
+      },
                 {
                     "path": "detail/index",
                     "style": {
@@ -234,6 +240,12 @@
         {
             "root": "packages/storage",
             "pages": [
+      {
+        "path": "openlist/index",
+        "style": {
+          "navigationBarTitleText": "OpenList 网盘"
+        }
+      },
                 {
                     "path": "cloud-storage/index",
                     "style": {
@@ -313,12 +325,24 @@
                     "style": {
                         "navigationStyle": "custom"
                     }
+                },
+                {
+                    "path": "token-renewal/index",
+                    "style": {
+                        "navigationStyle": "custom"
+                    }
                 }
             ]
         },
         {
             "root": "packages/bot",
             "pages": [
+      {
+        "path": "agent/index",
+        "style": {
+          "navigationBarTitleText": "Agent 回复"
+        }
+      },
                 {
                     "path": "delivery-rules/index",
                     "style": {

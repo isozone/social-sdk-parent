@@ -115,6 +115,10 @@
           <text>登录续期日志</text>
           <text class="arrow">></text>
         </view>
+        <view class="action-row" @click="goTo('/packages/logs/token-renewal/index')">
+          <text>Token 续期日志</text>
+          <text class="arrow">></text>
+        </view>
         <view class="action-row" @click="goTo('/packages/bot/delivery-rules/index')">
           <text>发货匹配规则</text>
           <text class="arrow">></text>
