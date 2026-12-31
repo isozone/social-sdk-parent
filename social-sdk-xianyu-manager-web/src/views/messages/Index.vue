@@ -48,13 +48,7 @@
                 </div>
                 <div class="session-row-2">
                   <span class="last-msg">
-                    <template v-if="s.contentType === 'IMAGE'">[图片]</template>
-                    <template v-else-if="s.contentType === 'VIDEO'">[视频]</template>
-                    <template v-else-if="s.contentType === 'AUDIO'">[语音]</template>
-                    <template v-else-if="s.contentType === 'FILE'">[文件]</template>
-                    <template v-else-if="s.contentType === 'CARD' || s.contentType === 'JSON'">[卡片]</template>
-                    <template v-else-if="s.contentType === 'SYSTEM'">[系统消息]</template>
-                    <template v-else>{{ s.lastContent || '无消息' }}</template>
+                    {{ sessionPreview(s) }}
                   </span>
                 </div>
               </div>
@@ -100,20 +94,32 @@
                     {{ avatarText(selectedSessionData.counterpartyName || selectedSessionData.counterpartyId || '') }}
                   </el-avatar>
                   <div class="bubble">
-                    <div v-if="isJsonCard(msg.content)" class="bubble-card">
-                      <div v-if="parseJsonCard(msg.content).title" class="card-title">{{ parseJsonCard(msg.content).title }}</div>
-                      <div v-if="parseJsonCard(msg.content).subtitle" class="card-subtitle">{{ parseJsonCard(msg.content).subtitle }}</div>
-                      <img v-if="parseJsonCard(msg.content).leftImg" :src="parseJsonCard(msg.content).leftImg" class="card-left-img" />
-                      <el-button
-                        v-if="parseJsonCard(msg.content).buttonText"
-                        size="small"
-                        :color="parseJsonCard(msg.content).buttonBgColor || 'var(--brand)'"
-                        class="card-btn"
-                        @click="openMedia(parseJsonCard(msg.content).targetUrl)"
-                      >{{ parseJsonCard(msg.content).buttonText }}</el-button>
-                      <div v-if="parseJsonCard(msg.content).subTitle" class="card-desc">{{ parseJsonCard(msg.content).subTitle }}</div>
-                      <!-- 当提取不出任何有意义字段时，降级展示原始 JSON -->
-                      <pre v-if="!parseJsonCard(msg.content).hasContent" class="card-raw">{{ msg.content }}</pre>
+                    <div v-if="isJsonCard(msg.content)" class="bubble-card" :class="'card-kind-' + (parseJsonCard(msg.content).kind || 'raw')">
+                      <!-- tip：交易状态提示，居中灰字 -->
+                      <div v-if="parseJsonCard(msg.content).kind === 'tip'" class="card-tip">{{ parseJsonCard(msg.content).text }}</div>
+                      <!-- call：通话记录 -->
+                      <div v-else-if="parseJsonCard(msg.content).kind === 'call'" class="card-tip">{{ parseJsonCard(msg.content).text }}</div>
+                      <!-- text：纯文本 / AI 流式回复 -->
+                      <template v-else-if="parseJsonCard(msg.content).kind === 'text'">
+                        <div v-if="parseJsonCard(msg.content).title" class="card-title">{{ parseJsonCard(msg.content).title }}</div>
+                        <div class="bubble-text">{{ parseJsonCard(msg.content).text }}</div>
+                      </template>
+                      <!-- card：dxCard / 通用卡片 -->
+                      <template v-else-if="parseJsonCard(msg.content).kind === 'card'">
+                        <div v-if="parseJsonCard(msg.content).title" class="card-title">{{ parseJsonCard(msg.content).title }}</div>
+                        <div v-if="parseJsonCard(msg.content).subtitle" class="card-subtitle">{{ parseJsonCard(msg.content).subtitle }}</div>
+                        <img v-if="parseJsonCard(msg.content).leftImg" :src="parseJsonCard(msg.content).leftImg" class="card-left-img" />
+                        <div v-if="parseJsonCard(msg.content).desc" class="card-desc">{{ parseJsonCard(msg.content).desc }}</div>
+                        <el-button
+                          v-if="parseJsonCard(msg.content).buttonText"
+                          size="small"
+                          :color="parseJsonCard(msg.content).buttonBgColor || 'var(--brand)'"
+                          class="card-btn"
+                          @click="openMedia(parseJsonCard(msg.content).targetUrl)"
+                        >{{ parseJsonCard(msg.content).buttonText }}</el-button>
+                      </template>
+                      <!-- 兜底：解析不出时显示 [卡片消息] 而不是原始 JSON -->
+                      <div v-else class="card-raw">[卡片消息]</div>
                     </div>
                     <div class="bubble-text" v-else-if="msg.msgType === 'TEXT'">{{ msg.content || '[空消息]' }}</div>
                     <img v-else-if="msg.msgType === 'IMAGE'" :src="msg.content" alt="图片" class="bubble-img" @click="openMedia(msg.content)" />
@@ -210,7 +216,7 @@ const filteredSessions = computed(() => {
   return sessions.value.filter(s =>
     (s.counterpartyName || '').toLowerCase().includes(kw) ||
     (s.counterpartyId || '').toLowerCase().includes(kw) ||
-    (s.lastContent || '').toLowerCase().includes(kw)
+    sessionPreview(s).toLowerCase().includes(kw)
   )
 })
 
@@ -218,81 +224,180 @@ function openMedia(url) {
   if (url) window.open(url, '_blank')
 }
 
+// 判断 content 是否为 JSON 卡片（dxCard/textCard/tip/rtc/streamStruct 等）
 function isJsonCard(content) {
   if (!content || typeof content !== 'string') return false
+  const t = content.trim()
+  if (!t.startsWith('{') || !t.endsWith('}')) return false
   try {
-    const obj = JSON.parse(content)
-    if (!obj || typeof obj !== 'object') return false
-    // 只要不是纯文本数字/字符串，就认为是卡片
-    return !Array.isArray(obj) && Object.keys(obj).length > 0
+    const obj = JSON.parse(t)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).length > 0
   } catch {
     return false
   }
 }
 
-function parseJsonCard(content) {
-  const fallback = { title: '', subtitle: '', buttonText: '', buttonBgColor: '', targetUrl: '', leftImg: '', subTitle: '', hasContent: false }
-  if (!content) return fallback
-  try {
-    const obj = typeof content === 'string' ? JSON.parse(content) : content
-    if (!obj || typeof obj !== 'object') return fallback
-
-    // 递归展平：收集所有叶子节点的值（按 key 归类）
-    const leaves = []
-    const walk = (node, depth = 0) => {
-      if (depth > 10) return // 防止循环引用
-      if (node && typeof node === 'object' && !Array.isArray(node)) {
-        for (const [k, v] of Object.entries(node)) {
-          if (v && typeof v === 'object') walk(v, depth + 1)
-          else leaves.push({ key: k, value: v })
-        }
-      } else if (Array.isArray(node)) {
-        node.forEach((item, i) => {
-          if (item && typeof item === 'object') walk(item, depth + 1)
-          else leaves.push({ key: `[${i}]`, value: item })
-        })
-      }
-    }
-    walk(obj)
-
-    // 按 key 归类
-    const byKey = {}
-    for (const { key, value } of leaves) {
-      const k = key.toLowerCase()
-      if (!byKey[k]) byKey[k] = []
-      byKey[k].push(value)
-    }
-
-    const pick = (...keys) => {
-      for (const k of keys) {
-        const arr = byKey[k.toLowerCase()]
-        if (arr && arr.length > 0) {
-          // 优先取非空字符串
-          const str = arr.find(v => typeof v === 'string' && v.trim())
-          if (str) return str.trim()
-          // 其次取数字
-          const num = arr.find(v => typeof v === 'number')
-          if (num != null) return String(num)
-        }
-      }
-      return ''
-    }
-
-    const title = pick('title', 'name', 'subject', 'headline', 'header')
-    const subtitle = pick('subtitle', 'subTitle', 'sub_title', 'desc', 'description', 'summary', 'content', 'text', 'message')
-    const subTitle = pick('subTitle', 'subtitle', 'sub_title', 'remark', 'note', 'footer')
-    const buttonText = pick('buttonText', 'button', 'btnText', 'btn', 'actionText', 'label')
-    const buttonBgColor = pick('buttonBgColor', 'bgColor', 'color', 'buttonColor')
-    const targetUrl = pick('targetUrl', 'url', 'link', 'href', 'jumpUrl', 'actionUrl', 'target')
-    const leftImg = pick('leftImg', 'img', 'image', 'icon', 'avatar', 'pic', 'thumbnail')
-
-    const hasContent = !!(title || subtitle || buttonText || subTitle || leftImg)
-
-    return { title, subtitle, buttonText, buttonBgColor, targetUrl, leftImg, subTitle, hasContent }
-  } catch {
-    return fallback
-  }
+function stripHtml(s) {
+  if (!s) return ''
+  // 去掉 HTML 标签与实体，还原纯文本
+  const el = document.createElement('div')
+  el.innerHTML = String(s).replace(/<\/?[^>]+>/g, ' ')
+  return el.textContent.replace(/\s+/g, ' ').trim()
 }
+
+function parseJsonCard(content) {
+  const fallback = { kind: 'raw', title: '', subtitle: '', desc: '', buttonText: '', buttonBgColor: '', buttonFontColor: '', targetUrl: '', leftImg: '', text: '', callDuration: '', hasContent: false }
+  if (!content || typeof content !== 'string') return fallback
+  let obj
+  try { obj = JSON.parse(content) } catch { return fallback }
+  if (!obj || typeof obj !== 'object') return fallback
+
+  // 按已知卡片结构做针对性解析，优先级高于通用展平
+  // 1) 交易提示 tip（contentType 14）：{"tip":{"tip":"..."}}
+  if (obj.tip && typeof obj.tip === 'object' && obj.tip.tip) {
+    return { ...fallback, kind: 'tip', text: stripHtml(String(obj.tip.tip)), hasContent: true }
+  }
+  // 2) 纯文本卡（contentType 6）：textCard.content 常带 HTML 富文本
+  if (obj.textCard && typeof obj.textCard === 'object') {
+    const titlePlain = stripHtml(obj.textCard.title || '')
+    const raw = obj.textCard.content || obj.textCard.text || ''
+    const plain = stripHtml(raw)
+    if (plain || titlePlain) return { ...fallback, kind: 'text', title: titlePlain, text: plain, hasContent: true }
+  }
+  // 3) 通话记录（contentType 18）：rtc
+  if (obj.rtc && typeof obj.rtc === 'object') {
+    const d = obj.rtc.callDuration || obj.rtc.duration || obj.rtc.durationSec
+    if (d != null) {
+      const sec = Math.max(0, Math.round(Number(d) || 0))
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0')
+      const ss = String(sec % 60).padStart(2, '0')
+      return { ...fallback, kind: 'call', text: '通话时长 ' + mm + ':' + ss, hasContent: true }
+    }
+  }
+  // 4) dxCard 结构（contentType 25/26/28/40 等）：dxCard.item.main.exContent
+  if (obj.dxCard && typeof obj.dxCard === 'object') {
+    const dxMain = (obj.dxCard.item && obj.dxCard.item.main) || obj.dxCard.item || {}
+    const ex = dxMain.exContent || dxMain
+    if (ex && typeof ex === 'object') {
+      const title = ex.title || ex.header || ''
+      // desc 兼容多种 key：desc/subTitle/sub_title/content/description/summary/text/message
+      const subtitle = ex.subTitle || ex.desc || ex.description || ex.summary || ''
+      const desc = ex.content || ex.text || ex.message || ex.body || ''
+      const btn = ex.button && typeof ex.button === 'object' ? ex.button : {}
+      const buttonText = btn.text || btn.actionText || btn.label || (ex.clickParam && ex.clickParam.args && ex.clickParam.args.button_text) || ''
+      const buttonBgColor = btn.bgColor || btn.color || btn.buttonColor || ''
+      const buttonFontColor = btn.fontColor || btn.buttonFontColor || ''
+      let targetUrl = btn.targetUrl || btn.url || btn.jumpUrl || ex.targetUrl || ex.actionUrl || ''
+      // 闲鱼常用 intent 跳转结构：intent.page.jumpUrl
+      if (!targetUrl && btn.intent && btn.intent.page && btn.intent.page.jumpUrl) targetUrl = btn.intent.page.jumpUrl
+      if (!targetUrl && ex.intent && ex.intent.page && ex.intent.page.jumpUrl) targetUrl = ex.intent.page.jumpUrl
+      const leftImg = btn.leftImg || ex.leftImg || ex.img || ex.icon || ex.avatar || ex.thumbnail || ''
+      const hasContent = !!(title || subtitle || desc || buttonText || leftImg)
+      return { ...fallback, kind: 'card', title: title || '', subtitle: subtitle || '', desc: desc || '', buttonText: buttonText || '', buttonBgColor: buttonBgColor || '', buttonFontColor: buttonFontColor || '', targetUrl: targetUrl || '', leftImg: leftImg || '', hasContent }
+    }
+  }
+  // 5) AI 流式回复（contentType 40 等）：streamStruct / pieces
+  if (obj.streamStruct && typeof obj.streamStruct === 'object') {
+    const ss = obj.streamStruct
+    const query = (ss.streamParams && (ss.streamParams.query || ss.streamParams.prompt)) || ss.text || ss.content || ''
+    const pieces = extractStreamText(obj)
+    const txt = (pieces || String(query || '')).trim()
+    if (txt) return { ...fallback, kind: 'text', text: txt, hasContent: true }
+    if (ss.status === 'STREAMING') return { ...fallback, kind: 'text', text: '[AI 回复生成中…]', hasContent: true }
+  }
+  const streamText = extractStreamText(obj)
+  if (streamText) return { ...fallback, kind: 'text', text: streamText, hasContent: true }
+
+  // 6) 兜底：通用展平提取 title/副标题/按钮
+  const generic = extractGeneric(obj)
+  if (generic.hasContent) return { ...fallback, ...generic, kind: 'card' }
+
+  // 7) 完全解析不出 → 标记为原始卡片，前端展示 [卡片消息]
+  return { ...fallback, hasContent: false }
+}
+
+// 从 AI 流式结构里抽取纯文本回复
+function extractStreamText(obj) {
+  const arr = obj.streamStruct && (obj.streamStruct.pieces || obj.streamStruct.items || obj.streamStruct.parts)
+  if (Array.isArray(arr)) {
+    const txt = arr.map(p => (p && typeof p === 'object') ? (p.text || p.content || p.value || '') : (p || '')).join('').trim()
+    if (txt) return txt
+  }
+  const t = (obj.streamStruct && obj.streamStruct.text) || (obj.streamStruct && obj.streamStruct.content) || (obj.streamText && obj.streamText.text)
+  if (t) return String(t).trim()
+  return ''
+}
+
+// 通用展平：收集叶子值，按 key 归类
+function extractGeneric(obj) {
+  const empty = { title: '', subtitle: '', desc: '', buttonText: '', buttonBgColor: '', targetUrl: '', leftImg: '', hasContent: false }
+  const leaves = []
+  const walk = (node, depth = 0) => {
+    if (depth > 12) return
+    if (Array.isArray(node)) {
+      node.forEach((item, i) => {
+        if (item && typeof item === 'object') walk(item, depth + 1)
+        else leaves.push({ key: '[' + i + ']', value: item })
+      })
+    } else if (node && typeof node === 'object') {
+      for (const [k, v] of Object.entries(node)) {
+        if (v && typeof v === 'object') walk(v, depth + 1)
+        else leaves.push({ key: k, value: v })
+      }
+    }
+  }
+  walk(obj)
+  const byKey = {}
+  for (const { key, value } of leaves) {
+    const k = key.toLowerCase()
+    if (!byKey[k]) byKey[k] = []
+    byKey[k].push(value)
+  }
+  const pick = (...keys) => {
+    for (const k of keys) {
+      const arr = byKey[k.toLowerCase()]
+      if (arr && arr.length > 0) {
+        const s = arr.find(v => typeof v === 'string' && v.trim())
+        if (s) return s.trim()
+        const n = arr.find(v => typeof v === 'number')
+        if (n != null) return String(n)
+      }
+    }
+    return ''
+  }
+  const title = pick('title', 'name', 'subject', 'headline', 'header')
+  const subtitle = pick('subtitle', 'sub_title', 'desc', 'description', 'summary')
+  const desc = pick('body', 'remark', 'note', 'footer')
+  const buttonText = pick('buttontext', 'btnText', 'btn', 'actionText', 'label', 'button')
+  const buttonBgColor = pick('buttonBgColor', 'bgcolor', 'color', 'buttonColor')
+  const targetUrl = pick('targetUrl', 'url', 'link', 'href', 'jumpUrl', 'actionUrl', 'target')
+  const leftImg = pick('leftImg', 'img', 'image', 'icon', 'avatar', 'pic', 'thumbnail')
+  const hasContent = !!(title || subtitle || desc || buttonText || leftImg)
+  return { ...empty, title, subtitle, desc, buttonText, buttonBgColor, targetUrl, leftImg, hasContent }
+}
+
+// 会话列表预览：把 JSON 卡片摘要成人类可读文案，避免直接外显原始 JSON
+function sessionPreview(s) {
+  if (!s) return ''
+  const ct = s.contentType || ''
+  if (ct === 'IMAGE') return '[图片]'
+  if (ct === 'VIDEO') return '[视频]'
+  if (ct === 'AUDIO') return '[语音]'
+  if (ct === 'FILE') return '[文件]'
+  if (ct === 'SYSTEM') return '[系统消息]'
+  const c = s.lastContent || ''
+  if (!c) return '无消息'
+  if (isJsonCard(c)) {
+    const card = parseJsonCard(c)
+    if (card.kind === 'tip') return card.text
+    if (card.kind === 'call') return card.text
+    if (card.kind === 'text') return card.text.slice(0, 60)
+    if (card.hasContent) return card.title || card.subtitle || card.desc || '[卡片]'
+    return '[卡片消息]'
+  }
+  return c
+}
+
 const syncMsg = ref('')
 
 let syncMsgTimer = null
@@ -1297,6 +1402,23 @@ onUnmounted(() => {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;
+}
+.chat-messages .card-tip {
+  font-size: 13px;
+  color: var(--text-2);
+  text-align: center;
+  padding: 4px 0;
+}
+.chat-messages .msg-wrapper.mine .card-tip {
+  color: rgba(255, 255, 255, .85);
+}
+.chat-messages .card-kind-tip, .chat-messages .card-kind-call {
+  min-width: 120px;
+}
+.chat-messages .card-kind-raw {
+  min-width: 100px;
+  color: var(--text-3);
+  font-size: 12px;
 }
 .chat-messages .msg-wrapper.mine .card-raw {
   background: rgba(255, 255, 255, .14);

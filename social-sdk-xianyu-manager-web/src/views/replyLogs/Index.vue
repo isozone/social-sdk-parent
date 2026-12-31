@@ -58,8 +58,30 @@
         </el-table-column>
         <el-table-column prop="ruleName" label="规则" width="120" show-overflow-tooltip />
         <el-table-column prop="keyword" label="关键词" width="100" show-overflow-tooltip />
-        <el-table-column prop="buyerMessage" label="买家消息" min-width="200" show-overflow-tooltip />
-        <el-table-column prop="replyText" label="回复内容" min-width="200" show-overflow-tooltip />
+        <el-table-column label="买家消息" min-width="200" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip' }">
+          <template #default="{ row }">
+            <div v-if="isJsonCard(row.buyerMessage)" class="card-cell" :class="'card-kind-' + (parseJsonCard(row.buyerMessage).kind || 'raw')">
+              <template v-if="parseJsonCard(row.buyerMessage).kind === 'tip' || parseJsonCard(row.buyerMessage).kind === 'call'">{{ parseJsonCard(row.buyerMessage).text }}</template>
+              <template v-else-if="parseJsonCard(row.buyerMessage).kind === 'text'">
+                <div v-if="parseJsonCard(row.buyerMessage).title" class="card-title">{{ parseJsonCard(row.buyerMessage).title }}</div>
+                <div class="card-text">{{ parseJsonCard(row.buyerMessage).text }}</div>
+              </template>
+              <template v-else-if="parseJsonCard(row.buyerMessage).kind === 'card'">
+                <div v-if="parseJsonCard(row.buyerMessage).title" class="card-title">{{ parseJsonCard(row.buyerMessage).title }}</div>
+                <div v-if="parseJsonCard(row.buyerMessage).subtitle" class="card-subtitle">{{ parseJsonCard(row.buyerMessage).subtitle }}</div>
+                <div v-if="parseJsonCard(row.buyerMessage).desc" class="card-text">{{ parseJsonCard(row.buyerMessage).desc }}</div>
+                <span v-if="parseJsonCard(row.buyerMessage).buttonText" class="card-btn-text">{{ parseJsonCard(row.buyerMessage).buttonText }}</span>
+              </template>
+              <span v-else>[卡片消息]</span>
+            </div>
+            <span v-else>{{ displayPlain(row.buyerMessage) }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="回复内容" min-width="200" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip' }">
+          <template #default="{ row }">
+            <span>{{ displayReply(row.replyText) }}</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="80">
           <template #default="{ row }">
             <el-tag size="small" :type="row.matched ? 'success' : 'danger'">
@@ -112,6 +134,96 @@ function getAccountName(id) {
   return a ? (a.displayName || a.accountName) : `账号${id}`
 }
 
+// ---------- 卡片消息解析（与消息页保持一致）----------
+function isJsonCard(content) {
+  if (!content || typeof content !== 'string') return false
+  const t = content.trim()
+  if (!t.startsWith('{') || !t.endsWith('}')) return false
+  try {
+    const obj = JSON.parse(t)
+    return obj && typeof obj === 'object' && !Array.isArray(obj) && Object.keys(obj).length > 0
+  } catch {
+    return false
+  }
+}
+
+function stripHtml(s) {
+  if (!s) return ''
+  const el = document.createElement('div')
+  el.innerHTML = String(s).replace(/<[^>]+>/g, ' ')
+  return el.textContent.replace(/\s+/g, ' ').trim()
+}
+
+function parseJsonCard(content) {
+  const fb = { kind: 'raw', title: '', subtitle: '', desc: '', text: '', callDuration: '' }
+  if (!content || typeof content !== 'string') return fb
+  let obj
+  try { obj = JSON.parse(content) } catch { return fb }
+  if (!obj || typeof obj !== 'object') return fb
+  if (obj.tip && typeof obj.tip === 'object' && obj.tip.tip) return { ...fb, kind: 'tip', text: stripHtml(String(obj.tip.tip)) }
+  if (obj.textCard && typeof obj.textCard === 'object') {
+    const t = stripHtml(obj.textCard.title || '')
+    const c = stripHtml(obj.textCard.content || obj.textCard.text || '')
+    if (c || t) return { ...fb, kind: 'text', title: t, text: c }
+  }
+  if (obj.rtc && typeof obj.rtc === 'object') {
+    const d = obj.rtc.callDuration || obj.rtc.duration || obj.rtc.durationSec
+    if (d != null) {
+      const sec = Math.max(0, Math.round(Number(d) || 0))
+      const mm = String(Math.floor(sec / 60)).padStart(2, '0')
+      const ss = String(sec % 60).padStart(2, '0')
+      return { ...fb, kind: 'call', text: `通话时长 ${mm}:${ss}` }
+    }
+  }
+  if (obj.dxCard && typeof obj.dxCard === 'object') {
+    const item = obj.dxCard.item && obj.dxCard.item.main ? obj.dxCard.item.main : (obj.dxCard.item || {})
+    const main = item.exContent || item
+    if (main && typeof main === 'object') {
+      const btn = main.button && typeof main.button === 'object' ? main.button : {}
+      const title = main.title || main.header || ''
+      const subtitle = main.subTitle || main.desc || main.description || ''
+      const desc = main.content || main.text || main.message || main.body || ''
+      const buttonText = btn.text || btn.actionText || btn.label || ''
+      if (title || subtitle || desc || buttonText) return { ...fb, kind: 'card', title, subtitle, desc, text: desc, buttonText }
+    }
+  }
+  if (obj.streamStruct && typeof obj.streamStruct === 'object') {
+    const q = obj.streamStruct.streamParams && (obj.streamStruct.streamParams.query || obj.streamStruct.streamParams.prompt) || obj.streamStruct.text || ''
+    if (q) return { ...fb, kind: 'text', text: String(q) }
+  }
+  // 通用兜底
+  for (const [k, v] of Object.entries(obj)) {
+    if (k === 'contentType') continue
+    if (typeof v === 'string' && v.trim()) return { ...fb, kind: 'text', text: v.trim() }
+    if (v && typeof v === 'object') {
+      for (const [k2, v2] of Object.entries(v)) {
+        if (typeof v2 === 'string' && v2.trim() && !['contentType'].includes(k2)) return { ...fb, kind: 'text', text: v2.trim() }
+      }
+    }
+  }
+  return fb
+}
+
+function displayPlain(text) {
+  if (!text) return '—'
+  return /<[a-z][\s\S]*>/i.test(text) ? stripHtml(text) || '—' : text
+}
+
+function displayReply(text) {
+  if (!text) return '—'
+  if (isJsonCard(text)) {
+    const card = parseJsonCard(text)
+    if (card.kind === 'tip' || card.kind === 'call') return card.text
+    if (card.kind === 'text') return card.title ? `[${card.title}] ${card.text}` : card.text
+    if (card.kind === 'card') {
+      const parts = [card.title, card.subtitle || card.desc, card.buttonText ? `[${card.buttonText}]` : ''].filter(Boolean)
+      return parts.join(' · ') || '[卡片消息]'
+    }
+    return '[卡片消息]'
+  }
+  return displayPlain(text)
+}
+
 async function loadAccounts() {
   try {
     const res = await listAccounts()
@@ -155,4 +267,9 @@ onMounted(async () => {
 .filter-bar :deep(.el-form-item) {
   margin-bottom: 0;
 }
+.card-cell { display: flex; flex-direction: column; gap: 2px; max-width: 100%; overflow: hidden; }
+.card-cell .card-title { font-size: 13px; font-weight: 600; color: var(--text-1, #1f2937); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-cell .card-subtitle { font-size: 12px; color: var(--text-2, #6b7280); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-cell .card-text { font-size: 12px; color: var(--text-2, #6b7280); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card-cell .card-btn-text { display: inline-block; align-self: flex-start; margin-top: 2px; font-size: 11px; padding: 0 8px; line-height: 20px; border-radius: 10px; color: #0e7490; background: #ecfeff; border: 1px solid #a5f3fc; }
 </style>

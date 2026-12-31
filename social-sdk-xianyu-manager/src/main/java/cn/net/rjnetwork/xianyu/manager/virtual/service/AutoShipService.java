@@ -155,6 +155,12 @@ public class AutoShipService {
                 finalizeFail(task, audit, "FAILED", "订单不存在");
                 return;
             }
+            if (isOrderShipmentBlocked(order)) {
+                finalizeSkip(task, audit, "ORDER_SHIP_BLOCKED:" + order.getStatus() + "/" + order.getOrderStatus() + "/" + order.getTradeStatusEnum());
+                log.warn("[A8] skip auto ship for blocked order status: taskId={} orderId={} status={} orderStatus={} tradeStatus={}",
+                        task.getId(), task.getOrderId(), order.getStatus(), order.getOrderStatus(), order.getTradeStatusEnum());
+                return;
+            }
             audit.setBuyerId(order.getBuyerId());
 
             // 1. A7 规则评估
@@ -857,6 +863,26 @@ public class AutoShipService {
     }
 
     /** XianyuOrder.orderId 是 String 类型（闲鱼侧长 ID），转 Long 存 VirtualShipTask.orderId。 */
+    private boolean isOrderShipmentBlocked(XianyuOrder order) {
+        String status = order.getStatus() == null ? "" : order.getStatus().trim().toUpperCase();
+        String orderStatus = order.getOrderStatus() == null ? "" : order.getOrderStatus().trim().toUpperCase();
+        String tradeStatus = order.getTradeStatusEnum() == null ? "" : order.getTradeStatusEnum().trim().toUpperCase();
+        return status.contains("COMPLETED")
+                || status.contains("CLOSED")
+                || status.contains("REFUNDED")
+                || status.contains("REFUNDING")
+                || orderStatus.contains("COMPLETED")
+                || orderStatus.contains("CLOSED")
+                || orderStatus.contains("DELIVERED")
+                || orderStatus.contains("REFUNDED")
+                || orderStatus.contains("REFUNDING")
+                || tradeStatus.contains("TRADE_SUCCESS")
+                || tradeStatus.contains("SUCCESS")
+                || tradeStatus.contains("CLOSED")
+                || tradeStatus.contains("REFUNDED")
+                || tradeStatus.contains("REFUNDING");
+    }
+
     private Long parseLongOrderId(String s) {
         if (s == null || s.isBlank()) return null;
         try { return Long.parseLong(s); } catch (NumberFormatException e) {

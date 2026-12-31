@@ -74,7 +74,7 @@
           </template>
         </el-table-column>
         <el-table-column prop="itemId" label="商品ID" width="150" show-overflow-tooltip />
-        <el-table-column prop="itemTitle" label="商品标题" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="itemTitle" label="商品标题" min-width="200" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip', placement: 'top-start' }" />
         <el-table-column label="关联商品" width="130">
           <template #default="{ row }">
             <el-tag v-if="row.productId" size="small" :type="row.goodsType === 'VIRTUAL' ? 'warning' : 'info'">
@@ -125,7 +125,7 @@
             </span>
           </template>
         </el-table-column>
-        <el-table-column v-if="activeTab !== 'BOUGHT'" prop="deliverContent" label="发货内容快照" min-width="200" show-overflow-tooltip />
+        <el-table-column v-if="activeTab !== 'BOUGHT'" prop="deliverContent" label="发货内容快照" min-width="200" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip', placement: 'top-start' }" />
         <el-table-column label="操作" width="240" fixed="right">
           <template #default="{ row }">
             <!-- 卖家视角：卖出订单未闭环时始终显示发货入口 -->

@@ -48,7 +48,7 @@
         <el-table-column label="分类" width="100">
           <template #default="{ row }">{{ catLabel(row.category) }}</template>
         </el-table-column>
-        <el-table-column prop="cron" label="调度" width="140" class-name="mono">
+        <el-table-column label="调度" width="150" class-name="mono cron-col">
           <template #default="{ row }">
             <el-link type="primary" :underline="false" @click="editCron(row)">{{ row.cron }}</el-link>
           </template>
@@ -174,4 +174,6 @@ onMounted(load)
 .tc-sub { font-size: 12px; color: var(--text-3); margin-top: 4px; }
 .tc-tools { display: flex; gap: 8px; }
 :deep(.mono) { font-family: var(--font-mono, ui-monospace, monospace); font-size: 12px; }
+:deep(.cron-col .cell) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+:deep(.cron-col .el-link) { white-space: nowrap; }
 </style>

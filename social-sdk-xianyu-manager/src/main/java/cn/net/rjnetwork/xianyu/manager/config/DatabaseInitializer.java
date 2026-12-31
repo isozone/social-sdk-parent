@@ -1094,10 +1094,14 @@ public class DatabaseInitializer {
         ensureColumn("monitor_task", "interval_minutes", "INTEGER DEFAULT 30");
         ensureColumn("monitor_task", "circuit_open", "INTEGER DEFAULT 0");
         ensureColumn("monitor_task", "circuit_open_until", "DATETIME");
-        // monitor_result 表补齐
+        // monitor_result 表补齐（继承 BaseEntity，旧库可能缺审计列，导致 stats 查询 500）
         ensureColumn("monitor_result", "matched_keywords", "TEXT");
         ensureColumn("monitor_result", "ai_score", "REAL");
         ensureColumn("monitor_result", "ai_reason", "TEXT");
+        // monitor_result 继承 BaseEntity，旧库可能缺审计列，stats 查询 500：Unknown column 'updated_at'
+        ensureColumn("monitor_result", "created_at", "DATETIME DEFAULT CURRENT_TIMESTAMP");
+        ensureColumn("monitor_result", "updated_at", "DATETIME DEFAULT CURRENT_TIMESTAMP");
+        ensureColumn("monitor_result", "deleted", "INTEGER DEFAULT 0");
     }
 
     private void ensureBuyerProfileColumns() {

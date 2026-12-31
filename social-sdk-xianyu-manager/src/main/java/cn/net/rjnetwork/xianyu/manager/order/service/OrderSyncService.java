@@ -592,20 +592,18 @@ public class OrderSyncService {
     private String mapToOrderStatus(String rawStatus) {
         if (rawStatus == null || rawStatus.isBlank()) return OrderStatusMachine.CREATED;
         String s = rawStatus.toUpperCase();
+        // 终态先判，避免 TRADE_FINISHED / REFUND_FINISH / TRADE_CLOSED 被后续 contains("PAID") 误判成 PAID
+        if (s.contains("CLOSED") || s.contains("CANCEL") || s.contains("TRADE_CLOSED")) return OrderStatusMachine.CLOSED;
+        if (s.contains("REFUND") && s.contains("FINISH")) return OrderStatusMachine.REFUNDED;
+        if ((s.contains("FINISH") || s.contains("TRADE_FINISHED")) && !s.contains("REFUND")) return OrderStatusMachine.COMPLETED;
         // 待付款（下单未付）
         if (s.contains("WAIT") || s.contains("PENDING") || s.contains("CREATED") || s.contains("BUYER_PAY")) return OrderStatusMachine.CREATED;
-        // 已付款（含 buyer_to_confirm/paid/trade_paid/buyer_to_confirm）
+        // 已付款（含 buyer_to_confirm/paid/trade_paid/buyer_to_confirm）——终态已先拦截，避免 TRADE_FINISHED 被误判
         if (s.contains("PAID") || s.contains("BUYER_TO_CONFIRM") || s.contains("TRADE_PAID")) return OrderStatusMachine.PAID;
         // 已发货（含 seller_consign/consign/shipped）
         if (s.contains("CONSIGN") || s.contains("SHIPPED") || s.contains("SELLER_CONSIGN")) return OrderStatusMachine.SHIPPED;
-        // 已完成（含 trade_finish/finished，但排除 refund_finish）
-        if ((s.contains("FINISH") || s.contains("TRADE_FINISHED")) && !s.contains("REFUND")) return OrderStatusMachine.COMPLETED;
         // 退款中（含 refund/refunding，但排除 refund_finish/refund_finished）
-        if (s.contains("REFUND") && !(s.contains("FINISH"))) return OrderStatusMachine.REFUNDING;
-        // 已退款（含 refund_finish/refund_finished）
-        if (s.contains("REFUND") && s.contains("FINISH")) return OrderStatusMachine.REFUNDED;
-        // 已关闭/取消
-        if (s.contains("CLOSE") || s.contains("CANCEL") || s.contains("TRADE_CLOSED")) return OrderStatusMachine.CLOSED;
+        if (s.contains("REFUND")) return OrderStatusMachine.REFUNDING;
         // 默认按已付款（最常见同步态，与 isReadyForVirtualShip 一致）
         return OrderStatusMachine.PAID;
     }

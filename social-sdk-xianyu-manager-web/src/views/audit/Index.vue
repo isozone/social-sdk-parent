@@ -52,7 +52,7 @@
             </el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="detail" label="详情" min-width="200" show-overflow-tooltip />
+        <el-table-column prop="detail" label="详情" min-width="260" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip', placement: 'top-start' }" />
         <el-table-column prop="ipAddress" label="IP" width="130" />
         <el-table-column label="时间" width="180">
           <template #default="{ row }">{{ formatTime(row.actionTime) }}</template>

@@ -28,7 +28,7 @@
             {{ row.accountId ? (accountMap[row.accountId] || row.accountId + ' (已删除)') : '全局' }}
           </template>
         </el-table-column>
-        <el-table-column prop="serviceName" label="服务" min-width="120" />
+        <el-table-column prop="serviceName" label="服务" min-width="150" :show-overflow-tooltip="{ popperClass: 'cell-overflow-tip' }" />
         <el-table-column label="状态" min-width="120">
           <template #default="{ row }">
             <el-tag :type="stateType(row.state)" effect="dark">

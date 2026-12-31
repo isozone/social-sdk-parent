@@ -130,6 +130,11 @@ public class VirtualShipService {
     public VirtualShipTask createShipTaskIfVirtual(Long orderId) {
         XianyuOrder order = orderMapper.selectById(orderId);
         if (order == null) throw new IllegalArgumentException("Order not found: " + orderId);
+        if (isOrderShipmentBlocked(order)) {
+            log.warn("[VirtualShip] skip create ship task for blocked order status: orderId={} status={} orderStatus={} tradeStatus={}",
+                    orderId, order.getStatus(), order.getOrderStatus(), order.getTradeStatusEnum());
+            return null;
+        }
         if (!Boolean.TRUE.equals(order.getRequireVirtualShip())) return null;
 
         // 优先用 order.productId 直查商品；查不到则按 title 兜底
@@ -261,13 +266,47 @@ public class VirtualShipService {
         if (autoShipService == null) {
             throw new IllegalStateException("AutoShipService not ready");
         }
+        guardTaskBeforeShip(task);
+        if ("CANCELLED".equals(task.getStatus())) return;
         autoShipService.processShipTask(task);
     }
 
     /**
      * 兼容保留：旧链路直发实现。当前运行时不再被调度直接调用。
      */
-    @Transactional
+    private void guardTaskBeforeShip(VirtualShipTask task) {
+        XianyuOrder order = orderMapper.selectById(task.getOrderId());
+        if (order != null && isOrderShipmentBlocked(order)) {
+            task.setStatus("CANCELLED");
+            task.setErrorMessage("ORDER_SHIP_BLOCKED:" + order.getStatus() + "/" + order.getOrderStatus() + "/" + order.getTradeStatusEnum());
+            task.setProcessedAt(LocalDateTime.now());
+            task.setUpdatedAt(LocalDateTime.now());
+            shipTaskMapper.updateById(task);
+            log.warn("[VirtualShip] cancel task before shipping for blocked order status: taskId={} orderId={} status={} orderStatus={} tradeStatus={}",
+                    task.getId(), task.getOrderId(), order.getStatus(), order.getOrderStatus(), order.getTradeStatusEnum());
+        }
+    }
+
+    private boolean isOrderShipmentBlocked(XianyuOrder order) {
+        String status = order.getStatus() == null ? "" : order.getStatus().trim().toUpperCase();
+        String orderStatus = order.getOrderStatus() == null ? "" : order.getOrderStatus().trim().toUpperCase();
+        String tradeStatus = order.getTradeStatusEnum() == null ? "" : order.getTradeStatusEnum().trim().toUpperCase();
+        return status.contains("COMPLETED")
+                || status.contains("CLOSED")
+                || status.contains("REFUNDED")
+                || status.contains("REFUNDING")
+                || orderStatus.contains("COMPLETED")
+                || orderStatus.contains("CLOSED")
+                || orderStatus.contains("DELIVERED")
+                || orderStatus.contains("REFUNDED")
+                || orderStatus.contains("REFUNDING")
+                || tradeStatus.contains("TRADE_SUCCESS")
+                || tradeStatus.contains("SUCCESS")
+                || tradeStatus.contains("CLOSED")
+                || tradeStatus.contains("REFUNDED")
+                || tradeStatus.contains("REFUNDING");
+    }
+
     public void processShipTaskLegacy(VirtualShipTask task) {
         recovery.refuseReplay(task);
         task.setStatus("PROCESSING");

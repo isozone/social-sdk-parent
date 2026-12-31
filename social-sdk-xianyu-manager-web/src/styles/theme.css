@@ -481,3 +481,8 @@ body {
 .el-message--success { background: #e8f7f0; border-color: #b8e5d1; }
 .el-message--warning { background: #fdf3e8; border-color: #f7d5b5; }
 .el-message--error { background: #fdeeed; border-color: #f5c6c3; }
+
+/* ========= 单元格溢出 tooltip 约束（长详情/服务名不外溢视口）======== */
+.el-popper.cell-overflow-tip { max-width: 480px; }
+.el-popper.cell-overflow-tip { white-space: pre-wrap; word-break: break-all; line-height: 1.55; padding: 8px 12px; }
+
