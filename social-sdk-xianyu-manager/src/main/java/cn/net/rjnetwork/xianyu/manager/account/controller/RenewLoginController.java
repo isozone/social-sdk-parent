@@ -168,6 +168,8 @@ public class RenewLoginController {
         if (sessions.get(accountId) == null) {
             return ApiResponse.fail("NOT_STARTED", "请先点击「Chrome 内扫码」打开登录页");
         }
+        // 用户正在看画面 = 扫码进行中，续期守卫，避免保活把登录页抢走
+        cookieRenewService.touchReloginGuard(accountId);
         // 每次取图前再点一次「保持」，避免弹窗在 8 秒倒计时里被自动选成「不保持」
         cookieRenewService.clickKeepLoginConfirm(acc);
         return cookieRenewService.capturePageShot(acc)

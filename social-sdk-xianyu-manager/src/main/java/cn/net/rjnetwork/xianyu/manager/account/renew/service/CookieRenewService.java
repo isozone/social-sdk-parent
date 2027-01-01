@@ -364,20 +364,37 @@ public class CookieRenewService {
      * 用户刚打开的扫码登录页会在下一次保活时被覆盖成个人主页（实测容器只剩
      * {@code www.goofish.com/personal}），表现为「弹窗里只有空态插画、无法扫码」。</p>
      */
-    private final java.util.Set<Long> reloginGuarded = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    /** 守卫到期时间（毫秒）。必须带 TTL：无过期的守卫会让保活被永久跳过，票据反而再次过期。 */
+    private final java.util.Map<Long, Long> reloginGuardUntil = new java.util.concurrent.ConcurrentHashMap<>();
+    /** 扫码续登守卫时长：15 分钟（足够完成一次扫码+确认），到期自动放行保活 */
+    private static final long RELOGIN_GUARD_TTL_MS = 15 * 60 * 1000L;
 
     /** 由续登入口调用：扫码期间为 true，A1 保活对该账号直接跳过。 */
     public void setReloginGuard(Long accountId, boolean guarded) {
         if (accountId == null) return;
         if (guarded) {
-            reloginGuarded.add(accountId);
+            reloginGuardUntil.put(accountId, System.currentTimeMillis() + RELOGIN_GUARD_TTL_MS);
         } else {
-            reloginGuarded.remove(accountId);
+            reloginGuardUntil.remove(accountId);
+        }
+    }
+
+    /** 扫码过程中续期守卫，避免用户操作较慢时被保活抢走标签页。 */
+    public void touchReloginGuard(Long accountId) {
+        if (accountId != null && reloginGuardUntil.containsKey(accountId)) {
+            reloginGuardUntil.put(accountId, System.currentTimeMillis() + RELOGIN_GUARD_TTL_MS);
         }
     }
 
     public boolean isReloginGuarded(Long accountId) {
-        return accountId != null && reloginGuarded.contains(accountId);
+        if (accountId == null) return false;
+        Long until = reloginGuardUntil.get(accountId);
+        if (until == null) return false;
+        if (until > System.currentTimeMillis()) return true;
+        // 到期自动放行：否则保活被永久跳过，账号会重新走向 24h 过期
+        reloginGuardUntil.remove(accountId);
+        log.info("[A1] account {} 扫码续登守卫到期，恢复保活调度", accountId);
+        return false;
     }
 
     /** 清空容器 cookie jar（用于打开扫码登录页前，避免旧登录态抑制扫码 UI）。 */
