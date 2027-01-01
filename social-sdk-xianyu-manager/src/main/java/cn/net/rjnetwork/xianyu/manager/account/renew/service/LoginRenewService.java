@@ -139,7 +139,14 @@ public class LoginRenewService {
                 skipped++;
                 batchJobService.recordItem(job.getId(), String.valueOf(schedule.getAccountId()),
                         null, "SKIPPED", System.currentTimeMillis() - t0, "account missing or paused; verification required", null);
-                continue;
+                                // 关键修复：跳过也必须推进 next_run_at。
+                // 此前该分支只 skipped++ 就 continue，next_run_at 永远停在过去的时刻
+                // （实测库里停在一天前、last_run_at 为 NULL），于是每轮批次都会
+                // 再捞它、再跳过，攒出几百条「成功但跳过」的空日志。
+                schedule.setLastRunAt(LocalDateTime.now());
+                schedule.setNextRunAt(LocalDateTime.now().plusMinutes(30));
+                scheduleMapper.updateById(schedule);
+continue;
             }
             if ("ACTIVE".equals(account.getStatus())) {
                 // 登录态已恢复（人工扫码/A1A2 成功）：重置兜底重试计数并跳过 QR 流程，
@@ -153,7 +160,10 @@ public class LoginRenewService {
                 skipped++;
                 batchJobService.recordItem(job.getId(), String.valueOf(schedule.getAccountId()),
                         null, "SKIPPED", System.currentTimeMillis() - t0, "account already ACTIVE", null);
-                continue;
+                                schedule.setLastRunAt(LocalDateTime.now());
+                schedule.setNextRunAt(LocalDateTime.now().plusHours(6));
+                scheduleMapper.updateById(schedule);
+continue;
             }
             try {
                 RenewResult r = renewOne(account, schedule);

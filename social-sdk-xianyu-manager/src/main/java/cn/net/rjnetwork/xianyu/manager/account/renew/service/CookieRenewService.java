@@ -910,7 +910,13 @@ public class CookieRenewService {
                 // 判据：状态 COOKIE_EXPIRED / 无 cookie / 续期窗口已过（cookieExpiresAt 为续期成功时重置的保守信号）
                 .filter(s -> {
                     XianyuAccount a = accountMapper.selectById(s.getAccountId());
-                    if (a != null && isRenewalUrgent(a)) return true;
+                    if (a != null && isRenewalUrgent(a)) {
+                        //  urgent 绕过排程是对的（24h 硬 TTL 等不到下一个 interval），
+                        //  但对「已经救不回来、必须人工扫码」的账号继续每 10 分钟硬闯，
+                        //  只会把 consecutive_failures 堆到上百次并持续撞熔断器。
+                        //  因此这类账号改为按失败次数指数退避，并推一次人工处理通知。
+                        return !inFailureBackoff(s, a);
+                    }
                     return s.getNextRunAt() == null || !s.getNextRunAt().isAfter(LocalDateTime.now());
                 })
                 .map(s -> accountMapper.selectById(s.getAccountId()))
@@ -931,6 +937,48 @@ public class CookieRenewService {
      * <p>存量库中该字段是登录时拍的 90 天假值（未过期，不会触发 urgent），
      * 续期成功一次后即被重置为真实保守窗口，此后信号有效。</p>
      */
+
+    /** 连续失败达到该次数后开始退避（此前每 10 分钟硬闯一次） */
+    static final int BACKOFF_START_FAILURES = 6;
+    /** 单次退避上限：6 小时 */
+    static final long BACKOFF_MAX_MINUTES = 360L;
+    /** 已推过人工处理通知的账号，避免每轮重复推送 */
+    private final java.util.Set<Long> backoffNotified = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /**
+     * 判断某计划是否处于失败退避窗口内。
+     * <p>退避时长 = (failures - 阈值 + 1) × 30 分钟，上限 {@link #BACKOFF_MAX_MINUTES}；
+     * 续期成功后计数归零，自动恢复正常节奏。进入退避的首次会推一条
+     * 「需人工扫码并保持登录」通知（同账号只推一次）。</p>
+     */
+    boolean inFailureBackoff(CookieRefreshSchedule s, XianyuAccount account) {
+        Integer f = s.getConsecutiveFailures();
+        if (f == null || f < BACKOFF_START_FAILURES) {
+            return false;
+        }
+        long wait = Math.min(BACKOFF_MAX_MINUTES, (long) (f - BACKOFF_START_FAILURES + 1) * 30L);
+        java.time.LocalDateTime last = s.getLastRunAt();
+        if (last == null) {
+            return false;
+        }
+        boolean cooling = last.plusMinutes(wait).isAfter(java.time.LocalDateTime.now());
+        if (cooling) {
+            if (backoffNotified.add(account.getId())) {
+                log.warn("[A1] account {} 连续失败 {} 次且容器内无持久票据，进入退避 {} 分钟；"
+                        + "需要人工在 Chrome 内扫码并确认「保持登录」", account.getId(), f, wait);
+                try {
+                    publishLoginExpired(account);
+                } catch (Exception e) {
+                    log.debug("[A1] backoff notify failed for account {}: {}", account.getId(), e.getMessage());
+                }
+            }
+            return true;
+        }
+        // 退避窗口已过：放行一次重试，并重置通知标记，失败则下一轮按更长窗口退避
+        backoffNotified.remove(account.getId());
+        return false;
+    }
+
     boolean isRenewalUrgent(XianyuAccount account) {
         if ("COOKIE_EXPIRED".equals(account.getStatus())) return true;
         String cookie = account.getCookieHeader();
