@@ -278,13 +278,15 @@
       </template>
     </el-dialog>
     <!-- Chrome 扫码画面（headless 无窗口，必须回显截图） -->
-    <el-dialog v-model="chromeShotVisible" title="Chrome 内扫码" width="420px"
+    <el-dialog v-model="chromeShotVisible" title="Chrome 内扫码" width="760px"
                :close-on-click-modal="false" @close="closeChromeShot">
       <div class="shot-box">
-        <img v-if="chromeShotData" :src="chromeShotData" class="shot-img" alt="登录页画面" />
+        <el-image v-if="chromeShotData" :src="chromeShotData" :preview-src-list="[chromeShotData]"
+             :initial-index="0" fit="contain" class="shot-img" preview-teleport
+             alt="登录页画面" />
         <div v-else class="shot-empty">{{ chromeShotMsg || '载入中…' }}</div>
       </div>
-      <div class="shot-tip">{{ chromeShotMsg }}</div>
+      <div class="shot-tip">{{ chromeShotMsg }}　·　点击图片可全屏放大后再扫码</div>
       <template #footer>
         <el-button @click="doChromeLogout" :loading="chromeLogouting">退出登录并重新出码</el-button>
         <el-button @click="refreshChromeShot">刷新画面</el-button>
@@ -831,22 +833,24 @@ const detailForm = ref({
 })
 
 function openChromeRelogin(row) {
-  // 走后端 chrome-start：它会拉起/复用账号绑定的 Chrome 容器、导航到闲鱼登录页，
-  // 并启动守护线程抢在 8 秒倒计时前自动点「保持登录」。
-  // （旧实现只是 window.open('/captcha-control?...')，那是验证码接管页，
-  //  与续登无关，且从未调用过带自动勾选能力的接口。）
+  // 先弹窗再发请求：chrome-start 需要启动容器并做退出+两次导航，
+  // 同步等待会让用户盯 5~10 秒空白；先给可见反馈，画面到了再替换。
+  chromeShotAccId.value = row.id
+  chromeShotData.value = ''
+  chromeShotMsg.value = '正在打开登录页，请稍候…'
+  chromeShotVisible.value = true
+  chromeStarting.value = true
+  startChromePoll(row.id)
   chromeReloginStart(row.id).then((res) => {
     if (res && res.success === false) {
-      ElMessage.error(res.message || '打开 Chrome 登录页失败')
+      chromeShotMsg.value = res.message || '打开登录页失败'
       return
     }
-    chromeShotAccId.value = row.id
-    chromeShotVisible.value = true
-    chromeShotMsg.value = '正在载入登录页画面…'
     refreshChromeShot()
-    startChromePoll(row.id)
   }).catch((e) => {
-    ElMessage.error('打开失败：' + (e?.message || e))
+    chromeShotMsg.value = '打开失败：' + (e?.message || e)
+  }).finally(() => {
+    chromeStarting.value = false
   })
 }
 
@@ -859,6 +863,7 @@ const chromeShotData = ref('')
 const chromeShotMsg = ref('')
 const chromeShotAccId = ref(null)
 const chromeLogouting = ref(false)
+const chromeStarting = ref(false)
 
 async function doChromeLogout() {
   const id = chromeShotAccId.value
@@ -1029,7 +1034,7 @@ onMounted(loadAccounts)
 </script>
 
 <style scoped>
-.shot-box { display: flex; justify-content: center; min-height: 300px; background: var(--bg-surface-2, #f7f8fa); border-radius: 8px; overflow: hidden; }
+.shot-box { display: flex; justify-content: center; min-height: 520px; background: var(--bg-surface-2, #f7f8fa); border-radius: 8px; overflow: hidden; }
 .shot-img { width: 100%; object-fit: contain; }
 .shot-empty { align-self: center; color: var(--el-text-color-secondary, #909399); font-size: 14px; padding: 20px; }
 .shot-tip { margin-top: 10px; font-size: 13px; color: var(--el-text-color-secondary, #909399); text-align: center; }

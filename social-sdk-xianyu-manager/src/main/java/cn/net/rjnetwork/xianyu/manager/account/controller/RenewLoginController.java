@@ -110,7 +110,7 @@ public class RenewLoginController {
         // 关键 3：先走官方退出通道。容器若仍是登录态，mini_login.htm 会直接回跳首页，
         // 不渲染扫码 UI（实测容器只剩 www.goofish.com/personal，弹窗里只有空态画面）。
         cookieRenewService.navigatePageTo(acc, LOGOUT_URL);
-        sleepQuietly(2500);
+        sleepQuietly(800);
         cookieRenewService.clearContainerCookies(acc);
         boolean navigated = cookieRenewService.navigatePageTo(acc, LOGIN_URL);
         if (!navigated) {
@@ -137,7 +137,7 @@ public class RenewLoginController {
         }
         cookieRenewService.setReloginGuard(accountId, true);
         boolean out = cookieRenewService.navigatePageTo(acc, LOGOUT_URL);
-        sleepQuietly(2500);
+        sleepQuietly(800);
         cookieRenewService.clearContainerCookies(acc);
         boolean reopened = cookieRenewService.navigatePageTo(acc, LOGIN_URL);
         sessions.putIfAbsent(accountId, new RenewSession());
