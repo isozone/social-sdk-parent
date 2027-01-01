@@ -32,8 +32,17 @@ public class RenewLoginController {
     private static final Logger log = LoggerFactory.getLogger(RenewLoginController.class);
 
     /** 闲鱼扫码登录页（登录成功后停留 goofish，cookie 全量落在容器 jar） */
+    /**
+     * 闲鱼扫码登录页。
+     * <p>此前用的是 {@code https://login.goofish.com/?redirectUrl=...}，实测该地址在
+     * 容器仍持有旧 cookie 时不会渲染扫码 UI（页面落到空态插画），用户看不到二维码。
+     * 这里改为官方登录组件页本身：CDP 实测其 DOM 含
+     * {@code .qrcode-title「手机扫码安全登录」} 与 {@code .keep-login-confirm} 弹窗，
+     * 即二维码与「保持登录」确认都在这个页面上。</p>
+     */
     public static final String LOGIN_URL =
-            "https://login.goofish.com/?redirectUrl=https%3A%2F%2Fwww.goofish.com%2F";
+            "https://passport.goofish.com/mini_login.htm?appName=xianyu&appEntrance=web"
+                    + "&fromSite=77&isMobile=false&lang=zh_CN&returnUrl=";
 
     /**
      * 续期成功后 cookieExpiresAt 的重置窗口（小时），与 {@code CookieRenewService#RENEWED_COOKIE_HORIZON_HOURS} 一致。
@@ -83,6 +92,9 @@ public class RenewLoginController {
             log.warn("[RENEW] account {} chrome container launch failed", accountId);
             return ApiResponse.fail("CHROME_FAIL", "Chrome 容器启动失败，请查看服务日志（常见原因：chrome.executable-path 未配置或缺少依赖库）");
         }
+        // 关键：先清空容器 cookie。启动容器时会注入历史 cookie（日志「已注入 N 个账号 cookie」），
+        // 登录页检测到旧登录态就不渲染扫码 UI，用户只看到一个空态画面。
+        cookieRenewService.clearContainerCookies(acc);
         boolean navigated = cookieRenewService.navigatePageTo(acc, LOGIN_URL);
         if (!navigated) {
             return ApiResponse.fail("NAV_FAIL", "打开登录页失败，请重试或查看服务日志");

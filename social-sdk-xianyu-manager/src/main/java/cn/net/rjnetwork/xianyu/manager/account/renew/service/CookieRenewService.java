@@ -358,6 +358,25 @@ public class CookieRenewService {
         return hasPersistentTicket(cookieHeader);
     }
 
+    /** 清空容器 cookie jar（用于打开扫码登录页前，避免旧登录态抑制扫码 UI）。 */
+    public boolean clearContainerCookies(XianyuAccount account) {
+        if (account == null) return false;
+        try {
+            String endpoint = resolveCdpEndpoint(account);
+            if (endpoint == null || endpoint.isBlank()) return false;
+            String wsUrl = resolvePageWsUrl(endpoint);
+            try (CdpSession session = CdpSession.connect(wsUrl, CDP_HTTP)) {
+                session.send("Network.enable", JSON.createObjectNode());
+                session.send("Network.clearBrowserCookies", JSON.createObjectNode());
+                log.info("[A1] account {} 已清空容器 cookie，准备进入扫码登录页", account.getId());
+                return true;
+            }
+        } catch (Exception e) {
+            log.warn("[A1] clearContainerCookies 失败 account {}: {}", account.getId(), e.getMessage());
+            return false;
+        }
+    }
+
     /**
      * 对外暴露：截取账号 Chrome 容器当前页面（base64 jpeg）并附带当前 URL。
      * <p>Chrome 以 --headless=new 运行，没有可视窗口，用户「点了 Chrome 内扫码
