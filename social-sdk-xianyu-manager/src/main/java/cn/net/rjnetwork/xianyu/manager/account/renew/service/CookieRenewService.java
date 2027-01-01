@@ -539,21 +539,24 @@ public class CookieRenewService {
             // sgcookie/tracknick 是约 365 天的稳定票据，健康账号本来就不会每次轮换；
             // 只要本次提取与库中都已持有持久票据，就属于健康状态，不能因"值没变"判失败，
             // 否则健康账号会被持续记为 FAILED 并触发熔断与退避（实测连续失败已达数百次）。
-            boolean ticketsHealthy = hasPersistentTicket(newCookie)
-                    && hasPersistentTicket(account.getCookieHeader());
-            if (ticketsHealthy) {
-                log.info("[A1] account {} session 值未轮换但持久票据齐备（unb+sgcookie/tracknick），"
-                        + "视为健康续期，继续写回", account.getId());
-            } else if (hasPersistentTicket(newCookie)) {
-                log.warn("[A1] account {} session cookie 未换新，但容器已持有持久登录票据且库中缺失，"
-                        + "按票据收割回写（不再判 FAILED）", account.getId());
+            // 判定规则（修复）：
+            //   - 本次容器提取的 cookie 已含持久票据（unb + sgcookie/tracknick）→ 健康，写回；
+            //     其中库中尚无票据属于首次收割，库中已有属于正常稳定态（票据本就不每次轮换）。
+            //   - 无持久票据 → 才按「session 未续上」判 FAILED，防止把会话级旧值写回制造假阳性。
+            if (hasPersistentTicket(newCookie)) {
+                if (hasPersistentTicket(account.getCookieHeader())) {
+                    log.info("[A1] account {} session 值未轮换但持久票据齐备（unb+sgcookie/tracknick），"
+                            + "视为健康续期，继续写回", account.getId());
+                } else {
+                    log.warn("[A1] account {} 容器已持有持久登录票据但库中缺失，按票据收割回写", account.getId());
+                }
             } else {
-            // 导航后关键 session cookie 全部未换新：会话未被服务端续命，写回旧值只会制造
-            // 「续期成功但 24h 后突然死亡」的假阳性。判 FAILED 走退避重试，连续失败由升级链兜底。
-            log.warn("[A1] account {} 导航后关键 session cookie 未换新（{}），判未续上，不写回旧值",
-                    account.getId(), String.join("/", SESSION_COOKIE_NAMES));
-            circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "session 未续上（cookie 未换新）");
-            return RenewResult.FAILED;
+                // 两边都没有持久票据：会话未被服务端续命，写回旧值只会制造
+                // 「续期成功但 24h 后突然死亡」的假阳性。判 FAILED 走退避重试，连续失败由升级链兜底。
+                log.warn("[A1] account {} 导航后关键 session cookie 未换新（{}），判未续上，不写回旧值",
+                        account.getId(), String.join("/", SESSION_COOKIE_NAMES));
+                circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "session 未续上（cookie 未换新）");
+                return RenewResult.FAILED;
             }
         }
 
