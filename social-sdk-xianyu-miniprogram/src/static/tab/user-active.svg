@@ -1,4 +1,3 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
-  <rect width="44" height="44" rx="12" fill="none"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="81" height="81" viewBox="0 0 81 81"><g transform="translate(0.5,3)">
+    <circle cx="40.5" cy="30" r="11" fill="none" stroke="#818cf8" stroke-width="3.5"/>
+    <path d="M20 58 C20 48 30 44 40.5 44 C51 44 61 48 61 58" fill="none" stroke="#818cf8" stroke-width="3.5" stroke-linecap="round"/></g></svg>

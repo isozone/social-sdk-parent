@@ -86,6 +86,6 @@ export function uploadImage(fileUrl: string): Promise<{ url: string }> {
   })
 }
 
-export function getCategoryTree() {
-  return api.get<CategoryNode[]>('/api/mini/products/category-tree')
+export function getCategoryTree(accountId?: number | string) {
+  return api.get<CategoryNode[]>('/api/mini/products/category-tree', accountId ? { accountId } : undefined)
 }

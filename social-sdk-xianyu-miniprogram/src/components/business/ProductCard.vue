@@ -40,21 +40,21 @@ function formatPrice(n: any) {
 </script>
 
 <style scoped lang="scss">
-.product-card { background: #fff; border-radius: 20rpx; overflow: hidden; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.05); transition: transform .15s; }
+.product-card { background: #ffffff; border-radius: 20rpx; overflow: hidden; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.05); transition: transform .15s; }
 .product-card:active { transform: scale(.97); }
-.pc-cover { position: relative; width: 100%; height: 280rpx; background: #f3f4f6; }
+.pc-cover { position: relative; width: 100%; height: 280rpx; background: #f5f6fa; }
 .pc-img { width: 100%; height: 100%; }
-.pc-img-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #9ca3af; font-size: 24rpx; background: #f9fafb; }
-.pc-status { position: absolute; top: 12rpx; left: 12rpx; padding: 6rpx 16rpx; border-radius: 10rpx; font-size: 20rpx; font-weight: 600; background: rgba(0,0,0,.5); color: #fff; }
+.pc-img-fallback { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; color: #6b7280; font-size: 24rpx; background: #f5f6fa; }
+.pc-status { position: absolute; top: 12rpx; left: 12rpx; padding: 6rpx 16rpx; border-radius: 10rpx; font-size: 20rpx; font-weight: 600; background: rgba(0,0,0,.5); color: #1f2937; }
 .pc-status.on_sale { background: rgba(16,185,129,.85); }
 .pc-status.off_sale { background: rgba(239,68,68,.85); }
 .pc-status.sold { background: rgba(107,114,128,.85); }
 .pc-status.draft { background: rgba(245,158,11,.85); }
-.pc-flag { position: absolute; top: 12rpx; right: 12rpx; padding: 4rpx 12rpx; border-radius: 10rpx; font-size: 18rpx; background: rgba(79,70,229,.85); color: #fff; }
+.pc-flag { position: absolute; top: 12rpx; right: 12rpx; padding: 4rpx 12rpx; border-radius: 10rpx; font-size: 18rpx; background: rgba(79,70,229,.85); color: #1f2937; }
 .pc-body { padding: 20rpx 24rpx 24rpx; }
-.pc-title { font-size: 26rpx; font-weight: 600; color: #111827; line-height: 1.4; height: 72rpx; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pc-title { font-size: 26rpx; font-weight: 600; color: #1f2937; line-height: 1.4; height: 72rpx; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
 .pc-bottom { display: flex; align-items: baseline; justify-content: space-between; margin-top: 16rpx; }
 .pc-price { font-size: 32rpx; font-weight: 700; color: #ef4444; }
 .pc-meta { display: flex; gap: 16rpx; }
-.pc-stock, .pc-view { font-size: 20rpx; color: #9ca3af; }
+.pc-stock, .pc-view { font-size: 20rpx; color: #6b7280; }
 </style>

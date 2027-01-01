@@ -1,7 +1,7 @@
 <template>
   <view class="search-input">
     <text class="search-icon">🔍</text>
-    <input v-model="localValue" :placeholder="placeholder" @confirm="$emit('search', localValue)" />
+    <input class="si" v-model="localValue" :placeholder="placeholder" @confirm="$emit('search', localValue)" />
   </view>
 </template>
 
@@ -25,29 +25,7 @@ const localValue = ref('')
 </script>
 
 <style scoped lang="scss">
-.search-input {
-  position: relative;
-  width: 100%;
-}
-
-.search-icon {
-  position: absolute;
-  left: 24rpx;
-  top: 50%;
-  transform: translateY(-50%);
-  font-size: 32rpx;
-  z-index: 1;
-}
-
-input {
-  width: 100%;
-  height: 72rpx;
-  background: var(--bg-input);
-  border: 2rpx solid var(--border-color);
-  border-radius: var(--card-radius);
-  padding: 0 32rpx;
-  padding-left: 76rpx;
-  font-size: 28rpx;
-  color: var(--text-primary);
-}
+.search-input { display: flex; align-items: center; gap: 12rpx; background: $canvas; border: 1rpx solid $hairline-input; border-radius: $r-md; padding: 16rpx 20rpx; }
+.search-icon { font-size: 28rpx; }
+.si { flex: 1; font-size: 26rpx; color: $ink; }
 </style>

@@ -44,7 +44,7 @@ const headerGradient = computed(() => {
 })
 
 const avatarGradient = computed(() => {
-  return 'rgba(255, 255, 255, 0.18)'
+  return '#e5e7eb'
 })
 </script>
 
@@ -55,7 +55,7 @@ const avatarGradient = computed(() => {
   border-radius: 0 0 56rpx 56rpx;
   position: relative;
   overflow: hidden;
-  color: #fff;
+  color: #ffffff;
 }
 
 .hero-row {
@@ -70,8 +70,8 @@ const avatarGradient = computed(() => {
   width: 104rpx;
   height: 104rpx;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.18);
-  border: 4rpx solid rgba(255, 255, 255, 0.3);
+  background: #e5e7eb;
+  border: 4rpx solid #4b5563;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -86,14 +86,14 @@ const avatarGradient = computed(() => {
 
 .greet {
   font-size: 26rpx;
-  color: rgba(255, 255, 255, 0.8);
+  color: #6b7280;
   display: block;
 }
 
 .name {
   font-size: 40rpx;
   font-weight: 700;
-  color: #fff;
+  color: #1f2937;
   margin-top: 4rpx;
   text-shadow: 0 2rpx 8rpx rgba(0, 0, 0, 0.15);
   display: block;
@@ -101,7 +101,7 @@ const avatarGradient = computed(() => {
 
 .sub-title {
   font-size: 24rpx;
-  color: rgba(255, 255, 255, 0.65);
+  color: #6b7280;
   margin-top: 8rpx;
   display: block;
 }

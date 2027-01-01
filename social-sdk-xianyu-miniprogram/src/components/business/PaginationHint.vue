@@ -33,5 +33,5 @@ const hintText = computed(() => {
 <style scoped lang="scss">
 .pagination-hint { display: flex; align-items: center; justify-content: center; gap: 16rpx; padding: 30rpx 0; }
 .ph-divider { width: 80rpx; height: 1rpx; background: #e5e7eb; }
-.ph-text { font-size: 22rpx; color: #9ca3af; }
+.ph-text { font-size: 22rpx; color: #6b7280; }
 </style>

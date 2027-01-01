@@ -29,57 +29,16 @@ const props = withDefaults(defineProps<Props>(), {
 </script>
 
 <style scoped lang="scss">
-.stat-card {
-  background: #fff;
-  border-radius: var(--card-radius);
-  padding: 16rpx;
-  border: 1px solid var(--border-light);
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  transition: transform 0.2s;
-
-  &:active {
-    transform: scale(0.95);
-  }
-}
-
-.stat-icon {
-  width: 56rpx;
-  height: 56rpx;
-  border-radius: 12rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 24rpx;
-  margin-bottom: 12rpx;
-
-  &.icon-purple { background: rgba(79, 70, 229, 0.1); color: #4f46e5; }
-  &.icon-cyan { background: rgba(34, 211, 238, 0.1); color: #0891b2; }
-  &.icon-amber { background: rgba(245, 158, 11, 0.1); color: #d97706; }
-  &.icon-green { background: rgba(16, 185, 129, 0.1); color: #10b981; }
-}
-
-.stat-value {
-  font-size: 28rpx;
-  font-weight: 800;
-  color: var(--text-primary);
-  line-height: 1.3;
-}
-
-.stat-unit {
-  font-size: 20rpx;
-  color: var(--text-tertiary);
-  margin-top: 4rpx;
-}
-
-.stat-trend {
-  font-size: 18rpx;
-  margin-top: 8rpx;
-  font-weight: 600;
-
-  &.trend-up { color: #10b981; }
-  &.trend-down { color: #ef4444; }
-}
+.stat-card { background: $canvas; border-radius: $r-lg; padding: 24rpx; border: 1rpx solid $hairline; box-shadow: $shadow-sm; display: flex; flex-direction: column; align-items: center; }
+.stat-card:active { opacity: .85; }
+.stat-icon { width: 64rpx; height: 64rpx; border-radius: $r-md; display: flex; align-items: center; justify-content: center; font-size: 28rpx; margin-bottom: 16rpx; }
+.stat-icon.icon-purple { background: $primary-tint; color: $primary-deep; }
+.stat-icon.icon-cyan { background: #e6f4fb; color: $info; }
+.stat-icon.icon-amber { background: $warning-tint; color: $warning; }
+.stat-icon.icon-green { background: $success-tint; color: $success; }
+.stat-value { font-size: 44rpx; font-weight: 800; color: $ink; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.stat-unit { font-size: 22rpx; color: $ink-3; margin-top: 4rpx; }
+.stat-trend { font-size: 20rpx; margin-top: 8rpx; font-weight: 600; font-variant-numeric: tabular-nums; }
+.stat-trend.trend-up { color: $success; }
+.stat-trend.trend-down { color: $danger; }
 </style>

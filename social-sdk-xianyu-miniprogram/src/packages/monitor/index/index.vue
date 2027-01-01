@@ -1,28 +1,35 @@
 <template>
-  <view class="page-monitor">
-    <view class="nav-bar">
-      <navigator url="/packages/monitor/audit-logs/index" hover-class="none" class="nav-back"><text class="nav-arrow">‹</text><text>返回</text></navigator>
-      <text class="nav-title">监控面板</text>
-      <text class="nav-action" @click="load">⟳</text>
+  <view class="pg">
+    <view class="pg-header">
+      <navigator url="/packages/monitor/audit-logs/index" hover-class="none" class="ph-back"><text class="ph-arrow">‹</text><text>返回</text></navigator>
+      <text class="ph-title">监控面板</text>
+      <text class="ph-refresh" @click="load">⟳</text>
     </view>
 
-    <view class="grid">
-      <view class="cell" v-for="s in stats" :key="s.label">
-        <text class="cv">{{ s.value }}</text>
-        <text class="ck">{{ s.label }}</text>
-      </view>
-    </view>
-
-    <view class="panel">
-      <view class="panel-head"><text class="panel-title">账号维度</text><text class="panel-sub">点击行查看账号详情</text></view>
-      <view class="row" v-for="a in accounts" :key="a.id" @click="goDetail(a.id)">
-        <view class="row-main">
-          <text class="row-name">{{ a.nickname || a.username || ('账号 ' + a.id) }}</text>
-          <text class="row-sub">#{{ a.id }}</text>
+    <view class="pg-body">
+      <view class="card-g grid">
+        <view class="cell" v-for="s2 in stats" :key="s2.label">
+          <text class="cv num">{{ s2.value }}</text>
+          <text class="ck">{{ s2.label }}</text>
         </view>
-        <text :class="['badge', a.status === 'ACTIVE' ? 'on' : 'off']">{{ a.status === 'ACTIVE' ? '运行中' : (a.status || '-') }}</text>
       </view>
-      <view v-if="!accounts.length" class="empty">{{ loading ? '加载中…' : '暂无账号' }}</view>
+
+      <view class="sec"><text class="sec-title">账号维度</text><text class="sec-sub">点击行查看账号详情</text></view>
+
+      <view class="card-g panel">
+        <view class="row" v-for="a in accounts" :key="a.accountId ?? a.id" @click="goDetail(a.accountId ?? a.id)">
+          <view class="row-main">
+            <text class="row-name">{{ a.displayName || a.accountName || ('账号 ' + (a.accountId ?? a.id)) }}</text>
+            <text class="row-sub num">#{{ a.accountId ?? a.id }} · 在售 {{ a.onSaleCount ?? 0 }} · 已下架 {{ a.offSaleCount ?? 0 }} · 今日回复 {{ a.todayReplies ?? 0 }}</text>
+          </view>
+          <text :class="['pill', statusPillClass(a.status)]">{{ statusLabel(a.status) }}</text>
+        </view>
+        <view v-if="!accounts.length" class="empty">
+          <text class="empty-ico">📊</text>
+          <text class="empty-txt">{{ loading ? '加载中…' : '暂无账号' }}</text>
+        </view>
+      </view>
+      <view style="height: 40rpx"></view>
     </view>
   </view>
 </template>
@@ -42,11 +49,12 @@ async function load() {
       getDashboard().catch(() => null),
       getAccountStats({ page: 1, size: 20 }).catch(() => null),
     ])
+    const o: any = d?.overview || d || {}
     stats.value = [
-      { label: '账号', value: d?.accountCount ?? d?.accounts ?? 0 },
-      { label: '商品', value: d?.productCount ?? d?.products ?? 0 },
-      { label: '订单', value: d?.orderCount ?? d?.orders ?? 0 },
-      { label: '消息', value: d?.messageCount ?? d?.messages ?? 0 },
+      { label: '账号', value: o.totalAccounts ?? 0 },
+      { label: '商品', value: o.totalProducts ?? 0 },
+      { label: '订单', value: d?.orderTrend?.reduce((sum: number, t: any) => sum + (Number(t.sold) || 0) + (Number(t.bought) || 0), 0) ?? 0 },
+      { label: '消息', value: o.todayReplies ?? 0 },
     ]
     accounts.value = Array.isArray(r) ? r : (r?.records || [])
   } catch (e: any) { uni.showToast({ title: '加载失败', icon: 'none' }) }
@@ -55,31 +63,35 @@ async function load() {
 
 function goDetail(id: number) { uni.navigateTo({ url: '/packages/accounts/detail/index?id=' + id }) }
 
+const STATUS_LABEL: Record<string, string> = {
+  ACTIVE: '运行中', ONLINE: '运行中',
+  COOKIE_EXPIRED: 'Cookie 过期', EXPIRED: '已过期',
+  INACTIVE: '离线', OFFLINE: '离线',
+  BANNED: '已封禁',
+}
+function statusLabel(s: any) { const v = String(s || '').toUpperCase(); return STATUS_LABEL[v] || s || '-' }
+function statusPillClass(s: any) { const v = String(s || '').toUpperCase();
+  if (v === 'ACTIVE' || v === 'ONLINE') return 'pill-success'
+  if (v === 'COOKIE_EXPIRED' || v === 'EXPIRED' || v === 'BANNED') return 'pill-danger'
+  return 'pill-muted' }
+
 onMounted(load)
 </script>
 
 <style scoped lang="scss">
-.page-monitor { min-height: 100vh; background: #f5f5f7; }
-.nav-bar { display: flex; align-items: center; justify-content: space-between; height: 88rpx; padding: 0 24rpx; background: rgba(255,255,255,.92); backdrop-filter: blur(20rpx); border-bottom: 1rpx solid #e5e7eb; }
-.nav-back { display: flex; align-items: center; gap: 8rpx; font-size: 28rpx; color: #4f46e5; font-weight: 600; }
-.nav-arrow { font-size: 36rpx; font-weight: 300; }
-.nav-title { font-size: 32rpx; font-weight: 700; color: #111827; }
-.nav-action { font-size: 44rpx; color: #4f46e5; font-weight: 300; }
-.grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16rpx; padding: 24rpx; }
-.cell { background: #fff; border-radius: 16rpx; padding: 28rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.03); display: flex; flex-direction: column; gap: 8rpx; }
-.cv { font-size: 44rpx; font-weight: 800; color: #4f46e5; }
-.ck { font-size: 22rpx; color: #9ca3af; }
-.panel { background: #fff; border-radius: 16rpx; margin: 0 24rpx; padding: 24rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.03); }
-.panel-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 8rpx; }
-.panel-title { font-size: 30rpx; font-weight: 700; color: #111827; }
-.panel-sub { font-size: 22rpx; color: #9ca3af; }
-.row { display: flex; justify-content: space-between; align-items: center; padding: 20rpx 0; border-bottom: 1rpx solid #f3f4f6; }
-.row:last-of-type { border-bottom: none; }
-.row-main { display: flex; flex-direction: column; gap: 4rpx; }
-.row-name { font-size: 28rpx; color: #111827; font-weight: 600; }
-.row-sub { font-size: 22rpx; color: #9ca3af; }
-.badge { font-size: 22rpx; padding: 4rpx 16rpx; border-radius: 999rpx; }
-.badge.on { background: #dcfce7; color: #16a34a; }
-.badge.off { background: #f3f4f6; color: #6b7280; }
-.empty { text-align: center; color: #9ca3af; font-size: 24rpx; padding: 40rpx 0; }
+.pg { min-height: 100vh; background: $canvas-soft; }
+.ph-back { display: flex; align-items: center; gap: 6rpx; font-size: 28rpx; color: $primary; font-weight: 600; }
+.ph-arrow { font-size: 36rpx; font-weight: 300; }
+.ph-refresh { font-size: 34rpx; color: $primary; width: 60rpx; text-align: right; }
+.grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: $s-md; }
+.cell { background: $canvas-soft; border: 1rpx solid $hairline; border-radius: $r-sm; padding: $s-lg; text-align: center; }
+.cv { display: block; font-size: 36rpx; font-weight: 700; color: $ink; }
+.ck { font-size: 22rpx; color: $ink-3; display: block; margin-top: 6rpx; }
+.sec-sub { font-size: 22rpx; color: $ink-3; font-weight: 400; }
+.panel { padding: 0; }
+.row { display: flex; align-items: center; justify-content: space-between; padding: $s-lg; border-bottom: 1rpx solid $hairline; }
+.row:last-child { border-bottom: none; }
+.row-main { display: flex; flex-direction: column; gap: 4rpx; min-width: 0; }
+.row-name { font-size: 28rpx; font-weight: 600; color: $ink; }
+.row-sub { font-size: 22rpx; color: $ink-3; }
 </style>

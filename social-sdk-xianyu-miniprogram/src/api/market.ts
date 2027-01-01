@@ -1,21 +1,21 @@
 import { api } from './request'
 
+// 对齐后端 MarketController GET /api/market/keywords → MarketKeyword 真实字段
 export interface MarketKeyword {
+  id?: number
   keyword: string
-  searchIndex: number
-  onlineGoodsCount: number
+  status?: string
+  crawlIntervalMinutes?: number
+  lastCrawlAt?: string
+  lastCrawlResultCount?: number
 }
 
-// 后端无独立 MarketController（仅在 /openapi/v1/market 厂商接口）
-// 前端改走 monitor dashboard 聚合：市场情报从 dashboard 的 marketStats 字段取
-export function getKeywords(keyword: string) {
-  return api.get<MarketKeyword[]>('/api/mini/monitor/dashboard', { scope: 'market', keyword })
+// 后端真实端点：MarketController /api/market/keywords（GET，全部追踪关键词）
+export function getKeywords(_keyword?: string) {
+  return api.get<MarketKeyword[]>('/api/mini/market/keywords')
 }
 
-export function getTrend(keywords: string[]) {
-  return api.get<any[]>('/api/mini/monitor/dashboard', { scope: 'market', trend: keywords.join(',') })
-}
-
-export function getLatest() {
-  return api.get<any[]>('/api/mini/monitor/dashboard', { scope: 'market', latest: true })
+// 单关键词价格趋势 → MarketDailyStat[]
+export function getTrend(keyword: string, days = 30) {
+  return api.get<any[]>('/api/mini/market/trend/' + encodeURIComponent(keyword), { days })
 }

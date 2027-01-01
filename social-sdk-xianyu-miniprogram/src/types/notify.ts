@@ -1,14 +1,17 @@
+// 对齐后端 NotifyMessage 实体：scenario（场景码）/ isRead，无 type/read 字段
 export interface NotifyMessage {
   id: number
+  accountId?: number
+  scenario: string
   title: string
   content: string
-  type: string
-  read: boolean
+  isRead: boolean
   createdAt: string
 }
 
+// 后端 /api/notify/messages/unread-count 返回 { unread: N }
 export interface UnreadCount {
-  count: number
+  unread: number
 }
 
 export interface NotifyChannel {

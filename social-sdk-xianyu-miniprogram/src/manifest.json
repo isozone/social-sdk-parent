@@ -15,7 +15,7 @@
     }
   },
   "mp-weixin": {
-    "appid": "",
+    "appid": "wx137e296a58c92847",
     "setting": {
       "urlCheck": true,
       "es6": true,

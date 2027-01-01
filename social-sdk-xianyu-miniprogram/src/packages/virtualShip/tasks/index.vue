@@ -1,19 +1,19 @@
 <template>
-  <view class="page-vship">
-    <view class="nav-bar">
-      <text class="nav-back" @click="goBack">‹</text>
-      <text class="nav-title">虚拟发货</text>
-      <text class="nav-action" @click="reload">⟳</text>
+  <view class="pg">
+    <view class="pg-header">
+      <text class="ph-back" @click="goBack">‹</text>
+      <text class="ph-title">虚拟发货</text>
+      <text class="ph-refresh" @click="reload">⟳</text>
     </view>
 
-    <scroll-view scroll-y class="content" @scrolltolower="loadMore">
-      <view class="progress-card">
+    <scroll-view scroll-y class="pg-body" @scrolltolower="loadMore">
+      <view class="card-g progress-card">
         <text class="pg-title">发货任务总览</text>
-        <text class="pg-desc">共 {{ total }} 条 · 待处理 {{ pendingCount }} · 失败 {{ failedCount }}</text>
+        <text class="pg-desc">共 <text class="num">{{ total }}</text> 条 · 待处理 <text class="num">{{ pendingCount }}</text> · 失败 <text class="num">{{ failedCount }}</text></text>
         <view class="pg-bar"><view class="pg-fill" :style="{ width: progressPercent + '%' }" /></view>
         <view class="pg-info">
-          <text>完成率 {{ progressPercent }}%</text>
-          <text @click="openConfig">配置 ›</text>
+          <text>完成率 <text class="num">{{ progressPercent }}%</text></text>
+          <text class="link" @click="openConfig">配置 ›</text>
         </view>
       </view>
 
@@ -28,31 +28,34 @@
       </view>
 
       <view v-if="loading && !list.length" class="hint">加载中...</view>
-      <view v-else-if="!list.length" class="hint">暂无虚拟发货任务</view>
+      <view v-else-if="!list.length" class="empty">
+        <text class="empty-ico">📦</text>
+        <text class="empty-txt">暂无虚拟发货任务</text>
+      </view>
 
-      <view class="task-card" v-for="t in list" :key="t.id">
+      <view class="card-g task-card" v-for="t in list" :key="t.id">
         <view class="task-top">
           <view>
-            <text class="task-name">任务 #{{ t.id }}</text>
-            <text class="task-order">订单 {{ t.orderId || '-' }} · 商品 {{ t.productId || '-' }}</text>
+            <text class="task-name">任务 <text class="num">#{{ t.id }}</text></text>
+            <text class="task-order">订单 <text class="num">{{ t.orderId || '-' }}</text> · 商品 <text class="num">{{ t.productId || '-' }}</text></text>
           </view>
-          <text class="status-pill" :class="statusClass(t.status)">{{ statusLabel(t.status) }}</text>
+          <text :class="['pill', 'status-' + statusClass(t.status)]">{{ statusLabel(t.status) }}</text>
         </view>
         <view class="task-detail">
-          <text>账号 {{ t.accountId || '-' }}</text>
-          <text>{{ t.executeAt || t.scheduledAt || t.createdAt || '' }}</text>
+          <text>账号 <text class="num">{{ t.accountId || '-' }}</text> · 重试 <text class="num">{{ t.retryCount ?? 0 }}/{{ t.maxRetry ?? 0 }}</text></text>
+          <text class="num">{{ t.processedAt ? '完成 ' + formatDateTime(t.processedAt) : (t.executeAt ? '计划 ' + formatDateTime(t.executeAt) : '') }}</text>
         </view>
         <view v-if="t.errorMessage" class="task-error">{{ t.errorMessage }}</view>
         <view class="task-actions">
-          <view class="task-btn secondary" @click="retry(t)" v-if="t.status === 'FAILED'">重试</view>
-          <view class="task-btn primary" @click="trigger(t)" v-if="t.status === 'PENDING' || t.status === 'FAILED'">立即发货</view>
-          <view class="task-btn secondary" @click="sendByOrder(t)" v-if="t.orderId">按订单触发</view>
+          <view class="btn-ghost" @click="retry(t)" v-if="t.status === 'FAILED'">重试</view>
+          <view class="btn-primary" @click="trigger(t)" v-if="t.status === 'PENDING' || t.status === 'FAILED'">立即发货</view>
+          <view class="btn-ghost" @click="sendByOrder(t)" v-if="t.orderId">按订单触发</view>
         </view>
       </view>
 
       <view v-if="loadingMore" class="hint">加载更多...</view>
       <view v-if="noMore && list.length" class="hint">— 已到底 —</view>
-      <view style="height: 40rpx;" />
+      <view style="height: 40rpx;"></view>
     </scroll-view>
   </view>
 </template>
@@ -61,6 +64,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { getTasks, retryTask, sendCard, triggerTask, getConfig, updateConfig } from '@/api/virtualShip'
 import { useAccountStore } from '@/store/modules/account'
+import { formatDateTime } from '@/utils/time'
 
 const accountStore = useAccountStore()
 const list = ref<any[]>([])
@@ -203,51 +207,33 @@ function goBack() {
 </script>
 
 <style scoped lang="scss">
-.page-vship { min-height: 100vh; background: #f5f5f7; display: flex; flex-direction: column; }
-.nav-bar {
-  display: flex; align-items: center; justify-content: space-between;
-  height: 88rpx; padding: 0 24rpx; background: #fff; border-bottom: 1rpx solid #e5e7eb;
-}
-.nav-back { font-size: 48rpx; color: #6b7280; width: 48rpx; }
-.nav-title { font-size: 32rpx; font-weight: 700; color: #111827; }
-.nav-action { font-size: 36rpx; color: #4f46e5; width: 48rpx; text-align: right; }
-.content { flex: 1; padding: 20rpx 0; }
-.progress-card {
-  margin: 0 24rpx 20rpx; padding: 28rpx; border-radius: 28rpx; color: #fff;
-  background: linear-gradient(135deg, #4f46e5, #7c3aed);
-  box-shadow: 0 8rpx 24rpx rgba(79,70,229,.25);
-}
-.pg-title { display: block; font-size: 30rpx; font-weight: 700; }
-.pg-desc { display: block; font-size: 22rpx; opacity: .75; margin: 8rpx 0 18rpx; }
-.pg-bar { height: 16rpx; background: rgba(255,255,255,.18); border-radius: 12rpx; overflow: hidden; }
-.pg-fill { height: 100%; background: linear-gradient(90deg, #22d3ee, #34d399); }
-.pg-info { display: flex; justify-content: space-between; margin-top: 12rpx; font-size: 22rpx; opacity: .85; }
-.filter-row { display: flex; gap: 12rpx; padding: 0 24rpx 16rpx; }
-.filter-chip {
-  padding: 10rpx 22rpx; border-radius: 24rpx; background: #fff; color: #6b7280;
-  font-size: 22rpx; border: 1rpx solid #e5e7eb;
-}
-.filter-chip.active { background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; border-color: transparent; }
-.hint { text-align: center; color: #9ca3af; font-size: 22rpx; padding: 24rpx 0; }
-.task-card {
-  margin: 0 24rpx 16rpx; background: #fff; border-radius: 24rpx; padding: 24rpx;
-  border: 1rpx solid #e5e7eb; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.03);
-}
+.pg { min-height: 100vh; background: $canvas-soft; display: flex; flex-direction: column; }
+.ph-back { font-size: 40rpx; color: $primary; width: 48rpx; }
+.ph-title { font-size: 32rpx; font-weight: 700; color: $ink; }
+.ph-refresh { font-size: 34rpx; color: $primary; width: 48rpx; text-align: right; }
+.progress-card { margin: 0 0 20rpx; padding: $s-lg; }
+.pg-title { display: block; font-size: 30rpx; font-weight: 700; color: $ink; }
+.pg-desc { display: block; font-size: 22rpx; color: $ink-3; margin: 8rpx 0 18rpx; }
+.pg-bar { height: 16rpx; background: $canvas-soft; border: 1rpx solid $hairline; border-radius: 12rpx; overflow: hidden; }
+.pg-fill { height: 100%; background: $primary; }
+.pg-info { display: flex; justify-content: space-between; margin-top: 12rpx; font-size: 22rpx; color: $ink-3; }
+.link { color: $primary; font-weight: 600; }
+.filter-row { display: flex; gap: 12rpx; padding: 0 0 16rpx; flex-wrap: wrap; }
+.filter-chip { padding: 10rpx 22rpx; border-radius: 24rpx; background: $canvas; color: $ink-3; font-size: 22rpx; border: 1rpx solid $hairline; }
+.filter-chip.active { background: $primary; color: $on-primary; border-color: $primary; }
+.hint { text-align: center; color: $ink-3; font-size: 22rpx; padding: 24rpx 0; }
+.empty { text-align: center; padding: 40rpx 0; }
+.task-card { margin: 0 0 16rpx; padding: $s-lg; }
 .task-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16rpx; }
-.task-name { display: block; font-size: 28rpx; font-weight: 700; color: #111827; }
-.task-order { display: block; font-size: 20rpx; color: #9ca3af; margin-top: 6rpx; }
-.status-pill { padding: 6rpx 16rpx; border-radius: 12rpx; font-size: 20rpx; font-weight: 700; }
-.status-pill.pending { background: rgba(156,163,175,.12); color: #6b7280; }
-.status-pill.sending { background: rgba(79,70,229,.1); color: #4f46e5; }
-.status-pill.done { background: rgba(16,185,129,.1); color: #10b981; }
-.status-pill.fail { background: rgba(239,68,68,.1); color: #ef4444; }
-.task-detail { display: flex; justify-content: space-between; margin-top: 14rpx; font-size: 22rpx; color: #9ca3af; }
-.task-error { margin-top: 12rpx; font-size: 22rpx; color: #ef4444; background: rgba(239,68,68,.06); padding: 12rpx 16rpx; border-radius: 12rpx; }
-.task-actions { display: flex; gap: 12rpx; margin-top: 16rpx; }
-.task-btn {
-  flex: 1; height: 68rpx; border-radius: 16rpx; display: flex; align-items: center; justify-content: center;
-  font-size: 24rpx; font-weight: 600;
-}
-.task-btn.primary { background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; }
-.task-btn.secondary { background: #f3f4f6; color: #6b7280; }
+.task-name { display: block; font-size: 28rpx; font-weight: 700; color: $ink; }
+.task-order { display: block; font-size: 20rpx; color: $ink-3; margin-top: 6rpx; }
+.task-detail { display: flex; gap: 16rpx; font-size: 22rpx; color: $ink-3; margin: 12rpx 0; }
+.task-error { font-size: 22rpx; color: $danger; background: $danger-tint; border-radius: $r-sm; padding: 12rpx; margin: 12rpx 0; }
+.task-actions { display: flex; gap: 12rpx; margin-top: 12rpx; flex-wrap: wrap; }
+.task-actions .btn-ghost { flex: 1; min-width: 160rpx; }
+.task-actions .btn-primary { flex: 1; min-width: 160rpx; }
+.pill.status-pending { background: $canvas-soft; color: $ink-3; }
+.pill.status-sending { background: $primary-tint; color: $primary; }
+.pill.status-done { background: $success-tint; color: $success; }
+.pill.status-fail { background: $danger-tint; color: $danger; }
 </style>

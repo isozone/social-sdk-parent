@@ -60,3 +60,30 @@ $micro-font-size: 22rpx;
 // Tab bar
 $tab-bar-height: 100rpx;
 $tab-icon-size: 44rpx;
+
+// Light theme tokens
+$primary: #533AFD;
+$primary-deep: #3B29C4;
+$primary-tint: #EFEAFE;
+$primary-tint-2: #F7F5FF;
+$on-primary: #FFFFFF;
+$ink: #14213D;
+$ink-2: #273951;
+$ink-3: #5B6B85;
+$ink-4: #94A3B8;
+$canvas: #FFFFFF;
+$canvas-soft: #F7F9FC;
+$hairline: #E4EAF4;
+$hairline-2: #D8E0EE;
+$hairline-input: #A8C3DE;
+$success-tint: #E8F7EF;
+$warning-tint: #FFF3E0;
+$danger-tint: #FDECEA;
+$info-tint: #E3F2FD;
+$r-xs: 8rpx;  $r-sm: 12rpx;  $r-md: 16rpx;  $r-lg: 24rpx;  $r-xl: 32rpx;  $r-pill: 999rpx;
+$s-xxs: 4rpx;  $s-xs: 8rpx;  $s-sm: 12rpx;  $s-md: 16rpx;  $s-lg: 24rpx;  $s-xl: 32rpx;  $s-xxl: 48rpx;
+$shadow-sm: 0 2rpx 8rpx rgba(20,33,61,0.06);
+$shadow-md: 0 4rpx 16rpx rgba(20,33,61,0.10);
+$shadow-lg: 0 8rpx 32rpx rgba(20,33,61,0.14);
+$shadow-primary: 0 8rpx 24rpx rgba(83,58,253,0.28);
+$text-xl: 32rpx;

@@ -1,57 +1,56 @@
 <template>
-  <view class="page-wallet">
-    <view class="nav-bar">
-      <view class="nav-back" @click="goBack"><text class="nav-arrow">‹</text><text>返回</text></view>
-      <text class="nav-title">钱包</text>
-      <text class="nav-action" @click="reload">⟳</text>
+  <view class="pg">
+    <view class="pg-header">
+      <view class="ph-back" @click="goBack"><text class="ph-arrow">‹</text><text>返回</text></view>
+      <text class="ph-title">钱包</text>
+      <text class="ph-refresh" @click="reload">⟳</text>
     </view>
 
-    <scroll-view scroll-y class="content-area" @scrolltolower="loadMore">
-      <view class="overview-card" v-if="overview">
+    <scroll-view scroll-y class="pg-body" @scrolltolower="loadMore">
+      <view class="card-g" v-if="overview">
         <view class="ov-label">可用余额</view>
-        <view class="ov-amount">¥ {{ formatMoney(overview.withdrawableBalance) }}</view>
+        <view class="ov-amount num">¥ {{ formatMoney(overview.withdrawableAmount) }}</view>
         <view class="ov-row">
           <view class="ov-cell">
             <text class="ov-cell-label">总余额</text>
-            <text class="ov-cell-value">¥ {{ formatMoney(overview.balance) }}</text>
+            <text class="ov-cell-value num">¥ {{ formatMoney(overview.balance) }}</text>
           </view>
           <view class="ov-cell">
             <text class="ov-cell-label">冻结</text>
-            <text class="ov-cell-value">¥ {{ formatMoney(overview.frozenBalance) }}</text>
+            <text class="ov-cell-value num">¥ {{ formatMoney(overview.frozenAmount) }}</text>
           </view>
         </view>
         <view class="ov-sync" v-if="overview.lastSyncedAt">同步于 {{ formatTime(overview.lastSyncedAt) }}</view>
       </view>
 
-      <view class="section-head">
-        <text class="sh-title">交易明细</text>
-        <text class="sh-sub" v-if="list.length">共 {{ total }} 条</text>
+      <view class="sec">
+        <text class="sec-title">交易明细</text>
+        <text class="sec-action num" v-if="list.length">共 {{ total }} 条</text>
       </view>
 
-      <view v-if="loading && list.length === 0" class="loading-hint">加载中...</view>
-      <view v-if="!loading && list.length === 0" class="empty-hint">
-        <text class="empty-emoji">💰</text>
-        <text>暂无交易记录</text>
+      <view v-if="loading && list.length === 0" class="hint">加载中...</view>
+      <view v-if="!loading && list.length === 0" class="empty">
+        <text class="empty-ico">💰</text>
+        <text class="empty-txt">暂无交易记录</text>
       </view>
 
-      <view class="tx-card" v-for="t in list" :key="t.id">
-        <view class="tx-icon" :class="t.amount >= 0 ? 'in' : 'out'">
-          {{ t.amount >= 0 ? '↓' : '↑' }}
-        </view>
+      <view class="card-g tx-card" v-for="t in list" :key="t.id">
+        <view class="tx-icon" :class="t.amount >= 0 ? 'in' : 'out'">{{ t.amount >= 0 ? '↓' : '↑' }}</view>
         <view class="tx-info">
           <view class="tx-top">
-            <text class="tx-type">{{ typeLabel(t.type) }}</text>
-            <text class="tx-amount" :class="t.amount >= 0 ? 'in' : 'out'">{{ t.amount >= 0 ? '+' : '' }}¥ {{ formatMoney(t.amount) }}</text>
+            <text class="tx-type">{{ typeLabel(t.type) }}<text v-if="t.bizType" class="tx-biz"> · {{ t.bizType }}</text></text>
+            <text class="tx-amount num" :class="t.amount >= 0 ? 'in' : 'out'">{{ t.amount >= 0 ? '+' : '' }}¥ {{ formatMoney(t.amount) }}</text>
           </view>
           <view class="tx-bottom">
             <text class="tx-desc">{{ t.description || '—' }}</text>
-            <text class="tx-time">{{ formatTime(t.occurredAt) }}</text>
+            <text class="tx-time">{{ formatTime(t.transactionTime || t.occurredAt) }}</text>
           </view>
         </view>
       </view>
 
-      <view v-if="loadingMore" class="loading-hint">加载中...</view>
-      <view v-if="noMore && list.length > 0" class="end-hint">— 已到底 —</view>
+      <view v-if="loadingMore" class="hint">加载中...</view>
+      <view v-if="noMore && list.length > 0" class="hint">— 已到底 —</view>
+      <view style="height: 40rpx"></view>
     </scroll-view>
   </view>
 </template>
@@ -118,51 +117,38 @@ function formatTime(s: string) {
   return s.replace('T', ' ').slice(0, 16)
 }
 
-function typeLabel(t: string) {
-  return { INCOME: '收入', EXPENSE: '支出', REFUND: '退款', WITHDRAW: '提现', ADJUST: '调整' }[t] || t
+function typeLabel(t?: string) {
+  if (!t || t === 'UNKNOWN') return '交易'
+  const m: Record<string, string> = { INCOME: '收入', EXPENSE: '支出', TRANSFER: '转账', REFUND: '退款', WITHDRAW: '提现', ADJUST: '调整' }
+  return m[t] || t
 }
 
 function goBack() { uni.navigateBack() }
 </script>
 
 <style scoped lang="scss">
-.page-wallet { min-height: 100vh; background: #f5f5f7; display: flex; flex-direction: column; }
-.nav-bar { display: flex; align-items: center; justify-content: space-between; height: 88rpx; padding: 0 24rpx; background: rgba(255,255,255,.92); backdrop-filter: blur(20rpx); border-bottom: 1rpx solid #e5e7eb; flex-shrink: 0; }
-.nav-back { display: flex; align-items: center; gap: 8rpx; font-size: 28rpx; color: #4f46e5; font-weight: 600; }
-.nav-arrow { font-size: 36rpx; font-weight: 300; }
-.nav-title { font-size: 32rpx; font-weight: 700; color: #111827; }
-.nav-action { font-size: 36rpx; color: #4f46e5; }
-
-.content-area { flex: 1; padding: 20rpx 24rpx; }
-
-.overview-card { background: linear-gradient(135deg, #4f46e5, #7c3aed); border-radius: 28rpx; padding: 40rpx 32rpx; margin-bottom: 24rpx; box-shadow: 0 8rpx 24rpx rgba(79,70,229,.25); }
-.ov-label { font-size: 24rpx; color: rgba(255,255,255,.8); }
-.ov-amount { font-size: 64rpx; font-weight: 700; color: #fff; margin: 8rpx 0 20rpx; }
-.ov-row { display: flex; gap: 40rpx; }
-.ov-cell { display: flex; flex-direction: column; gap: 6rpx; }
-.ov-cell-label { font-size: 22rpx; color: rgba(255,255,255,.7); }
-.ov-cell-value { font-size: 30rpx; font-weight: 600; color: #fff; }
-.ov-sync { font-size: 20rpx; color: rgba(255,255,255,.6); margin-top: 20rpx; }
-
-.section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 24rpx 4rpx 16rpx; }
-.sh-title { font-size: 28rpx; font-weight: 700; color: #111827; }
-.sh-sub { font-size: 22rpx; color: #9ca3af; }
-
-.loading-hint, .end-hint { text-align: center; font-size: 22rpx; color: #9ca3af; padding: 30rpx 0; }
-.empty-hint { display: flex; flex-direction: column; align-items: center; padding: 80rpx 0; gap: 20rpx; font-size: 24rpx; color: #9ca3af; }
-.empty-emoji { font-size: 80rpx; }
-
-.tx-card { display: flex; align-items: center; gap: 20rpx; background: #fff; border-radius: 20rpx; padding: 24rpx; margin-bottom: 16rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.03); }
-.tx-icon { width: 64rpx; height: 64rpx; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 32rpx; color: #fff; flex-shrink: 0; }
-.tx-icon.in { background: linear-gradient(135deg, #10b981, #22c55e); }
-.tx-icon.out { background: linear-gradient(135deg, #ef4444, #f97316); }
+.pg { min-height: 100vh; background: $canvas-soft; }
+.ph-back { display: flex; align-items: center; gap: 6rpx; font-size: 28rpx; color: $primary; font-weight: 600; }
+.ph-arrow { font-size: 36rpx; font-weight: 300; }
+.ph-refresh { font-size: 34rpx; color: $primary; width: 60rpx; text-align: right; }
+.ov-label { font-size: 24rpx; color: $ink-3; }
+.ov-amount { font-size: 56rpx; font-weight: 700; color: $ink; margin: 8rpx 0 20rpx; }
+.ov-row { display: flex; gap: 16rpx; }
+.ov-cell { flex: 1; background: $canvas-soft; border: 1rpx solid $hairline; border-radius: $r-sm; padding: 16rpx; }
+.ov-cell-label { font-size: 20rpx; color: $ink-3; display: block; margin-bottom: 4rpx; }
+.ov-cell-value { font-size: 28rpx; font-weight: 700; color: $ink; }
+.ov-sync { font-size: 20rpx; color: $ink-4; margin-top: 16rpx; }
+.tx-card { display: flex; align-items: center; gap: 16rpx; padding: $s-lg; }
+.tx-icon { width: 64rpx; height: 64rpx; border-radius: $r-md; display: flex; align-items: center; justify-content: center; font-size: 32rpx; flex-shrink: 0; }
+.tx-icon.in { background: $success-tint; color: $success; }
+.tx-icon.out { background: $danger-tint; color: $danger; }
 .tx-info { flex: 1; min-width: 0; }
-.tx-top { display: flex; align-items: center; justify-content: space-between; }
-.tx-type { font-size: 28rpx; font-weight: 600; color: #111827; }
-.tx-amount { font-size: 28rpx; font-weight: 700; }
-.tx-amount.in { color: #10b981; }
-.tx-amount.out { color: #ef4444; }
-.tx-bottom { display: flex; align-items: center; justify-content: space-between; margin-top: 8rpx; }
-.tx-desc { font-size: 22rpx; color: #6b7280; max-width: 380rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tx-time { font-size: 20rpx; color: #9ca3af; }
+.tx-top { display: flex; justify-content: space-between; align-items: center; }
+.tx-type { font-size: 24rpx; color: $ink-2; font-weight: 600; }
+.tx-amount { font-size: 30rpx; font-weight: 700; }
+.tx-amount.in { color: $success; }
+.tx-amount.out { color: $ink; }
+.tx-bottom { display: flex; justify-content: space-between; margin-top: 6rpx; }
+.tx-desc { font-size: 22rpx; color: $ink-3; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tx-time { font-size: 20rpx; color: $ink-4; margin-left: 12rpx; }
 </style>

@@ -169,6 +169,34 @@
         }
       ]
     },
+{
+      "root": "packages/agents",
+      "pages": [
+        {
+          "path": "index/index",
+          "style": {
+            "navigationStyle": "custom"
+          }
+        },
+        {
+          "path": "edit/index",
+          "style": {
+            "navigationStyle": "custom"
+          }
+        }
+      ]
+    },
+    {
+      "root": "packages/ship",
+      "pages": [
+        {
+          "path": "index/index",
+          "style": {
+            "navigationStyle": "custom"
+          }
+        }
+      ]
+    },
     {
       "root": "packages/ai",
       "pages": [
@@ -384,11 +412,13 @@
   "globalStyle": {
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "AI鱼多宝",
-    "navigationBarBackgroundColor": "#F8F8F9",
-    "backgroundColor": "#F5F5F7"
+    "navigationBarBackgroundColor": "#ffffff",
+    "backgroundColor": "#f5f6fa",
+    "backgroundColorTop": "#f5f6fa",
+    "backgroundColorBottom": "#f5f6fa"
   },
   "tabBar": {
-    "color": "#999999",
+    "color": "#9ca3af",
     "selectedColor": "#4f46e5",
     "borderStyle": "white",
     "backgroundColor": "#ffffff",

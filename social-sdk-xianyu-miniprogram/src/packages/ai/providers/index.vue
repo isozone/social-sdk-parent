@@ -1,32 +1,33 @@
 <template>
-  <view class="page-providers">
-    <view class="nav-bar">
-      <view class="nav-back" @click="goBack"><text class="nav-arrow">‹</text><text>返回</text></view>
-      <text class="nav-title">AI 厂商</text>
-      <text class="nav-action" @click="reload">⟳</text>
+  <view class="pg page-providers">
+    <view class="pg-header">
+      <view class="ph-back" @click="goBack"><text class="ph-arrow">‹</text><text>返回</text></view>
+      <view class="ph-title-wrap"><text class="ph-title">AI 厂商</text></view>
+      <text class="sec-action" @click="reload">⟳</text>
     </view>
-    <scroll-view scroll-y class="content-area">
-      <view v-if="loading" class="loading-hint">加载中...</view>
-      <view v-if="!loading && list.length === 0" class="empty-hint">
-        <text class="empty-emoji">🤖</text><text>暂未配置任何 AI 厂商</text>
+    <view class="pg-body">
+      <view v-if="loading" class="hint">加载中...</view>
+      <view v-if="!loading && list.length === 0" class="empty">
+        <text class="empty-ico">🤖</text>
+        <text class="empty-txt">暂未配置任何 AI 厂商</text>
       </view>
-      <view class="provider-card" v-for="p in list" :key="p.id || p.name" @click="expand(p)">
+      <view class="card-g provider-card" v-for="p in list" :key="p.id" @click="expand(p)">
         <view class="pc-head">
-          <view class="pc-logo" :style="{ background: logoGradient(p.name) }">{{ (p.name || '?')[0] }}</view>
+          <view class="pc-logo">{{ (p.name || '?')[0] }}</view>
           <view class="pc-info">
             <view class="pc-name">{{ p.name }}</view>
-            <view class="pc-sub">{{ p.models?.length || 0 }} 个模型 · {{ p.enabled ? '已启用' : '停用' }}</view>
+            <view class="pc-sub"><text class="num">{{ p.models?.length || 0 }}</text> 个模型 · {{ p.enabled ? '已启用' : '停用' }}</view>
           </view>
-          <view class="pc-status" :class="{ on: p.enabled }">{{ p.enabled ? '●' : '○' }}</view>
+          <text class="pc-status" :class="{ on: p.enabled }">{{ p.enabled ? '●' : '○' }}</text>
         </view>
         <view class="pc-models" v-if="p.expanded && p.models?.length">
-          <view class="model-chip" v-for="m in p.models" :key="m.id || m.name" :class="{ default: m.default }">
-            <text class="mc-name">{{ m.name }}</text>
-            <text class="mc-tag" v-if="m.default">默认</text>
+          <view class="model-chip" v-for="m in p.models" :key="m.id" :class="{ default: m.defaultModel === 1 }">
+            <text class="mc-name">{{ m.displayName || m.modelName }}</text>
+            <text class="mc-tag" v-if="m.defaultModel === 1">默认</text>
           </view>
         </view>
       </view>
-    </scroll-view>
+    </view>
   </view>
 </template>
 
@@ -42,8 +43,16 @@ onMounted(() => reload())
 async function reload() {
   loading.value = true
   try {
-    const res = await getProviders()
-    list.value = (res || []).map((p: any) => ({ ...p, expanded: false, models: [] }))
+    const res: any = await getProviders()
+    const records = res?.data?.records || res?.records || []
+    list.value = records.map((p: any) => ({ ...p, expanded: false, models: [] as any[] }))
+    // 预加载每个厂商的模型，保证列表上的模型数量准确
+    await Promise.all(list.value.map(async (p: any) => {
+      try {
+        const mr: any = await getModels(p.id)
+        p.models = mr?.data || (Array.isArray(mr) ? mr : [])
+      } catch {}
+    }))
   } catch (e: any) { uni.showToast({ title: e?.message || '加载失败', icon: 'none' }) }
   finally { loading.value = false }
 }
@@ -51,44 +60,32 @@ async function reload() {
 async function expand(p: any) {
   if (p.expanded) { p.expanded = false; return }
   if (!p.models?.length) {
-    try { p.models = await getModels(p.name) } catch {}
+    try {
+      const res: any = await getModels(p.id)
+      p.models = res?.data || (Array.isArray(res) ? res : [])
+    } catch {}
   }
   p.expanded = true
 }
 
-function logoGradient(name: string) {
-  const palettes: Record<string, string> = {
-    OpenAI: 'linear-gradient(135deg,#10a37f,#1abc9c)',
-    DeepSeek: 'linear-gradient(135deg,#4f46e5,#7c3aed)',
-    Qwen: 'linear-gradient(135deg,#6366f1,#a855f7)',
-    Moonshot: 'linear-gradient(135deg,#f97316,#ef4444)',
-  }
-  return palettes[name] || 'linear-gradient(135deg,#4f46e5,#7c3aed)'
-}
 function goBack() { uni.navigateBack() }
 </script>
 
 <style scoped lang="scss">
-.page-providers { min-height: 100vh; background: #f5f5f7; display: flex; flex-direction: column; }
-.nav-bar { display: flex; align-items: center; justify-content: space-between; height: 88rpx; padding: 0 24rpx; background: rgba(255,255,255,.92); border-bottom: 1rpx solid #e5e7eb; flex-shrink: 0; }
-.nav-back { display: flex; align-items: center; gap: 8rpx; font-size: 28rpx; color: #4f46e5; font-weight: 600; }
-.nav-arrow { font-size: 36rpx; font-weight: 300; }
-.nav-title { font-size: 32rpx; font-weight: 700; color: #111827; }
-.nav-action { font-size: 36rpx; color: #4f46e5; }
-.content-area { flex: 1; padding: 20rpx 24rpx; }
-.loading-hint { text-align: center; font-size: 22rpx; color: #9ca3af; padding: 60rpx 0; }
-.empty-hint { display: flex; flex-direction: column; align-items: center; padding: 80rpx 0; gap: 20rpx; font-size: 24rpx; color: #9ca3af; }
-.empty-emoji { font-size: 80rpx; }
-.provider-card { background: #fff; border-radius: 20rpx; padding: 24rpx; margin-bottom: 16rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.03); }
+.page-providers { min-height: 100vh; background: $canvas-soft; }
+.ph-back { display: flex; align-items: center; gap: 8rpx; font-size: 28rpx; color: $primary; font-weight: 600; }
+.ph-arrow { font-size: 36rpx; font-weight: 300; }
+.ph-title-wrap { flex: 1; }
+.provider-card { padding: $s-lg; }
 .pc-head { display: flex; align-items: center; gap: 20rpx; }
-.pc-logo { width: 72rpx; height: 72rpx; border-radius: 20rpx; display: flex; align-items: center; justify-content: center; font-size: 32rpx; color: #fff; font-weight: 700; flex-shrink: 0; }
+.pc-logo { width: 72rpx; height: 72rpx; border-radius: $r-md; display: flex; align-items: center; justify-content: center; font-size: 32rpx; color: $primary; font-weight: 700; flex-shrink: 0; background: $primary-tint; }
 .pc-info { flex: 1; }
-.pc-name { font-size: 30rpx; font-weight: 700; color: #111827; }
-.pc-sub { font-size: 22rpx; color: #6b7280; margin-top: 6rpx; }
-.pc-status { font-size: 32rpx; color: #d1d5db; }
-.pc-status.on { color: #10b981; }
-.pc-models { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 20rpx; padding-top: 20rpx; border-top: 1rpx solid #f3f4f6; }
-.model-chip { display: flex; align-items: center; gap: 8rpx; padding: 12rpx 24rpx; border-radius: 16rpx; background: #f3f4f6; font-size: 24rpx; color: #6b7280; }
-.model-chip.default { background: rgba(79,70,229,.1); color: #4f46e5; font-weight: 600; }
-.mc-tag { font-size: 18rpx; background: #4f46e5; color: #fff; padding: 2rpx 10rpx; border-radius: 8rpx; }
+.pc-name { font-size: 30rpx; font-weight: 700; color: $ink; }
+.pc-sub { font-size: 22rpx; color: $ink-3; margin-top: 6rpx; }
+.pc-status { font-size: 32rpx; color: $ink-4; }
+.pc-status.on { color: $success; }
+.pc-models { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: $s-lg; padding-top: $s-lg; border-top: 1rpx solid $hairline; }
+.model-chip { display: flex; align-items: center; gap: 8rpx; padding: 12rpx 24rpx; border-radius: $r-md; background: $canvas-soft; font-size: 24rpx; color: $ink-3; }
+.model-chip.default { background: $primary-tint; color: $primary; font-weight: 600; }
+.mc-tag { font-size: 18rpx; background: $primary; color: $on-primary; padding: 2rpx 10rpx; border-radius: 8rpx; }
 </style>

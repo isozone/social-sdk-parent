@@ -1,36 +1,45 @@
 <template>
-  <view class="page">
-    <view class="nav">
-      <text class="nav-back" @tap="back">‹</text>
-      <text class="nav-title">商品擦亮</text>
-      <text class="nav-refresh" @tap="reload">⟳</text>
+  <view class="pg">
+    <view class="pg-header">
+      <text class="ph-back" @tap="back">‹</text>
+      <text class="ph-title">商品擦亮</text>
+      <text class="ph-refresh" @tap="reload">⟳</text>
     </view>
 
-    <view class="hero">
-      <view class="hero-main">
-        <text class="hero-t">定时擦亮批次</text>
-        <text class="hero-d">批量将账号下商品置为「刚刚擦亮」状态,提升曝光。</text>
+    <view class="pg-body">
+      <view class="card-g hero">
+        <view class="hero-main">
+          <text class="hero-t">定时擦亮批次</text>
+          <text class="hero-d">批量将账号下商品置为「刚刚擦亮」状态，提升曝光。</text>
+        </view>
+        <button class="hero-btn" :loading="running" @tap="run">立即执行</button>
       </view>
-      <button class="hero-btn" :loading="running" @tap="run">立即执行</button>
-    </view>
 
-    <view class="section-h">执行日志</view>
+      <view class="sec"><text class="sec-title">执行日志</text></view>
 
-    <view v-for="l in logs" :key="l.id" class="log">
-      <view class="log-top">
-        <text class="log-name">批次 #{{ l.id }}</text>
-        <text :class="['log-tag', statusClass(l.status || l.result)]">{{ statusLabel(l.status || l.result) }}</text>
+      <view v-for="l in logs" :key="l.id" class="card-g log">
+        <view class="log-top">
+          <text class="log-name">批次 <text class="num">#{{ l.id }}</text></text>
+          <text :class="['pill', 'log-' + statusClass(l.status || l.result)]">{{ statusLabel(l.status || l.result) }}</text>
+        </view>
+        <text class="log-msg" v-if="l.message || l.errorMsg">{{ l.message || l.errorMsg }}</text>
+        <text class="log-time num">{{ fmtT(l.startedAt || l.createdAt) }}</text>
       </view>
-      <text class="log-msg" v-if="l.message || l.errorMsg">{{ l.message || l.errorMsg }}</text>
-      <text class="log-time">{{ l.startedAt || l.createdAt || '' }}</text>
+      <view v-if="!logs.length" class="empty">
+        <text class="empty-ico">✨</text>
+        <text class="empty-txt">{{ loading ? '加载中…' : '暂无擦亮日志' }}</text>
+      </view>
+      <view style="height: 40rpx"></view>
     </view>
-    <view v-if="!logs.length" class="empty">{{ loading ? '加载中…' : '暂无擦亮日志' }}</view>
   </view>
 </template>
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import { runPolish, getPolishLogs } from '@/api/polish'
+import { formatDateTime } from '@/utils/time'
+
+function fmtT(t?: string | null) { return t ? formatDateTime(t) : '' }
 
 const logs = ref<any[]>([])
 const loading = ref(false)
@@ -75,25 +84,22 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/pr
 onMounted(reload)
 </script>
 
-<style scoped>
-.page { min-height: 100vh; background: var(--bg-canvas, #f5f6f8); }
-.nav { height: 88rpx; background: var(--bg-surface-1, #fff); display: flex; align-items: center; justify-content: space-between; padding: 0 24rpx; position: sticky; top: 0; z-index: 5; }
-.nav-back { font-size: 48rpx; color: var(--el-text-color-secondary, #909399); width: 60rpx; }
-.nav-title { font-size: 32rpx; font-weight: 700; flex: 1; text-align: center; }
-.nav-refresh { font-size: 34rpx; color: var(--color-primary, #1890ff); width: 60rpx; text-align: right; }
-.hero { margin: 24rpx 20rpx 0; padding: 32rpx; border-radius: 24rpx; background: linear-gradient(135deg, #4f46e5, #7c3aed); color: #fff; display: flex; justify-content: space-between; align-items: center; gap: 20rpx; }
+<style scoped lang="scss">
+.pg { min-height: 100vh; background: $canvas-soft; }
+.ph-back { font-size: 40rpx; color: $primary; width: 60rpx; }
+.ph-title { font-size: 32rpx; font-weight: 700; color: $ink; flex: 1; text-align: center; }
+.ph-refresh { font-size: 34rpx; color: $primary; width: 60rpx; text-align: right; }
+.hero { padding: 32rpx; display: flex; justify-content: space-between; align-items: center; gap: 20rpx; }
 .hero-main { flex: 1; display: flex; flex-direction: column; gap: 10rpx; }
-.hero-t { font-size: 32rpx; font-weight: 800; }
-.hero-d { font-size: 23rpx; opacity: .9; line-height: 1.6; }
-.hero-btn { background: #fff; color: #4f46e5; border-radius: 32rpx; font-size: 26rpx; font-weight: 600; margin: 0; padding: 0 28rpx; flex-shrink: 0; }
-.section-h { font-size: 26rpx; font-weight: 600; color: var(--text-2, #555); padding: 28rpx 24rpx 12rpx; }
-.log { background: var(--bg-surface-1, #fff); border-radius: 16rpx; padding: 24rpx; margin: 0 20rpx 16rpx; display: flex; flex-direction: column; gap: 8rpx; border: 1rpx solid var(--border-hairline, #f0f0f0); }
+.hero-t { font-size: 32rpx; font-weight: 800; color: $ink; }
+.hero-d { font-size: 23rpx; color: $ink-3; line-height: 1.6; }
+.hero-btn { background: $primary; color: $on-primary; border-radius: $r-pill; font-size: 26rpx; font-weight: 600; margin: 0; padding: 0 28rpx; flex-shrink: 0; }
+.log { padding: 24rpx; margin: 0 0 16rpx; display: flex; flex-direction: column; gap: 8rpx; }
 .log-top { display: flex; justify-content: space-between; align-items: center; }
-.log-name { font-weight: 700; color: var(--text-1, #222); font-size: 27rpx; }
-.log-tag { font-size: 21rpx; padding: 4rpx 14rpx; border-radius: 999rpx; background: var(--bg-surface-2, #f2f3f5); color: var(--el-text-color-secondary, #909399); }
-.log-tag.ok { background: #e8f8ee; color: #16a34a; }
-.log-tag.fail { background: #fdeaea; color: #dc2626; }
-.log-msg { font-size: 24rpx; color: var(--text-2, #666); line-height: 1.5; word-break: break-all; }
-.log-time { font-size: 22rpx; color: var(--el-text-color-placeholder, #bbb); }
-.empty { text-align: center; color: var(--el-text-color-placeholder, #bbb); font-size: 26rpx; padding: 60rpx 0; }
+.log-name { font-weight: 700; color: $ink; font-size: 27rpx; }
+.log-msg { font-size: 24rpx; color: $ink-3; line-height: 1.5; word-break: break-all; }
+.log-time { font-size: 22rpx; color: $ink-4; }
+.pill.log- { background: $canvas-soft; color: $ink-3; }
+.pill.log-ok { background: $success-tint; color: $success; }
+.pill.log-fail { background: $danger-tint; color: $danger; }
 </style>

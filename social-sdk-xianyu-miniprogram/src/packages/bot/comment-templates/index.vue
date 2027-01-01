@@ -1,40 +1,42 @@
 <template>
-  <view class="page">
-    <view class="nav">
-      <text class="nav-back" @tap="back">‹</text>
-      <text class="nav-title">评价模板</text>
-      <text class="nav-add" @tap="openForm(null)">＋ 新增</text>
+  <view class="pg page">
+    <view class="pg-header">
+      <text class="ph-back" @tap="back">‹</text>
+      <view class="ph-title-wrap"><text class="ph-title">评价模板</text></view>
+      <button class="btn-primary btn-sm" size="mini" @tap="openForm(null)">＋ 新增</button>
     </view>
-    <view class="bar"><button class="btn" size="mini" :loading="loading" @tap="reload">刷新</button></view>
-    <view class="tip">用于订单评价时随机抽取回复，按分类 + 账号匹配，priority 越高越优先。</view>
+    <view class="pg-body">
+      <button class="btn-ghost" size="mini" :loading="loading" @tap="reload">刷新</button>
+      <view class="tip">用于订单评价时随机抽取回复，按分类 + 账号匹配，priority 越高越优先。</view>
 
-    <view v-for="t in rows" :key="t.id" class="card">
-      <view class="row"><text class="k">#{{ t.id }}</text>
-        <text :class="['v', t.enabled ? 'ok' : '']">{{ t.enabled ? '已启用' : '已停用' }}</text></view>
-      <view class="row"><text class="k">名称</text><text class="v">{{ t.name || t.title || '-' }}</text></view>
-      <view class="row"><text class="k">分类</text><text class="v">{{ t.category || 'POSITIVE' }}</text></view>
-      <view class="row" v-if="t.useCount"><text class="k">使用次数</text><text class="v">{{ t.useCount }}</text></view>
-      <view class="row" v-if="t.priority != null"><text class="k">优先级</text><text class="v">P{{ t.priority }}</text></view>
-      <view class="content">{{ t.content || t.template || '-' }}</view>
-      <view class="btns">
-        <button class="btn" size="mini" @tap="toggle(t)">{{ t.enabled ? '停用' : '启用' }}</button>
-        <button class="btn" size="mini" @tap="openForm(t)">编辑</button>
-        <button class="btn warn" size="mini" @tap="doDel(t)">删除</button>
-      </view>
-    </view>
-    <view v-if="!rows.length" class="empty">{{ loading ? '加载中…' : '暂无评价模板' }}</view>
-
-    <view v-if="form.open" class="mask" @tap="form.open = false">
-      <view class="sheet" @tap.stop>
-        <view class="sheet-t">{{ editId ? '编辑模板 #' + editId : '新增评价模板' }}</view>
-        <view class="fi"><text class="fk">名称</text><input class="finput" v-model="form.name" placeholder="选填" /></view>
-        <view class="fi"><text class="fk">分类</text><input class="finput" v-model="form.category" placeholder="POSITIVE / NEGATIVE" /></view>
-        <view class="fi"><text class="fk">内容</text><textarea class="ftext" v-model="form.content" placeholder="评价正文，支持变量" /></view>
-        <view class="fi"><text class="fk">优先级</text><input class="finput" type="number" v-model="form.priority" placeholder="0" /></view>
-        <view class="fi"><text class="fk">备注</text><input class="finput" v-model="form.remark" placeholder="选填" /></view>
+      <view v-for="t in rows" :key="t.id" class="card-g card">
+        <view class="row"><text class="k num">#{{ t.id }}</text>
+          <view class="pill" :class="t.enabled ? 'pill-success' : 'pill-muted'"><text>{{ t.enabled ? '已启用' : '已停用' }}</text></view></view>
+        <view class="row"><text class="k">名称</text><text class="v">{{ t.name || t.title || '-' }}</text></view>
+        <view class="row"><text class="k">分类</text><text class="v">{{ t.category || 'POSITIVE' }}</text></view>
+        <view class="row" v-if="t.useCount"><text class="k">使用次数</text><text class="v num">{{ t.useCount }}</text></view>
+        <view class="row" v-if="t.priority != null"><text class="k">优先级</text><text class="v num">P{{ t.priority }}</text></view>
+        <view class="content">{{ t.content || t.template || '-' }}</view>
         <view class="btns">
-          <button class="btn" size="mini" @tap="form.open = false">取消</button>
-          <button class="btn pri" size="mini" :loading="saving" @tap="submit">保存</button>
+          <button class="btn-ghost" size="mini" @tap="toggle(t)">{{ t.enabled ? '停用' : '启用' }}</button>
+          <button class="btn-ghost" size="mini" @tap="openForm(t)">编辑</button>
+          <button class="btn-ghost btn-danger" size="mini" @tap="doDel(t)">删除</button>
+        </view>
+      </view>
+      <view v-if="!rows.length" class="empty"><text class="empty-txt">{{ loading ? '加载中…' : '暂无评价模板' }}</text></view>
+
+      <view v-if="form.open" class="mask" @tap="form.open = false">
+        <view class="sheet" @tap.stop>
+          <view class="sheet-t">{{ editId ? '编辑模板 #' + editId : '新增评价模板' }}</view>
+          <view class="field"><text class="field-label">名称</text><input class="field-input" v-model="form.name" placeholder="选填" /></view>
+          <view class="field"><text class="field-label">分类</text><input class="field-input" v-model="form.category" placeholder="POSITIVE / NEGATIVE" /></view>
+          <view class="field"><text class="field-label">内容</text><textarea class="ftext" v-model="form.content" placeholder="评价正文，支持变量" /></view>
+          <view class="field"><text class="field-label">优先级</text><input class="field-input" type="number" v-model="form.priority" placeholder="0" /></view>
+          <view class="field"><text class="field-label">备注</text><input class="field-input" v-model="form.remark" placeholder="选填" /></view>
+          <view class="btns">
+            <button class="btn-secondary" size="mini" @tap="form.open = false">取消</button>
+            <button class="btn-primary btn-sm" size="mini" :loading="saving" @tap="submit">保存</button>
+          </view>
         </view>
       </view>
     </view>
@@ -120,30 +122,23 @@ function back() { uni.navigateBack({ fail: () => uni.switchTab({ url: '/pages/pr
 onMounted(reload)
 </script>
 
-<style scoped>
-.page { min-height: 100vh; background: var(--bg-canvas, #f5f6f8); }
-.nav { height: 88rpx; background: var(--bg-surface-1, #fff); display: flex; align-items: center; justify-content: space-between; padding: 0 24rpx; position: sticky; top: 0; z-index: 5; }
-.nav-back { font-size: 48rpx; color: var(--el-text-color-secondary, #909399); width: 60rpx; }
-.nav-title { font-size: 32rpx; font-weight: 700; flex: 1; text-align: center; }
-.nav-add { font-size: 28rpx; color: var(--color-primary, #1890ff); font-weight: 600; width: 120rpx; text-align: right; }
-.bar { display: flex; gap: 12rpx; padding: 16rpx 20rpx 0; }
-.tip { font-size: 23rpx; color: var(--el-text-color-secondary, #909399); line-height: 1.7; padding: 12rpx 20rpx; }
-.card { background: var(--bg-surface-1, #fff); border-radius: 16rpx; padding: 24rpx; margin: 0 20rpx 20rpx; border: 1rpx solid var(--border-hairline, #f0f0f0); }
+<style scoped lang="scss">
+.page { min-height: 100vh; background: $canvas-soft; }
+.ph-back { font-size: 48rpx; color: $ink-3; }
+.tip { font-size: 23rpx; color: $ink-3; line-height: 1.7; margin: $s-md 0; }
+.card { padding: $s-lg; }
 .row { display: flex; justify-content: space-between; align-items: center; padding: 6rpx 0; font-size: 27rpx; }
-.k { color: var(--el-text-color-secondary, #909399); }
-.v { color: var(--text-1, #222); word-break: break-all; }
-.v.ok { color: var(--color-success, #52c41a); }
-.content { background: var(--bg-canvas, #f8f9fa); border-radius: 10rpx; padding: 16rpx; margin-top: 12rpx; font-size: 24rpx; color: var(--text-2, #555); line-height: 1.6; word-break: break-all; }
-.btns { display: flex; flex-wrap: wrap; gap: 12rpx; align-items: center; margin-top: 16rpx; }
-.btn { background: var(--bg-surface-2, #f2f3f5); color: var(--text-1, #333); border-radius: 10rpx; font-size: 25rpx; margin: 0; }
-.btn.pri { background: var(--color-primary, #1890ff); color: #fff; }
-.btn.warn { background: var(--color-danger, #f56c6c); color: #fff; }
-.empty { text-align: center; color: var(--el-text-color-placeholder, #bbb); font-size: 26rpx; padding: 60rpx 0; }
+.k { color: $ink-3; }
+.v { color: $ink; word-break: break-all; }
+.content { background: $canvas-soft; border-radius: $r-sm; padding: 16rpx; margin-top: 12rpx; font-size: 24rpx; color: $ink-3; line-height: 1.6; word-break: break-all; }
+.btns { display: flex; flex-wrap: wrap; gap: $s-sm; align-items: center; margin-top: $s-md; }
+.btn-sm { width: auto; padding: 12rpx 28rpx; font-size: 24rpx; margin: 0; }
+.btn-ghost { margin: 0; }
+.btn-danger { color: $danger; border-color: $danger-tint; background: $danger-tint; }
+.btn-danger:active { opacity: .8; }
+.ftext { width: 100%; min-height: 80rpx; padding: $s-md; background: $canvas; border: 1rpx solid $hairline-input; border-radius: $r-md; font-size: 24rpx; color: $ink; box-sizing: border-box; }
+.empty { padding: 60rpx 0; }
 .mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-end; z-index: 20; }
-.sheet { width: 100%; background: var(--bg-surface-1, #fff); border-radius: 20rpx 20rpx 0 0; padding: 24rpx; }
-.sheet-t { font-size: 30rpx; font-weight: 600; color: var(--text-1, #222); margin-bottom: 12rpx; }
-.fi { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 0; border-bottom: 1rpx solid var(--border-hairline, #f2f2f2); font-size: 27rpx; }
-.fk { color: var(--text-1, #333); font-size: 26rpx; }
-.finput { flex: 1; text-align: right; font-size: 26rpx; color: var(--text-1, #222); }
-.ftext { flex: 1; text-align: right; font-size: 24rpx; color: var(--text-1, #222); min-height: 80rpx; padding: 8rpx 0; }
+.sheet { width: 100%; background: $canvas; border-radius: $r-xl $r-xl 0 0; padding: $s-lg; }
+.sheet-t { font-size: 30rpx; font-weight: 600; color: $ink; margin-bottom: $s-sm; }
 </style>

@@ -1,16 +1,21 @@
 import { api } from './request'
 import type { PageResponse } from '@/types/common'
 
+// 对齐后端 BuyerController → BuyerProfile 真实字段
 export interface BuyerItem {
   id?: number | string
   buyerId?: string
-  buyerName?: string
+  nickname?: string
   avatar?: string
-  orderCount?: number
-  totalAmount?: number
+  totalSessions?: number
+  totalMessages?: number
+  totalOrders?: number
+  totalSpent?: number
+  bargainCount?: number
+  avgResponseSeconds?: number
+  credibilityScore?: number
   tags?: string
   notes?: string
-  credibilityScore?: number
   lastContactAt?: string
 }
 

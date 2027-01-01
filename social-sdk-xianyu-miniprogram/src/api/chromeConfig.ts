@@ -1,5 +1,11 @@
 import { api } from './request'
 
+// 后端真实端点：ChromeConfigController /api/chrome-config + @GetMapping("")（GET /api/chrome-config）
+// 返回当前已保存的 Chrome 配置（executablePath / headless / port 区间等）
+export function getConfig() {
+  return api.get('/api/mini/chrome-config')
+}
+
 // 后端真实端点：ChromeConfigController /api/chrome-config + @GetMapping("/detect")
 export function detect() {
   return api.get('/api/mini/chrome-config/detect')

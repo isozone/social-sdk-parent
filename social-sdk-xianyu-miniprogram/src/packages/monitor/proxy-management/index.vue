@@ -1,48 +1,57 @@
 <template>
-  <view class="page">
+  <view class="pg">
+    <view class="pg-header">
+      <text class="ph-title">代理管理</text>
+    </view>
+
     <view class="seg">
       <view v-for="t in TABS" :key="t.k" :class="['seg-i', cur === t.k ? 'on' : '']" @tap="switchTab(t.k)">{{ t.n }}</view>
     </view>
 
     <!-- 状态 -->
-    <view v-if="cur === 'status'" class="body">
-      <view class="grid">
-        <view class="cell"><text class="cv">{{ st.metrics?.bindings ?? 0 }}</text><text class="ck">绑定账号</text></view>
-        <view class="cell"><text class="cv">{{ st.metrics?.providers ?? cfgs.length }}</text><text class="ck">已配厂商</text></view>
-        <view class="cell"><text class="cv">{{ st.metrics?.alive ?? '-' }}</text><text class="ck">可用代理</text></view>
-        <view class="cell"><text class="cv">{{ st.metrics?.poolSize ?? '-' }}</text><text class="ck">池内数量</text></view>
+    <view v-if="cur === 'status'" class="pg-body">
+      <view class="card-g grid">
+        <view class="cell"><text class="cv num">{{ st.metrics?.bindings ?? 0 }}</text><text class="ck">绑定账号</text></view>
+        <view class="cell"><text class="cv num">{{ st.metrics?.registeredProviders ?? cfgs.length }}</text><text class="ck">已配厂商</text></view>
+        <view class="cell"><text class="cv num">{{ st.metrics?.activeLeases ?? '-' }}</text><text class="ck">活跃租约</text></view>
+        <view class="cell"><text class="cv num">{{ st.metrics?.successRate ?? '-' }}</text><text class="ck">获取成功率</text></view>
+        <view class="cell"><text class="cv num">{{ st.metrics?.coolingDown ?? 0 }}</text><text class="ck">冷却中</text></view>
+        <view class="cell"><text class="cv num">{{ st.metrics?.totalAcquire ?? 0 }}</text><text class="ck">累计获取</text></view>
       </view>
       <view class="btns">
-        <button class="btn" size="mini" :loading="busy" @tap="loadAll">刷新</button>
-        <button class="btn" size="mini" :loading="busy" @tap="doHealth">健康检查</button>
-        <button class="btn pri" size="mini" :loading="busy" @tap="doReload">重载配置</button>
+        <button class="btn-ghost" :loading="busy" @tap="loadAll">刷新</button>
+        <button class="btn-ghost" :loading="busy" @tap="doHealth">健康检查</button>
+        <button class="btn-primary" :loading="busy" @tap="doReload">重载配置</button>
       </view>
-      <view class="card">
-        <view class="row" v-for="(v, k) in stSummary" :key="k"><text class="k">{{ k }}</text><text class="v">{{ v }}</text></view>
+      <view class="card-g">
+        <view class="kv" v-for="item in stSummary" :key="item.k"><text class="k">{{ item.k }}</text><text class="v">{{ item.v }}</text></view>
         <view v-if="!stSummary.length" class="tip">后端未返回可展示的状态字段</view>
       </view>
     </view>
 
-    <!-- 厂商配置：字段按后端实际返回的 key 动态渲染，不复制 PC 的硬编码清单 -->
-    <view v-if="cur === 'provider'" class="body">
+    <!-- 厂商配置 -->
+    <view v-if="cur === 'provider'" class="pg-body">
       <view class="btns">
-        <picker :range="PROVIDERS" @change="onPick"><button class="btn pri" size="mini">+ 配置厂商</button></picker>
-        <button class="btn" size="mini" @tap="loadAll">刷新</button>
+        <picker :range="PROVIDERS" @change="onPick"><button class="btn-primary">+ 配置厂商</button></picker>
+        <button class="btn-ghost" @tap="loadAll">刷新</button>
       </view>
       <view class="tip">可选厂商：{{ PROVIDERS.join(' / ') }}。字段名与后端保持一致；新增厂商请确认其字段后再填。</view>
 
-      <view v-for="c in cfgs" :key="c.providerType" class="card">
-        <view class="row"><text class="k">{{ c.providerType }}</text><text class="v">{{ Object.keys(c.config || {}).length }} 个字段</text></view>
+      <view v-for="c in cfgs" :key="c.providerType" class="card-g">
+        <view class="row"><text class="k">{{ c.providerType }}</text><text class="v num">{{ Object.keys(c.config || {}).length }} 个字段</text></view>
         <view class="fi" v-for="(v, k) in c.config" :key="k">
           <text class="fk">{{ k }}</text>
           <input class="finput" :password="isSecret(String(k))" :value="String(v ?? '')" @input="(e:any) => (c.config[k] = e.detail.value)" />
         </view>
         <view class="btns">
-          <button class="btn pri" size="mini" :loading="busy" @tap="save(c)">保存</button>
-          <button class="btn warn" size="mini" @tap="del(c)">删除</button>
+          <button class="btn-primary" :loading="busy" @tap="save(c)">保存</button>
+          <button class="btn-danger" @tap="del(c)">删除</button>
         </view>
       </view>
-      <view v-if="!cfgs.length" class="empty">暂无厂商配置</view>
+      <view v-if="!cfgs.length" class="empty">
+        <text class="empty-ico">🏷️</text>
+        <text class="empty-txt">暂无厂商配置</text>
+      </view>
 
       <view v-if="addOpen" class="mask" @tap="addOpen = false">
         <view class="sheet" @tap.stop>
@@ -53,23 +62,27 @@
             <text class="del" @tap="newRows.splice(i, 1)">✕</text>
           </view>
           <view class="btns">
-            <button class="btn" size="mini" @tap="newRows.push({ k: '', v: '' })">加一行</button>
-            <button class="btn" size="mini" @tap="addOpen = false">取消</button>
-            <button class="btn pri" size="mini" :loading="busy" @tap="createProvider">保存</button>
+            <button class="btn-ghost" @tap="newRows.push({ k: '', v: '' })">加一行</button>
+            <button class="btn-ghost" @tap="addOpen = false">取消</button>
+            <button class="btn-primary" :loading="busy" @tap="createProvider">保存</button>
           </view>
         </view>
       </view>
     </view>
 
     <!-- 账号绑定 -->
-    <view v-if="cur === 'bind'" class="body">
-      <view class="tip">共 {{ bindingList.length }} 个绑定。解绑只影响代理归属，不删除代理配置。</view>
-      <view v-for="b in bindingList" :key="b.id" class="card">
-        <view class="row"><text class="k">账号 #{{ b.id }}</text><text class="v ok">{{ b.provider || '-' }}</text></view>
+    <view v-if="cur === 'bind'" class="pg-body">
+      <view class="tip">共 {{ bindingCount }} 个账号绑定了代理。解绑只影响代理归属，不删除代理配置；后端暂无绑定明细端点，无法在此列出具体的账号ID与所属厂商。</view>
+      <view v-for="b in bindingList" :key="b.id" class="card-g">
+        <view class="row"><text class="k">账号 <text class="num">#{{ b.id }}</text></text><text class="v ok">{{ b.provider || '-' }}</text></view>
         <view class="row"><text class="k">代理</text><text class="v">{{ b.proxy || b.ip || '-' }}</text></view>
-        <view class="btns"><button class="btn warn" size="mini" @tap="unbind(b)">解绑</button></view>
+        <view class="btns"><button class="btn-danger" @tap="unbind(b)">解绑</button></view>
       </view>
-      <view v-if="!bindingList.length" class="empty">暂无绑定</view>
+      <view v-if="!bindingList.length" class="empty">
+        <text class="empty-ico">🔗</text>
+        <text class="empty-txt">暂无绑定</text>
+      </view>
+      <view style="height: 40rpx"></view>
     </view>
   </view>
 </template>
@@ -91,21 +104,23 @@ const picking = ref('')
 const newRows = ref<any[]>([{ k: '', v: '' }])
 
 const stSummary = computed(() => {
-  const src = st.value && typeof st.value === 'object' ? st.value : {}
-  const out: any = {}
-  Object.keys(src).forEach((k) => {
-    const v = src[k]
-    if (v === null || v === undefined || typeof v === 'object') return
-    out[k] = String(v)
-  })
-  return out
+  const m = st.value?.metrics
+  if (!m || typeof m !== 'object') return []
+  const LABELS: Record<string, string> = {
+    registeredProviders: '已注册厂商',
+    activeLeases: '活跃租约',
+    bindings: '绑定账号数',
+    coolingDown: '冷却中',
+    totalAcquire: '累计获取次数',
+    successRate: '获取成功率',
+  }
+  return Object.keys(m).map((k) => ({ k: LABELS[k] || k, v: String(m[k]) }))
 })
 
-const bindingList = computed(() => {
-  const b = st.value?.bindings
-  if (!b || typeof b !== 'object') return []
-  return Object.keys(b).map((id) => ({ id, ...(b[id] || {}) }))
-})
+// 后端 /status 的 bindings 是数量而非明细对象，暂无独立明细端点；
+// 只能展示数量，明细需要后端补一个 /bindings 列表接口
+const bindingCount = computed(() => Number(st.value?.metrics?.bindings ?? 0) || 0)
+const bindingList = computed(() => [])
 
 function toast(t: string, icon: any = 'none') { uni.showToast({ title: t, icon }) }
 function isSecret(k: string) { return /pass|secret|token|key/i.test(k) }
@@ -114,8 +129,9 @@ async function loadAll() {
   busy.value = true
   try {
     const [s, c] = await Promise.all([getStatus(), listConfigs()])
-    st.value = (s && (s as any).data) || s || {}
-    const list = (c as any)?.data?.records || (c as any)?.data || []
+    st.value = s && typeof s === 'object' ? s : {}
+    // listConfigs 已被 request.ts 解包为数组（后端 /config 返回 data:[{...}]）
+    const list = Array.isArray(c) ? c : []
     cfgs.value = (Array.isArray(list) ? list : []).map((x: any) => ({
       providerType: x.providerType || x.provider || x.type,
       config: x.config && typeof x.config === 'object' ? x.config : {}
@@ -172,8 +188,13 @@ function unbind(b: any) {
 
 async function doHealth() {
   busy.value = true
-  try { const r: any = await healthCheck(); st.value = r?.data || r || {}; toast('检查完成', 'success') }
-  catch (e: any) { toast('检查失败：' + (e?.message || e), 'error') }
+  try {
+    const r: any = await healthCheck()
+    // 后端 /health-check 成功时 data=null，不能覆盖 st；只提示结果并刷新状态
+    if (r && typeof r === 'object' && Object.keys(r).length) st.value = r
+    toast('检查完成', 'success')
+    loadAll()
+  } catch (e: any) { toast('检查失败：' + (e?.message || e), 'error') }
   finally { busy.value = false }
 }
 
@@ -187,33 +208,35 @@ async function doReload() {
 onLoad(loadAll)
 </script>
 
-<style scoped>
-.page { min-height: 100vh; background: var(--bg-canvas, #f5f6f8); }
-.seg { display: flex; background: var(--bg-surface-1, #fff); border-bottom: 1rpx solid var(--border-hairline, #eee); position: sticky; top: 0; z-index: 5; }
-.seg-i { flex: 1; text-align: center; padding: 24rpx 0; font-size: 27rpx; color: var(--el-text-color-secondary, #909399); }
-.seg-i.on { color: var(--color-primary, #1890ff); font-weight: 600; border-bottom: 4rpx solid var(--color-primary, #1890ff); }
-.body { padding: 20rpx; }
+<style scoped lang="scss">
+.pg { min-height: 100vh; background: $canvas-soft; }
+.seg { display: flex; background: $canvas; border-bottom: 1rpx solid $hairline; position: sticky; top: 0; z-index: 5; }
+.seg-i { flex: 1; text-align: center; padding: 24rpx 0; font-size: 27rpx; color: $ink-3; }
+.seg-i.on { color: $primary; font-weight: 600; border-bottom: 4rpx solid $primary; }
 .grid { display: flex; flex-wrap: wrap; gap: 16rpx; margin-bottom: 16rpx; }
-.cell { flex: 1; min-width: 150rpx; background: var(--bg-surface-1, #fff); border-radius: 16rpx; padding: 22rpx; text-align: center; border: 1rpx solid var(--border-hairline, #f0f0f0); }
-.cv { display: block; font-size: 36rpx; font-weight: 700; color: var(--text-1, #222); }
-.ck { display: block; font-size: 23rpx; color: var(--el-text-color-secondary, #909399); margin-top: 6rpx; }
-.card { background: var(--bg-surface-1, #fff); border-radius: 16rpx; padding: 24rpx; margin-bottom: 20rpx; border: 1rpx solid var(--border-hairline, #f0f0f0); }
-.row { display: flex; justify-content: space-between; align-items: center; padding: 8rpx 0; font-size: 27rpx; }
-.k { color: var(--el-text-color-secondary, #909399); }
-.v { color: var(--text-1, #222); word-break: break-all; }
-.v.ok { color: var(--color-success, #52c41a); }
-.btns { display: flex; flex-wrap: wrap; gap: 12rpx; align-items: center; margin: 12rpx 0; }
-.btn { background: var(--bg-surface-2, #f2f3f5); color: var(--text-1, #333); border-radius: 10rpx; font-size: 25rpx; margin: 0; }
-.btn.pri { background: var(--color-primary, #1890ff); color: #fff; }
-.btn.warn { background: var(--color-danger, #f56c6c); color: #fff; }
-.tip { font-size: 23rpx; color: var(--el-text-color-secondary, #909399); line-height: 1.7; margin-bottom: 12rpx; }
-.empty { text-align: center; color: var(--el-text-color-placeholder, #bbb); font-size: 26rpx; padding: 60rpx 0; }
-.fi { display: flex; align-items: center; gap: 12rpx; padding: 14rpx 0; border-bottom: 1rpx solid var(--border-hairline, #f2f2f2); }
-.fk { width: 220rpx; font-size: 25rpx; color: var(--text-1, #333); }
-.fk2 { width: 220rpx; font-size: 25rpx; color: var(--text-1, #333); }
-.finput { flex: 1; font-size: 26rpx; color: var(--text-1, #222); }
-.del { color: var(--color-danger, #f56c6c); font-size: 26rpx; padding: 0 10rpx; }
+.cell { flex: 1; min-width: 150rpx; background: $canvas-soft; border: 1rpx solid $hairline; border-radius: $r-sm; padding: 20rpx; text-align: center; }
+.cv { display: block; font-size: 36rpx; font-weight: 700; color: $ink; }
+.ck { font-size: 22rpx; color: $ink-3; display: block; margin-top: 4rpx; }
+.tip { font-size: 22rpx; color: $ink-3; padding: 12rpx 0; }
+.card-g { position: relative; }
+.kv, .row { display: flex; justify-content: space-between; align-items: center; padding: 16rpx 0; border-bottom: 1rpx solid $hairline; }
+.kv:last-child, .row:last-child { border-bottom: none; }
+.k { font-size: 24rpx; color: $ink-3; }
+.v { font-size: 24rpx; color: $ink; }
+.v.ok { color: $success; font-weight: 600; }
+.fi { display: flex; align-items: center; gap: 12rpx; padding: 12rpx 0; border-bottom: 1rpx solid $hairline; }
+.fi:last-child { border-bottom: none; }
+.fk { font-size: 24rpx; color: $ink-2; flex: 0 0 220rpx; }
+.fk2 { flex: 0 0 220rpx; font-size: 24rpx; color: $ink; background: $canvas-soft; border: 1rpx solid $hairline; border-radius: $r-xs; padding: 10rpx 12rpx; }
+.finput { flex: 1; font-size: 24rpx; color: $ink; background: $canvas-soft; border: 1rpx solid $hairline; border-radius: $r-xs; padding: 10rpx 12rpx; }
+.del { color: $danger; font-size: 26rpx; padding: 0 10rpx; }
 .mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-end; z-index: 20; }
-.sheet { width: 100%; background: var(--bg-surface-1, #fff); border-radius: 20rpx 20rpx 0 0; padding: 24rpx; }
-.sheet-t { font-size: 30rpx; font-weight: 600; color: var(--text-1, #222); margin-bottom: 12rpx; }
+.sheet { width: 100%; background: $canvas; border-radius: 20rpx 20rpx 0 0; padding: 24rpx; }
+.sheet-t { font-size: 30rpx; font-weight: 700; color: $ink; margin-bottom: 16rpx; }
+.btns { display: flex; gap: 12rpx; margin-top: 16rpx; }
+.btns .btn-ghost { flex: 1; }
+.btns .btn-primary { flex: 1; }
+.btns .btn-danger { flex: 1; }
+.btns button { min-width: 160rpx; }
+.empty { text-align: center; padding: 60rpx 0; }
 </style>

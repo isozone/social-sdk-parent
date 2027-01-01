@@ -43,8 +43,8 @@ export const useAccountStore = defineStore('account', () => {
   async function fetchList(page = 1, size = 20) {
     loading.value = true
     try {
-      const res = await api.get<any>('/api/mini/accounts', { page, size }, false)
-      if (res.records) list.value = res.records
+      const res = await api.get<any>('/api/mini/accounts', undefined, false)
+      list.value = Array.isArray(res) ? res : (res?.records || [])
     } finally {
       loading.value = false
     }

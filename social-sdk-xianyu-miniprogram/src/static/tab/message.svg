@@ -1,4 +1,4 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="44" height="44" viewBox="0 0 44 44">
-  <rect width="44" height="44" rx="12" fill="none"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="81" height="81" viewBox="0 0 81 81"><g transform="translate(0.5,3)">
+    <path d="M20 26 H60 V48 H38 L28 58 V48 H20 Z" fill="none" stroke="#64748b" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/>
+    <line x1="28" y1="33" x2="52" y2="33" stroke="#64748b" stroke-width="3" stroke-linecap="round"/>
+    <line x1="28" y1="40" x2="46" y2="40" stroke="#64748b" stroke-width="3" stroke-linecap="round"/></g></svg>

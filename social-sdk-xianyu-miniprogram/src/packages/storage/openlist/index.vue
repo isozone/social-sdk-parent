@@ -1,77 +1,73 @@
 <template>
-  <view class="page">
-    <!-- 分段：与 PC 端「一个功能点一个 tab」保持一致 -->
+  <view class="pg">
     <view class="seg">
       <view v-for="t in TABS" :key="t.k" :class="['seg-i', cur === t.k ? 'on' : '']" @tap="switchTab(t.k)">
         {{ t.n }}
       </view>
     </view>
 
-    <!-- ========== 基础信息 ========== -->
     <view v-if="cur === 'info'" class="body">
-      <view class="card">
+      <view class="card-g">
         <view class="row">
           <text class="k">服务状态</text>
           <text :class="['v', status.running ? 'ok' : 'off']">
             {{ status.running ? '运行中' : (status.installed ? '已安装未启动' : '未安装') }}
           </text>
         </view>
-        <view class="row"><text class="k">版本</text><text class="v">{{ status.version || '-' }}</text></view>
-        <view class="row"><text class="k">端口</text><text class="v">{{ status.port || '-' }}</text></view>
+        <view class="row"><text class="k">版本</text><text class="v num">{{ status.version || '-' }}</text></view>
+        <view class="row"><text class="k">端口</text><text class="v num">{{ status.port || '-' }}</text></view>
         <view class="row"><text class="k">访问地址</text><text class="v">{{ status.url || '-' }}</text></view>
         <view class="row">
           <text class="k">管理员</text>
           <text class="v">{{ status.username || '-' }}</text>
         </view>
         <view class="btns">
-          <button class="btn" size="mini" @tap="act(start, '已启动')" v-if="!status.running">启动</button>
-          <button class="btn" size="mini" @tap="act(stop, '已停止')" v-if="status.running">停止</button>
-          <button class="btn" size="mini" @tap="act(restart, '已重启')" v-if="status.running">重启</button>
-          <button class="btn" size="mini" @tap="loadStatus">刷新</button>
+          <button class="btn-ghost" @tap="act(start, '已启动')" v-if="!status.running">启动</button>
+          <button class="btn-ghost" @tap="act(stop, '已停止')" v-if="status.running">停止</button>
+          <button class="btn-ghost" @tap="act(restart, '已重启')" v-if="status.running">重启</button>
+          <button class="btn-primary" @tap="loadStatus">刷新</button>
         </view>
       </view>
 
-      <view class="card">
+      <view class="card-g">
         <view class="card-t">初始口令</view>
         <view class="row">
           <text class="k">口令</text>
           <text class="v">{{ showPwd ? (status.initialPassword || '-') : '********' }}</text>
         </view>
         <view class="btns">
-          <button class="btn" size="mini" @tap="showPwd = !showPwd">{{ showPwd ? '隐藏' : '显示' }}</button>
-          <button class="btn" size="mini" @tap="copy(status.initialPassword)">复制</button>
+          <button class="btn-ghost" @tap="showPwd = !showPwd">{{ showPwd ? '隐藏' : '显示' }}</button>
+          <button class="btn-ghost" @tap="copy(status.initialPassword)">复制</button>
         </view>
         <view class="tip">建议改用环境变量 OPENLIST_PASSWORD 注入强口令，不要长期用默认弱口令。</view>
       </view>
     </view>
 
-    <!-- ========== 存储挂载 ========== -->
     <view v-if="cur === 'mount'" class="body">
       <view class="btns">
-        <button class="btn pri" size="mini" @tap="openAdd">新增挂载</button>
-        <button class="btn" size="mini" @tap="act(loadAllStorages, '已重载')">重载全部</button>
-        <button class="btn" size="mini" @tap="act(enableAllStorages, '已全部启用')">全部启用</button>
-        <button class="btn" size="mini" @tap="act(disableAllStorages, '已全部停用')">全部停用</button>
+        <button class="btn-primary" @tap="openAdd">新增挂载</button>
+        <button class="btn-ghost" @tap="act(loadAllStorages, '已重载')">重载全部</button>
+        <button class="btn-ghost" @tap="act(enableAllStorages, '已全部启用')">全部启用</button>
+        <button class="btn-ghost" @tap="act(disableAllStorages, '已全部停用')">全部停用</button>
       </view>
 
-      <view v-for="m in mounts" :key="m.id" class="card">
+      <view v-for="m in mounts" :key="m.id" class="card-g">
         <view class="row">
-          <text class="k">#{{ m.id }}</text>
+          <text class="k">#<text class="num">{{ m.id }}</text></text>
           <text :class="['v', isOff(m) ? 'off' : 'ok']">{{ isOff(m) ? '已停用' : '已启用' }}</text>
         </view>
         <view class="row"><text class="k">驱动</text><text class="v">{{ m.driver }}</text></view>
         <view class="row"><text class="k">挂载路径</text><text class="v">{{ m.mount_path }}</text></view>
         <view class="row" v-if="m.status"><text class="k">连通性</text><text class="v">{{ m.status }}</text></view>
         <view class="btns">
-          <button class="btn" size="mini" @tap="enterFiles(m)">进入</button>
-          <button class="btn" size="mini" @tap="toggle(m)">{{ isOff(m) ? '启用' : '停用' }}</button>
-          <button class="btn warn" size="mini" @tap="remove(m)">删除</button>
+          <button class="btn-ghost" @tap="enterFiles(m)">进入</button>
+          <button class="btn-ghost" @tap="toggle(m)">{{ isOff(m) ? '启用' : '停用' }}</button>
+          <button class="btn-danger" @tap="remove(m)">删除</button>
         </view>
       </view>
-      <view v-if="!mounts.length" class="empty">暂无挂载，点「新增挂载」</view>
+      <view v-if="!mounts.length" class="empty"><text class="empty-txt">暂无挂载，点「新增挂载」</text></view>
       <view v-if="mountTotal > mounts.length" class="more" @tap="loadMounts(true)">加载更多</view>
 
-      <!-- 新增挂载：字段来自 OpenList driver schema -->
       <view v-if="addOpen" class="mask" @tap="addOpen = false">
         <view class="sheet" @tap.stop>
           <view class="sheet-t">新增挂载</view>
@@ -97,47 +93,45 @@
             </view>
           </scroll-view>
           <view class="btns">
-            <button class="btn" size="mini" @tap="addOpen = false">取消</button>
-            <button class="btn pri" size="mini" :loading="saving" @tap="submitAdd">保存</button>
+            <button class="btn-ghost" @tap="addOpen = false">取消</button>
+            <button class="btn-primary" :loading="saving" @tap="submitAdd">保存</button>
           </view>
         </view>
       </view>
     </view>
 
-    <!-- ========== 文件管理 ========== -->
     <view v-if="cur === 'files'" class="body">
       <view class="crumb">
         <text class="crumb-i" @tap="chDir('/')">根目录</text>
         <text v-for="(p, i) in crumbs" :key="i" class="crumb-i" @tap="chDir(p.path)">/{{ p.name }}</text>
       </view>
       <view class="btns">
-        <button class="btn" size="mini" v-if="path !== '/'" @tap="upDir">上一级</button>
-        <button class="btn" size="mini" @tap="doMkdir">新建目录</button>
-        <button class="btn" size="mini" @tap="loadFiles">刷新</button>
+        <button class="btn-ghost" v-if="path !== '/'" @tap="upDir">上一级</button>
+        <button class="btn-ghost" @tap="doMkdir">新建目录</button>
+        <button class="btn-ghost" @tap="loadFiles">刷新</button>
       </view>
       <view v-for="fi in files" :key="fi.name" class="fitem" @tap="openItem(fi)">
         <text class="fn">{{ fi.is_dir ? '📁 ' : '📄 ' }}{{ fi.name }}</text>
-        <text class="fs">{{ fi.is_dir ? '' : fmtSize(fi.size) }}</text>
+        <text class="fs num">{{ fi.is_dir ? '' : fmtSize(fi.size) }}</text>
         <text v-if="!fi.is_dir" class="fdel" @tap.stop="delItem(fi)">删除</text>
       </view>
-      <view v-if="!files.length" class="empty">该目录为空</view>
+      <view v-if="!files.length" class="empty"><text class="empty-txt">该目录为空</text></view>
       <view v-if="fileTotal > files.length" class="more" @tap="loadFiles(true)">加载更多</view>
     </view>
 
-    <!-- ========== 站点设置 ========== -->
     <view v-if="cur === 'set'" class="body">
       <view class="fi">
         <text class="fk">搜索 key</text>
         <input class="finput" v-model="setSearch" placeholder="如 site_title" />
       </view>
       <view class="btns">
-        <button class="btn" size="mini" :loading="setLoading" @tap="loadSettings">刷新</button>
-        <button class="btn pri" size="mini" :disabled="!setChanged.length" :loading="setSaving" @tap="submitSettings">保存{{ setChanged.length ? '(' + setChanged.length + ')' : '' }}</button>
-        <button class="btn" size="mini" :disabled="!setChanged.length" @tap="discardSettings">放弃</button>
+        <button class="btn-ghost" :loading="setLoading" @tap="loadSettings">刷新</button>
+        <button class="btn-primary" :disabled="!setChanged.length" :loading="setSaving" @tap="submitSettings">保存{{ setChanged.length ? '(' + setChanged.length + ')' : '' }}</button>
+        <button class="btn-ghost" :disabled="!setChanged.length" @tap="discardSettings">放弃</button>
         <picker :range="groupNames" @change="onGroupPick"><view class="chip">{{ groupLabel }}</view></picker>
       </view>
-      <view class="tip">设置项、类型与 help 全部来自 OpenList 的 setting/list，共 {{ settings.length }} 项；仅提交已改动项。</view>
-      <view v-for="it in shownSettings" :key="it.key" class="card">
+      <view class="tip">设置项、类型与 help 全部来自 OpenList 的 setting/list，共 <text class="num">{{ settings.length }}</text> 项；仅提交已改动项。</view>
+      <view v-for="it in shownSettings" :key="it.key" class="card-g">
         <view class="fi">
           <text class="fk">{{ it.key }}<text v-if="setDirty[it.key]" class="req"> *</text></text>
           <switch v-if="it.type === 'bool'" :checked="String(it.value) === 'true'" @change="(e: any) => (it.value = e.detail.value ? 'true' : 'false')" />
@@ -145,24 +139,23 @@
         </view>
         <text v-if="it.help" class="help">{{ it.help }}</text>
       </view>
-      <view v-if="!shownSettings.length" class="empty">{{ setLoading ? '加载中…' : '无匹配设置项' }}</view>
+      <view v-if="!shownSettings.length" class="empty"><text class="empty-txt">{{ setLoading ? '加载中…' : '无匹配设置项' }}</text></view>
     </view>
 
-    <!-- ========== 用户管理 ========== -->
     <view v-if="cur === 'user'" class="body">
       <view class="btns">
-        <button class="btn pri" size="mini" @tap="openUserAdd">新建用户</button>
-        <button class="btn" size="mini" :loading="userLoading" @tap="loadUsers">刷新</button>
-        <text class="tip">共 {{ userTotal }} 个用户；该版本无 token 管理接口，强制下线只能改其密码。</text>
+        <button class="btn-primary" @tap="openUserAdd">新建用户</button>
+        <button class="btn-ghost" :loading="userLoading" @tap="loadUsers">刷新</button>
+        <text class="tip">共 <text class="num">{{ userTotal }}</text> 个用户；该版本无 token 管理接口，强制下线只能改其密码。</text>
       </view>
-      <view v-for="u in users" :key="u.id" class="card">
-        <view class="row"><text class="k">#{{ u.id }} {{ u.username }}</text><text :class="['v', u.disabled ? 'off' : 'ok']">{{ u.disabled ? '已禁用' : '正常' }}</text></view>
+      <view v-for="u in users" :key="u.id" class="card-g">
+        <view class="row"><text class="k">#<text class="num">{{ u.id }}</text> {{ u.username }}</text><text :class="['v', u.disabled ? 'off' : 'ok']">{{ u.disabled ? '已禁用' : '正常' }}</text></view>
         <view class="row"><text class="k">角色 / 权限</text><text class="v">{{ roleLabel(u.role) }} / {{ u.permission }}</text></view>
         <view class="row"><text class="k">根路径</text><text class="v">{{ u.base_path || '/' }}</text></view>
         <view class="btns">
-          <button class="btn" size="mini" @tap="openUserEdit(u)">编辑</button>
-          <button class="btn" size="mini" @tap="toggleUser(u)">{{ u.disabled ? '启用' : '禁用' }}</button>
-          <button class="btn warn" size="mini" @tap="removeUser(u)">删除</button>
+          <button class="btn-ghost" @tap="openUserEdit(u)">编辑</button>
+          <button class="btn-ghost" @tap="toggleUser(u)">{{ u.disabled ? '启用' : '禁用' }}</button>
+          <button class="btn-danger" @tap="removeUser(u)">删除</button>
         </view>
       </view>
       <view v-if="userTotal > users.length" class="more" @tap="loadUsers(true)">加载更多</view>
@@ -177,16 +170,15 @@
           <view class="fi"><text class="fk">根路径</text><input class="finput" v-model="userForm.basePath" placeholder="/" /></view>
           <view class="fi"><text class="fk">禁用</text><switch :checked="userForm.disabled" @change="(e: any) => (userForm.disabled = e.detail.value)" /></view>
           <view class="btns">
-            <button class="btn" size="mini" @tap="userOpen = false">取消</button>
-            <button class="btn pri" size="mini" :loading="userSaving" @tap="saveUser">保存</button>
+            <button class="btn-ghost" @tap="userOpen = false">取消</button>
+            <button class="btn-primary" :loading="userSaving" @tap="saveUser">保存</button>
           </view>
         </view>
       </view>
     </view>
 
-    <!-- ========== Token 获取 ========== -->
     <view v-if="cur === 'token'" class="body">
-      <view class="card">
+      <view class="card-g">
         <view class="card-t">OpenList Token 工具</view>
         <view class="tip">
           用于获取网盘 API 访问令牌。该站点在 Cloudflare 浏览器校验之后，小程序 web-view 需配置业务域名，
@@ -194,7 +186,7 @@
         </view>
         <view class="url">{{ TOKEN_SITE }}</view>
         <view class="btns">
-          <button class="btn pri" size="mini" @tap="copy(TOKEN_SITE)">复制地址</button>
+          <button class="btn-primary" @tap="copy(TOKEN_SITE)">复制地址</button>
         </view>
         <view class="tip">令牌等同网盘凭证：不要贴进聊天、日志或截图；怀疑泄漏先到网盘侧吊销再重新获取。</view>
       </view>
@@ -600,43 +592,40 @@ function removeUser(u: any) {
 onLoad(() => { loadStatus(); loadMounts(); loadFiles() })
 </script>
 
-<style scoped>
-.page { min-height: 100vh; background: var(--bg-canvas, #f5f6f8); padding-bottom: 40rpx; }
-.seg { display: flex; background: var(--bg-surface-1, #fff); border-bottom: 1rpx solid var(--border-hairline, #eee); position: sticky; top: 0; z-index: 5; }
-.seg-i { flex: 1; text-align: center; padding: 24rpx 0; font-size: 27rpx; color: var(--el-text-color-secondary, #909399); }
-.seg-i.on { color: var(--color-primary, #1890ff); font-weight: 600; border-bottom: 4rpx solid var(--color-primary, #1890ff); }
-.body { padding: 20rpx; }
-.card { background: var(--bg-surface-1, #fff); border-radius: 16rpx; padding: 24rpx; margin-bottom: 20rpx; border: 1rpx solid var(--border-hairline, #f0f0f0); }
-.card-t { font-size: 29rpx; font-weight: 600; color: var(--text-1, #222); margin-bottom: 12rpx; }
+<style scoped lang="scss">
+.pg { min-height: 100vh; background: $canvas-soft; padding-bottom: 40rpx; }
+.seg { display: flex; background: $canvas; border-bottom: 1rpx solid $hairline; position: sticky; top: 0; z-index: 5; }
+.seg-i { flex: 1; text-align: center; padding: 24rpx 0; font-size: 27rpx; color: $ink-3; }
+.seg-i.on { color: $primary; font-weight: 600; border-bottom: 4rpx solid $primary; }
+.body { padding: $s-lg; }
+.card-g { margin-bottom: 20rpx; }
+.card-t { font-size: 29rpx; font-weight: 700; color: $ink; margin-bottom: 12rpx; }
 .row { display: flex; justify-content: space-between; align-items: center; padding: 10rpx 0; font-size: 27rpx; }
-.k { color: var(--el-text-color-secondary, #909399); }
-.v { color: var(--text-1, #222); word-break: break-all; }
-.v.ok { color: var(--color-success, #52c41a); }
-.v.off { color: var(--el-text-color-placeholder, #bbb); }
+.k { color: $ink-3; }
+.v { color: $ink; word-break: break-all; }
+.v.ok { color: $success; }
+.v.off { color: $ink-4; }
 .btns { display: flex; flex-wrap: wrap; gap: 12rpx; margin-top: 16rpx; }
-.btn { background: var(--bg-surface-2, #f2f3f5); color: var(--text-1, #333); border-radius: 10rpx; font-size: 25rpx; margin: 0; }
-.btn.pri { background: var(--color-primary, #1890ff); color: #fff; }
-.btn.warn { background: var(--color-danger, #f56c6c); color: #fff; }
-.chip { padding: 8rpx 20rpx; font-size: 24rpx; color: var(--el-text-color-secondary, #666); background: var(--bg-surface-2, #f2f3f5); border-radius: 10rpx; }
-.tip { font-size: 23rpx; color: var(--el-text-color-secondary, #909399); line-height: 1.7; margin-top: 12rpx; }
-.empty { text-align: center; color: var(--el-text-color-placeholder, #bbb); font-size: 26rpx; padding: 60rpx 0; }
-.more { text-align: center; color: var(--color-primary, #1890ff); font-size: 26rpx; padding: 24rpx; }
+.tip { font-size: 23rpx; color: $ink-3; line-height: 1.7; margin-top: 12rpx; }
+.empty { text-align: center; padding: 60rpx 0; }
+.more { text-align: center; color: $primary; font-size: 26rpx; padding: 24rpx; }
 .crumb { display: flex; flex-wrap: wrap; align-items: center; gap: 4rpx; font-size: 25rpx; margin-bottom: 12rpx; }
-.crumb-i { color: var(--color-primary, #1890ff); padding: 4rpx 6rpx; }
-.fitem { display: flex; align-items: center; background: var(--bg-surface-1, #fff); border-radius: 12rpx; padding: 22rpx 20rpx; margin-bottom: 12rpx; font-size: 27rpx; }
-.fn { flex: 1; color: var(--text-1, #222); word-break: break-all; }
-.fs { color: var(--el-text-color-secondary, #909399); font-size: 24rpx; margin-right: 16rpx; }
-.fdel { color: var(--color-danger, #f56c6c); font-size: 24rpx; }
+.crumb-i { color: $primary; padding: 4rpx 6rpx; }
+.fitem { display: flex; align-items: center; background: $canvas; border: 1rpx solid $hairline; border-radius: $r-sm; padding: 22rpx 20rpx; margin-bottom: 12rpx; font-size: 27rpx; }
+.fn { flex: 1; color: $ink; word-break: break-all; }
+.fs { color: $ink-3; font-size: 24rpx; margin-right: 16rpx; }
+.fdel { color: $danger; font-size: 24rpx; }
 .mask { position: fixed; inset: 0; background: rgba(0, 0, 0, .45); display: flex; align-items: flex-end; z-index: 20; }
-.sheet { width: 100%; background: var(--bg-surface-1, #fff); border-radius: 20rpx 20rpx 0 0; padding: 24rpx; max-height: 86vh; display: flex; flex-direction: column; }
-.sheet-t { font-size: 30rpx; font-weight: 600; color: var(--text-1, #222); margin-bottom: 12rpx; }
+.sheet { width: 100%; background: $canvas; border-radius: 20rpx 20rpx 0 0; padding: 24rpx; max-height: 86vh; display: flex; flex-direction: column; }
+.sheet-t { font-size: 30rpx; font-weight: 700; color: $ink; margin-bottom: 12rpx; }
 .sheet-b { flex: 1; }
-.fi { display: flex; align-items: center; justify-content: space-between; padding: 18rpx 0; border-bottom: 1rpx solid var(--border-hairline, #f2f2f2); font-size: 27rpx; }
-.fi-col { padding: 14rpx 0; border-bottom: 1rpx solid var(--border-hairline, #f2f2f2); }
-.fk { color: var(--text-1, #333); font-size: 26rpx; }
-.fv { color: var(--el-text-color-secondary, #909399); }
-.finput { flex: 1; text-align: right; font-size: 26rpx; color: var(--text-1, #222); }
-.req { color: var(--color-danger, #f56c6c); }
-.help { display: block; font-size: 22rpx; color: var(--el-text-color-placeholder, #bbb); margin-top: 6rpx; }
-.url { font-size: 24rpx; color: var(--el-text-color-secondary, #666); word-break: break-all; margin: 10rpx 0; }
+.fi { display: flex; align-items: center; justify-content: space-between; padding: 18rpx 0; border-bottom: 1rpx solid $hairline; font-size: 27rpx; }
+.fi-col { padding: 14rpx 0; border-bottom: 1rpx solid $hairline; }
+.fk { color: $ink-2; font-size: 26rpx; }
+.fv { color: $ink-3; }
+.finput { flex: 1; text-align: right; font-size: 26rpx; color: $ink; }
+.req { color: $danger; }
+.help { display: block; font-size: 22rpx; color: $ink-4; margin-top: 6rpx; }
+.url { font-size: 24rpx; color: $ink-3; word-break: break-all; margin: 10rpx 0; }
+.chip { padding: 8rpx 20rpx; font-size: 24rpx; color: $ink-3; background: $canvas-soft; border-radius: $r-sm; }
 </style>

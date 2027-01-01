@@ -1,9 +1,9 @@
 <template>
-  <view class="page-cs">
-    <view class="nav-bar">
-      <view class="nav-back" @click="goBack"><text class="nav-arrow">‹</text><text>返回</text></view>
-      <text class="nav-title">AI 客服会话</text>
-      <text class="nav-action" @click="reload">⟳</text>
+  <view class="pg page-cs">
+    <view class="pg-header">
+      <view class="ph-back" @click="goBack"><text class="ph-arrow">‹</text><text>返回</text></view>
+      <view class="ph-title-wrap"><text class="ph-title">AI 客服会话</text></view>
+      <text class="sec-action" @click="reload">⟳</text>
     </view>
     <view class="filter-bar">
       <view class="account-pick" @click="pickAccount">
@@ -12,24 +12,25 @@
       </view>
     </view>
     <scroll-view scroll-y class="list-area" @scrolltolower="loadMore">
-      <view v-if="loading && list.length === 0" class="loading-hint">加载中...</view>
-      <view v-if="!loading && list.length === 0" class="empty-hint">
-        <text class="empty-emoji">🎧</text><text>暂无 AI 客服接管记录</text>
+      <view v-if="loading && list.length === 0" class="hint">加载中...</view>
+      <view v-if="!loading && list.length === 0" class="empty">
+        <text class="empty-ico">🎧</text>
+        <text class="empty-txt">暂无 AI 客服接管记录</text>
       </view>
-      <view class="cs-card" v-for="(c, i) in list" :key="c.id || i" @click="openSession(c)">
+      <view class="card-g cs-card" v-for="(c, i) in list" :key="c.id || i" @click="openSession(c)">
         <view class="cc-head">
-          <view class="cc-avatar">{{ (c.buyerName || '买')[0] }}</view>
+          <view class="cc-avatar">{{ (c.buyerNickname || c.buyerName || '买')[0] }}</view>
           <view class="cc-info">
-            <view class="cc-name">{{ c.buyerName || '闲鱼买家' }}</view>
-            <view class="cc-sub">AI 已接管 {{ c.messageCount || 0 }} 条对话</view>
+            <view class="cc-name">{{ c.buyerNickname || c.buyerName || '闲鱼买家' }}</view>
+            <view class="cc-sub">AI 已接管 <text class="num">{{ c.messageCount || c.totalCount || 0 }}</text> 条对话</view>
           </view>
-          <view class="cc-status" :class="{ active: c.active }">{{ c.active ? '服务中' : '已结束' }}</view>
+          <view class="pill" :class="statusPillClass(c.status)"><text>{{ statusLabel(c.status) }}</text></view>
         </view>
-        <view class="cc-last" v-if="c.lastMessage">{{ c.lastMessage }}</view>
-        <view class="cc-time">{{ formatTime(c.updatedAt || c.createdAt) }}</view>
+        <view class="cc-last" v-if="c.lastMessage || c.latestMessage">{{ c.lastMessage || c.latestMessage }}</view>
+        <view class="cc-time">{{ formatTime(c.lastMessageAt || c.updatedAt || c.createdAt) }}</view>
       </view>
-      <view v-if="loadingMore" class="loading-hint">加载中...</view>
-      <view v-if="noMore && list.length > 0" class="end-hint">— 已到底 —</view>
+      <view v-if="loadingMore" class="hint">加载中...</view>
+      <view v-if="noMore && list.length > 0" class="hint">— 已到底 —</view>
     </scroll-view>
   </view>
 </template>
@@ -52,6 +53,14 @@ function accountLabel(a: any) {
   return a?.nickname || a?.accountName || a?.username || `账号 ${a?.id ?? ''}`
 }
 
+const STATUS_MAP: Record<string, { label: string; cls: string }> = {
+  ACTIVE: { label: '服务中', cls: 'pill-success' },
+  CLOSED: { label: '已结束', cls: 'pill-muted' },
+  BLOCKED: { label: '已拦截', cls: 'pill-warning' },
+}
+function statusLabel(s: any) { return STATUS_MAP[s]?.label || s || '未知' }
+function statusPillClass(s: any) { return STATUS_MAP[s]?.cls || 'pill-muted' }
+
 onMounted(async () => {
   if (!accountStore.list.length) {
     await accountStore.fetchList().catch(() => {})
@@ -69,8 +78,9 @@ async function load() {
   if (page.value === 1) loading.value = true; else loadingMore.value = true
   try {
     const acc = accountStore.current?.id
-    const res: any = await getCsSessions(acc || 0)
-    const rows = Array.isArray(res) ? res : (res?.records || [])
+    const res: any = await getCsSessions(acc ? acc : undefined)
+    const data = res?.data || res
+    const rows = Array.isArray(data) ? data : (data?.records || [])
     if (page.value === 1) list.value = rows; else list.value.push(...rows)
     if (rows.length < pageSize) noMore.value = true
   } catch (e: any) { uni.showToast({ title: e?.message || '加载失败', icon: 'none' }) }
@@ -111,8 +121,10 @@ async function pickAccount() {
   })
 }
 function openSession(c: any) {
-  if (c.sessionId && c.accountId) {
-    uni.navigateTo({ url: `/packages/messages/chat/index?accountId=${c.accountId}&sessionId=${c.sessionId}&userName=${encodeURIComponent(c.buyerName || '买家')}` })
+  const sessionId = c.sessionId || c.id
+  const accountId = c.accountId
+  if (sessionId && accountId) {
+    uni.navigateTo({ url: `/packages/messages/chat/index?accountId=${accountId}&sessionId=${sessionId}&userName=${encodeURIComponent(c.buyerNickname || c.buyerName || '买家')}` })
   }
 }
 function formatTime(s: string) { return s ? s.replace('T', ' ').slice(0, 16) : '' }
@@ -120,28 +132,21 @@ function goBack() { uni.navigateBack() }
 </script>
 
 <style scoped lang="scss">
-.page-cs { min-height: 100vh; background: #f5f5f7; display: flex; flex-direction: column; }
-.nav-bar { display: flex; align-items: center; justify-content: space-between; height: 88rpx; padding: 0 24rpx; background: rgba(255,255,255,.92); border-bottom: 1rpx solid #e5e7eb; flex-shrink: 0; }
-.nav-back { display: flex; align-items: center; gap: 8rpx; font-size: 28rpx; color: #4f46e5; font-weight: 600; }
-.nav-arrow { font-size: 36rpx; font-weight: 300; }
-.nav-title { font-size: 32rpx; font-weight: 700; color: #111827; }
-.nav-action { font-size: 36rpx; color: #4f46e5; }
-.filter-bar { padding: 20rpx 24rpx; background: #fff; border-bottom: 1rpx solid #e5e7eb; flex-shrink: 0; }
-.account-pick { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 24rpx; background: #f9fafb; border-radius: 16rpx; }
-.ap-name { font-size: 26rpx; color: #111827; }
-.ap-arrow { font-size: 24rpx; color: #9ca3af; }
-.list-area { flex: 1; padding: 20rpx 24rpx; }
-.loading-hint, .end-hint { text-align: center; font-size: 22rpx; color: #9ca3af; padding: 30rpx 0; }
-.empty-hint { display: flex; flex-direction: column; align-items: center; padding: 80rpx 0; gap: 20rpx; font-size: 24rpx; color: #9ca3af; }
-.empty-emoji { font-size: 80rpx; }
-.cs-card { background: #fff; border-radius: 20rpx; padding: 24rpx; margin-bottom: 16rpx; box-shadow: 0 2rpx 12rpx rgba(0,0,0,.03); }
+.page-cs { min-height: 100vh; background: $canvas-soft; display: flex; flex-direction: column; }
+.ph-back { display: flex; align-items: center; gap: 8rpx; font-size: 28rpx; color: $primary; font-weight: 600; }
+.ph-arrow { font-size: 36rpx; font-weight: 300; }
+.ph-title-wrap { flex: 1; }
+.filter-bar { padding: $s-md $s-lg; background: $canvas; border-bottom: 1rpx solid $hairline; flex-shrink: 0; }
+.account-pick { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 24rpx; background: $canvas-soft; border: 1rpx solid $hairline; border-radius: $r-md; }
+.ap-name { font-size: 26rpx; color: $ink; }
+.ap-arrow { font-size: 24rpx; color: $ink-3; }
+.list-area { flex: 1; padding: $s-lg; }
+.cs-card { padding: $s-lg; }
 .cc-head { display: flex; align-items: center; gap: 20rpx; }
-.cc-avatar { width: 72rpx; height: 72rpx; border-radius: 50%; background: linear-gradient(135deg,#06b6d4,#22d3ee); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 28rpx; font-weight: 600; flex-shrink: 0; }
+.cc-avatar { width: 72rpx; height: 72rpx; border-radius: 50%; background: $primary-tint; color: $primary; display: flex; align-items: center; justify-content: center; font-size: $text-md; font-weight: 600; flex-shrink: 0; }
 .cc-info { flex: 1; }
-.cc-name { font-size: 28rpx; font-weight: 600; color: #111827; }
-.cc-sub { font-size: 22rpx; color: #6b7280; margin-top: 6rpx; }
-.cc-status { font-size: 20rpx; padding: 6rpx 16rpx; border-radius: 10rpx; background: #f3f4f6; color: #6b7280; }
-.cc-status.active { background: rgba(16,185,129,.12); color: #059669; }
-.cc-last { font-size: 24rpx; color: #6b7280; margin-top: 16rpx; padding: 16rpx 20rpx; background: #f9fafb; border-radius: 12rpx; border-left: 4rpx solid #06b6d4; }
-.cc-time { font-size: 20rpx; color: #9ca3af; margin-top: 12rpx; }
+.cc-name { font-size: $text-md; font-weight: 600; color: $ink; }
+.cc-sub { font-size: $text-xs; color: $ink-3; margin-top: 6rpx; }
+.cc-last { font-size: 24rpx; color: $ink-3; margin-top: $s-md; padding: $s-md 20rpx; background: $canvas-soft; border-radius: $r-sm; border-left: 4rpx solid $primary; }
+.cc-time { font-size: 20rpx; color: $ink-4; margin-top: 12rpx; }
 </style>

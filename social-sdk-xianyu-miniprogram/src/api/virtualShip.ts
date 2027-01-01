@@ -7,14 +7,15 @@ export interface VirtualShipTask {
   orderId?: number
   productId?: number
   status?: string
-  name?: string
-  type?: string
-  cardTotal?: number
-  cardUsed?: number
-  scheduledAt?: string
+  retryCount?: number
+  maxRetry?: number
   executeAt?: string
-  createdAt?: string
+  processedAt?: string
+  sentAt?: string
+  messageId?: string
   errorMessage?: string
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface VirtualShipConfig {

@@ -38,10 +38,10 @@ function openPicker() {
 
 <style scoped lang="scss">
 .account-switcher { display: inline-flex; }
-.as-current { display: inline-flex; align-items: center; gap: 12rpx; padding: 12rpx 24rpx; background: #fff; border-radius: 36rpx; border: 1rpx solid #e5e7eb; font-size: 24rpx; color: #374151; }
-.as-current.active { background: rgba(79,70,229,.06); border-color: rgba(79,70,229,.2); color: #4f46e5; font-weight: 600; }
-.as-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: #d1d5db; }
+.as-current { display: inline-flex; align-items: center; gap: 12rpx; padding: 12rpx 24rpx; background: #ffffff; border-radius: 36rpx; border: 1rpx solid #e5e7eb; font-size: 24rpx; color: #4b5563; }
+.as-current.active { background: rgba(79,70,229,.06); border-color: rgba(79,70,229,.2); color: #818cf8; font-weight: 600; }
+.as-dot { width: 12rpx; height: 12rpx; border-radius: 50%; background: #4b5563; }
 .as-dot.on { background: #10b981; box-shadow: 0 0 0 4rpx rgba(16,185,129,.2); }
 .as-name { max-width: 280rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.as-arrow { font-size: 22rpx; color: #9ca3af; }
+.as-arrow { font-size: 22rpx; color: #6b7280; }
 </style>

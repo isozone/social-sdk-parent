@@ -1,21 +1,35 @@
+// 对齐后端 OrderController → XianyuOrder 真实字段（/api/orders 列表 + /{id} 详情）
 export interface OrderItem {
   id: number
+  /** 闲鱼订单号 */
   orderId: string
-  accountId: number
-  accountName: string
-  itemTitle: string
-  buyerName: string
-  amount: number
-  status: 'PENDING' | 'PAID' | 'SHIPPED' | 'COMPLETED' | 'REFUNDING'
+  accountId?: number
+  /** 商品标题 */
+  itemTitle?: string
+  itemId?: string
+  /** 交易类型 SOLD=卖出 / BOUGHT=买入 */
+  type?: string
+  /** 对方昵称 */
+  counterpartyName?: string
+  /** 金额（元） */
+  amount?: number
+  /** 状态机：CREATED/PAID/SHIPPED/DELIVERED/COMPLETED/REFUNDING/REFUNDED/CLOSED */
+  status?: string
+  /** 平台原始订单状态（如 已发货） */
+  orderStatus?: string
+  /** 退款前状态快照 */
+  preRefundStatus?: string
+  /** 快递单号 */
   trackingNo?: string
-  deliveryType?: 'PHYSICAL' | 'VIRTUAL'
-  virtualContent?: string
+  /** 下单时间 */
+  orderTime?: string
+  /** 商品类型 VIRTUAL=虚拟 */
   goodsType?: string
-  createdAt: string
-  paidAt?: string
-  shippedAt?: string
-  completedAt?: string
-  buyerMsg?: string
+  productId?: number
+  requireVirtualShip?: boolean
+  virtualShippedAt?: string
+  createdAt?: string
+  updatedAt?: string
 }
 
 export interface DeliveryParams {

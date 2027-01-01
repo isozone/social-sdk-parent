@@ -1,33 +1,67 @@
-export interface DashboardData {
-  kpiList: KpiItem[]
-  accountStats: DashboardAccountStat[]
-  orderTrend: TrendData[]
-  messageActivity: TrendData[]
+// 对齐后端 MonitorController /api/monitor/dashboard 真实返回结构
+export interface DashboardOverview {
+  totalAccounts: number
+  onlineAccounts: number
+  offlineAccounts: number
+  cookieExpiredAccounts: number
+  totalProducts: number
+  onSaleProducts: number
+  offSaleProducts: number
+  draftProducts: number
+  todayReplies: number
+  totalViews: number
+  totalFavorites: number
 }
 
-export interface KpiItem {
-  label: string
-  value: number
-  unit: string
-  trend: number
-  trendDirection: 'up' | 'down'
-}
-
-export interface DashboardAccountStat {
+export interface DashboardAccount {
   accountId: number
+  accountName: string
   displayName: string
-  status: string
-  orderCount: number
-  messageCount: number
+  avatar?: string
+  status: string // ACTIVE | ...
+  isOnline: boolean
+  cookieExpiresAt?: string
+  productCount: number
+  onSaleCount: number
+  offSaleCount: number
+  draftCount: number
+  viewCount: number
+  favoriteCount: number
+  todayReplies: number
 }
 
-export interface TrendData {
+export interface DashboardTrend {
   date: string
+  sold: number
+  bought: number
+}
+
+export interface DashboardMsgTrend {
+  date: string
+  incoming: number
+  outgoing: number
+}
+
+export interface DashboardAccountStatus {
+  name: string
   value: number
 }
 
-export interface AccountStatsParams {
-  accountId?: number
-  page?: number
-  size?: number
+export interface DashboardRuleHit {
+  accountId: number
+  accountName: string
+  ruleId: number
+  ruleName: string
+  hits: number
+  matched: number
+  rate: number
+}
+
+export interface DashboardData {
+  overview: DashboardOverview
+  accounts: DashboardAccount[]
+  orderTrend: DashboardTrend[]
+  messageActivity: DashboardMsgTrend[]
+  accountStatus: DashboardAccountStatus[]
+  ruleHitStats: DashboardRuleHit[]
 }

@@ -2,8 +2,8 @@ import { api } from './request'
 import type { RuleItem, CreateRuleParams, TestRuleMatchParams, TestRuleMatchResult } from '@/types/rule'
 import type { PageResponse } from '@/types/common'
 
-export function getRules(params?: any) {
-  return api.get<PageResponse<RuleItem>>('/api/mini/rules', params)
+export function getRules(accountId?: number | string, params?: any) {
+  return api.get<RuleItem[]>('/api/mini/rules', { accountId, ...params })
 }
 
 export function getRule(id: number | string) {
@@ -23,9 +23,9 @@ export function deleteRule(id: number | string) {
 }
 
 export function toggleRule(id: number | string, enabled: boolean) {
-  return api.put<RuleItem>(`/api/mini/rules/${id}/toggle`, { enabled })
+  return api.post<RuleItem>(`/api/mini/rules/${id}/toggle?enabled=${enabled}`)
 }
 
-export function testRule(id: number | string, data: TestRuleMatchParams) {
-  return api.post<TestRuleMatchResult>(`/api/mini/rules/${id}/test`, data)
+export function testRule(data: TestRuleMatchParams) {
+  return api.post<TestRuleMatchResult>('/api/mini/rules/test', data)
 }

@@ -1,184 +1,104 @@
 <template>
-  <view class="page-profile">
-    <view class="profile-header">
-      <view class="avatar-box">🐟</view>
-      <view class="profile-info">
-        <text class="display-name">{{ auth.profile?.displayName || '未登录' }}</text>
-        <text class="username">{{ auth.profile?.username || '' }}</text>
+  <view class="pg">
+    <!-- 管理员资料卡 -->
+    <view class="hero">
+      <view class="hero-row">
+        <view class="avatar"><text class="avatar-text">{{ initial }}</text></view>
+        <view class="hero-info">
+          <view class="name-row">
+            <text class="display-name">{{ auth.profile?.displayName || '管理员' }}</text>
+            <text class="pill" :class="auth.profile?.roleLevel === 9 ? '' : 'pill-muted'">{{ roleText }}</text>
+          </view>
+          <text class="username">@{{ auth.profile?.username || '-' }} · ID {{ auth.profile?.id ?? '-' }}</text>
+        </view>
+        <view class="logout-chip" @click="confirmLogout">退出</view>
+      </view>
+      <view class="contact-card">
+        <view class="contact-item" @click="editItem('email')">
+          <view class="ci-icon">✉️</view>
+          <view class="ci-body"><text class="ci-label">邮箱</text><text class="ci-value">{{ auth.profile?.email || '未设置' }}</text></view>
+          <text class="ci-edit">编辑 ›</text>
+        </view>
+        <view class="contact-divider"></view>
+        <view class="contact-item" @click="editItem('phone')">
+          <view class="ci-icon">📱</view>
+          <view class="ci-body"><text class="ci-label">手机</text><text class="ci-value">{{ auth.profile?.phone || '未设置' }}</text></view>
+          <text class="ci-edit">编辑 ›</text>
+        </view>
       </view>
     </view>
 
     <scroll-view scroll-y class="content-scroll" @refresherpulling="onRefresh" :refresher-enabled="true" :refresher-triggered="loading">
-      <view class="section-card">
-        <text class="section-title">个人资料</text>
-        <view class="info-row" v-for="(item, idx) in profileItems" :key="idx" @click="editItem(item.key)">
-          <text class="info-label">{{ item.label }}</text>
-          <text class="info-value">{{ item.value || '未设置' }}</text>
+      <!-- 核心管理 -->
+      <view class="sec"><text class="sec-title">核心管理</text><text class="section-sub">{{ overviewText }}</text></view>
+      <view class="quad-grid">
+        <view class="quad-card" v-for="q in quads" :key="q.label" @click="goTo(q.url)">
+          <view class="quad-icon" :class="q.cls"><text>{{ q.icon }}</text></view>
+          <text class="quad-label">{{ q.label }}</text>
+          <text class="quad-desc">{{ q.desc }}</text>
         </view>
       </view>
 
-      <view class="section-card">
-        <text class="section-title">经营中心</text>
-        <view class="action-row" @click="goTo('/packages/accounts/list/index')">
-          <text>账号管理</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/pages/orders/list')">
-          <text>订单管理</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/rules/list/index')">
-          <text>关键词规则</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/wallet/index/index')">
-          <text>钱包资产</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/notify/index/index')">
-          <text>站内通知</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/reviews/index/index')">
-          <text>评价退款</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/collect/list/index')">
-          <text>收藏关注</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/virtualShip/tasks/index')">
-          <text>虚拟发货</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/report/replyLogs/index/index')">
-          <text>自动回复日志</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/ai/index/index')">
-          <text>AI 管理中心</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/market/index/index')">
-          <text>市场情报</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/buyer/detail/index')">
-          <text>买家画像</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/storage/cloud-storage/index')">
-          <text>网盘存储</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/storage/openlist/index')">
-          <text>OpenList 管理</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/bot/agent/index')">
-          <text>Agent 回复</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/products/group/index')">
-          <text>商品分组</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/storage/chrome-config/index')">
-          <text>Chrome 配置</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/monitor/circuit-breaker/index')">
-          <text>熔断器</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/monitor/proxy-management/index')">
-          <text>代理管理</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/monitor/index/index')">
-          <text>监控面板</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/tasks/index/index')">
-          <text>监控任务</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/polish/index/index')">
-          <text>商品擦亮</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/logs/cookies-refresh/index')">
-          <text>Cookie 刷新日志</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/logs/login-renew/index')">
-          <text>登录续期日志</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/logs/token-renewal/index')">
-          <text>Token 续期日志</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/bot/delivery-rules/index')">
-          <text>发货匹配规则</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/bot/comment-templates/index')">
-          <text>评价模板</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/bot/item-reply/index')">
-          <text>商品专属回复</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/bot/close-notice/index')">
-          <text>关闭平台通知</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="goTo('/packages/monitor/audit-logs/index')">
-          <text>审计日志</text>
-          <text class="arrow">></text>
+      <!-- 经营工具 -->
+      <view class="group-card">
+        <text class="group-title">经营工具</text>
+        <view class="group-grid">
+          <view class="g-item" v-for="it in tools" :key="it.label" @click="goTo(it.url)">
+            <view class="g-icon"><text>{{ it.icon }}</text></view>
+            <text class="g-label">{{ it.label }}</text>
+          </view>
         </view>
       </view>
 
-      <view class="section-card">
-        <text class="section-title">账户安全</text>
-        <view class="action-row" @click="showPasswordModal = true">
-          <text>修改密码</text>
-          <text class="arrow">></text>
-        </view>
-        <view class="action-row" @click="showServerSwitch">
-          <text>后台地址</text>
-          <text class="info-value server-url">{{ serverBaseLabel }}</text>
-        </view>
-      </view>
-
-      <view class="section-card">
-        <text class="section-title">关于</text>
-        <view class="action-row" @click="showAbout">
-          <text>关于 AI 鱼多宝</text>
-          <text class="arrow">></text>
+      <!-- 服务与消息 -->
+      <view class="group-card">
+        <text class="group-title">服务与消息</text>
+        <view class="group-grid">
+          <view class="g-item" v-for="it in services" :key="it.label" @click="goTo(it.url)">
+            <view class="g-icon"><text>{{ it.icon }}</text></view>
+            <text class="g-label">{{ it.label }}</text>
+          </view>
         </view>
       </view>
 
-      <button class="logout-btn" @click="confirmLogout">退出登录</button>
+      <!-- 系统与监控 -->
+      <view class="group-card">
+        <text class="group-title">系统与监控</text>
+        <view class="group-grid">
+          <view class="g-item" v-for="it in systems" :key="it.label" @click="goTo(it.url)">
+            <view class="g-icon"><text>{{ it.icon }}</text></view>
+            <text class="g-label">{{ it.label }}</text>
+          </view>
+        </view>
+      </view>
+
+      <!-- 账户安全 -->
+      <view class="group-card">
+        <text class="group-title">账户与安全</text>
+        <view class="row" @click="showPasswordModal = true">
+          <text class="row-icon">🔒</text><text class="row-label">修改密码</text><text class="row-arrow">›</text>
+        </view>
+        <view class="row" @click="showServerSwitch">
+          <text class="row-icon">🌐</text><text class="row-label">后台地址</text><text class="row-value">{{ serverBaseLabel }}</text><text class="row-arrow">›</text>
+        </view>
+        <view class="row" @click="showAbout">
+          <text class="row-icon">ℹ️</text><text class="row-label">关于 AI 鱼多宝</text><text class="row-value">v1.0.0</text><text class="row-arrow">›</text>
+        </view>
+      </view>
+
+      <view class="version-note"><text>© AI 鱼多宝 · 闲鱼多账号经营助手</text></view>
+      <view style="height: 40rpx"></view>
     </scroll-view>
 
-    <!-- Password Modal -->
+    <!-- 修改密码 -->
     <view v-if="showPasswordModal" class="modal-mask" @click="showPasswordModal = false">
       <view class="modal-content" @click.stop>
         <text class="modal-title">修改密码</text>
-        <view class="input-group">
-          <text class="label">新密码</text>
-          <input type="password" v-model="newPwd" placeholder="请输入新密码" />
-        </view>
-        <view class="input-group">
-          <text class="label">确认新密码</text>
-          <input type="password" v-model="newPwdConfirm" placeholder="请再次输入新密码" />
-        </view>
+        <view class="input-group"><text class="label">新密码</text><input type="password" v-model="newPwd" placeholder="请输入新密码" class="inp" /></view>
+        <view class="input-group"><text class="label">确认新密码</text><input type="password" v-model="newPwdConfirm" placeholder="请再次输入新密码" class="inp" /></view>
         <view class="modal-actions">
-          <button class="cancel-btn" @click="showPasswordModal = false">取消</button>
-          <button class="confirm-btn" @click="changePassword">确认</button>
+          <button class="btn-secondary" @click="showPasswordModal = false">取消</button>
+          <button class="btn-primary" @click="changePassword">确认</button>
         </view>
       </view>
     </view>
@@ -189,27 +109,70 @@
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import { useAuthStore } from '@/store/modules/auth'
+import { useDashboardStore } from '@/store/modules/dashboard'
 import { readServerBase } from '@/api/request'
 
 const auth = useAuthStore()
+const dash = useDashboardStore()
 const showPasswordModal = ref(false)
 const newPwd = ref('')
 const newPwdConfirm = ref('')
 const loading = ref(false)
 const serverBase = ref('')
 
-const profileItems = computed(() => [
-  { key: 'username', label: '用户名', value: auth.profile?.username },
-  { key: 'displayName', label: '昵称', value: auth.profile?.displayName },
-  { key: 'email', label: '邮箱', value: auth.profile?.email },
-  { key: 'phone', label: '手机', value: auth.profile?.phone },
-])
+const initial = computed(() => (auth.profile?.displayName || auth.profile?.username || '管').slice(0, 1))
+const roleText = computed(() => (auth.profile?.roleLevel === 9 ? '超级管理员' : '管理员'))
 
-const serverBaseLabel = computed(() => serverBase.value || '默认（同源）')
+const overviewText = computed(() => {
+  const o: any = dash.overview || {}
+  if (!o.totalAccounts && !o.totalProducts) return ''
+  return o.totalAccounts + ' 账号 · ' + o.totalProducts + ' 商品'
+})
 
-function refreshServerBase() {
-  serverBase.value = readServerBase()
-}
+const quads = [
+  { label: '账号管理', icon: '📇', desc: '多账号 · 登录态', url: '/packages/accounts/list/index', cls: 'q-indigo' },
+  { label: '代理管理', icon: '🤖', desc: 'Agent 回复配置', url: '/packages/agents/index/index', cls: 'q-purple' },
+  { label: '订单管理', icon: '📦', desc: '卖出 / 买入订单', url: '/pages/orders/list', cls: 'q-green' },
+  { label: '发货管理', icon: '🚚', desc: '虚拟发货 · 匹配规则', url: '/packages/ship/index/index', cls: 'q-cyan' }
+]
+
+const tools = [
+  { label: '商品管理', icon: '🏷️', url: '/pages/products/list' },
+  { label: '发布商品', icon: '✨', url: '/packages/products/publish/index' },
+  { label: '商品分组', icon: '🗂️', url: '/packages/products/group/index' },
+  { label: '商品擦亮', icon: '💡', url: '/packages/polish/index/index' },
+  { label: '收藏关注', icon: '❤️', url: '/packages/collect/list/index' },
+  { label: '关键词规则', icon: '🔑', url: '/packages/rules/list/index' },
+  { label: '买家画像', icon: '👤', url: '/packages/market/index/index' },
+  { label: '虚拟发货任务', icon: '🚀', url: '/packages/virtualShip/tasks/index' }
+]
+
+const services = [
+  { label: 'AI 助手', icon: '🧠', url: '/packages/ai/index/index' },
+  { label: 'AI 客服', icon: '💬', url: '/packages/ai/cs/index' },
+  { label: '智能运营', icon: '⚙️', url: '/packages/ai/ops/index' },
+  { label: '钱包资产', icon: '💰', url: '/packages/wallet/index/index' },
+  { label: '站内通知', icon: '🔔', url: '/packages/notify/index/index' },
+  { label: '评价退款', icon: '⭐', url: '/packages/reviews/index/index' },
+  { label: '发货匹配规则', icon: '📐', url: '/packages/bot/delivery-rules/index' },
+  { label: '评价模板', icon: '📝', url: '/packages/bot/comment-templates/index' }
+]
+
+const systems = [
+  { label: '监控中心', icon: '📊', url: '/packages/monitor/index/index' },
+  { label: '定时任务', icon: '⏰', url: '/packages/tasks/index/index' },
+  { label: '代理管理(网络)', icon: '🌍', url: '/packages/monitor/proxy-management/index' },
+  { label: '熔断管理', icon: '🛡️', url: '/packages/monitor/circuit-breaker/index' },
+  { label: '审计日志', icon: '📜', url: '/packages/monitor/audit-logs/index' },
+  { label: '回复日志', icon: '🗒️', url: '/packages/report/replyLogs/index/index' },
+  { label: 'Cookie 刷新', icon: '🍪', url: '/packages/logs/cookies-refresh/index' },
+  { label: 'OpenList 网盘', icon: '☁️', url: '/packages/storage/openlist/index' }
+]
+
+const serverBaseLabel = computed(() => {
+  const v = readServerBase()
+  return v || '默认（同源）'
+})
 
 function normalizeServerBase(input: string): string {
   const raw = String(input || '').trim()
@@ -217,25 +180,15 @@ function normalizeServerBase(input: string): string {
   return raw.replace(/\/+$/, '')
 }
 
-function goTo(url: string) {
-  uni.navigateTo({ url })
-}
+function goTo(url: string) { uni.navigateTo({ url }) }
 
 async function editItem(key: string) {
-  if (key === 'username') {
-    uni.showToast({ title: '用户名不可修改', icon: 'none' })
-    return
-  }
-  const labelMap: Record<string, string> = {
-    displayName: '昵称',
-    email: '邮箱',
-    phone: '手机',
-  }
+  const labelMap: Record<string, string> = { displayName: '昵称', email: '邮箱', phone: '手机' }
   const current = (auth.profile as any)?.[key] || ''
   uni.showModal({
-    title: `编辑${labelMap[key] || key}`,
+    title: '编辑' + (labelMap[key] || key),
     editable: true,
-    placeholderText: `请输入${labelMap[key] || key}`,
+    placeholderText: '请输入' + (labelMap[key] || key),
     content: String(current),
     success: async (m) => {
       if (!m.confirm) return
@@ -250,14 +203,8 @@ async function editItem(key: string) {
 }
 
 async function changePassword() {
-  if (!newPwd.value || !newPwdConfirm.value) {
-    uni.showToast({ title: '请填写完整', icon: 'none' })
-    return
-  }
-  if (newPwd.value !== newPwdConfirm.value) {
-    uni.showToast({ title: '两次新密码不一致', icon: 'none' })
-    return
-  }
+  if (!newPwd.value || !newPwdConfirm.value) { uni.showToast({ title: '请填写完整', icon: 'none' }); return }
+  if (newPwd.value !== newPwdConfirm.value) { uni.showToast({ title: '两次新密码不一致', icon: 'none' }); return }
   try {
     await auth.changePassword(newPwd.value)
     uni.showToast({ title: '密码修改成功', icon: 'success' })
@@ -285,13 +232,13 @@ function showServerSwitch() {
             const base = normalizeServerBase(m.content || '')
             if (base) uni.setStorageSync('aiyudb_server_base', base)
             else uni.removeStorageSync('aiyudb_server_base')
-            refreshServerBase()
+            serverBase.value = readServerBase()
             uni.showToast({ title: '已保存，立即生效', icon: 'none' })
           }
         })
       } else if (r.tapIndex === 0) {
         uni.removeStorageSync('aiyudb_server_base')
-        refreshServerBase()
+        serverBase.value = readServerBase()
         uni.showToast({ title: '已切回同源，立即生效', icon: 'none' })
       }
     }
@@ -301,7 +248,7 @@ function showServerSwitch() {
 function showAbout() {
   uni.showModal({
     title: '关于 AI 鱼多宝',
-    content: '闲鱼卖家智能经营助手\n账号 · 商品 · 消息 · 订单 · 钱包 · AI 客服 · 关键词规则\nv1.0.0\n配置一次后台基础 URL 即可完成业务闭环',
+    content: '闲鱼卖家智能经营助手 · v1.0.0',
     showCancel: false,
     confirmText: '知道了'
   })
@@ -309,167 +256,82 @@ function showAbout() {
 
 function confirmLogout() {
   uni.showModal({
-    title: '提示',
-    content: '确定要退出登录吗？',
-    success: (res) => {
-      if (res.confirm) {
-        auth.logout()
-      }
-    }
+    title: '提示', content: '确定要退出登录吗？',
+    success: (res) => { if (res.confirm) auth.logout() }
   })
 }
 
 function onRefresh() {
   loading.value = true
-  auth.fetchProfile().finally(() => { loading.value = false })
-  refreshServerBase()
+  Promise.all([auth.fetchProfile(), dash.refresh(undefined, true)]).finally(() => { loading.value = false })
 }
 
 onShow(() => {
-  refreshServerBase()
+  serverBase.value = readServerBase()
   if (auth.token) auth.fetchProfile()
+  dash.refresh(undefined, true)
 })
 </script>
 
 <style scoped lang="scss">
-.page-profile { min-height: 100vh; background: var(--bg-page); }
-
-.profile-header {
-  background: linear-gradient(135deg, #4f46e5, #7c3aed);
-  padding: 60rpx 40rpx 80rpx;
-  border-radius: 0 0 48rpx 48rpx;
-  display: flex;
-  align-items: center;
-  gap: 28rpx;
-  position: relative;
-  overflow: hidden;
+/* Hero：浅色主题 —— 淡 indigo 氛围过渡到页面底色 */
+.hero {
+  background: linear-gradient(180deg, $primary-tint 0%, $canvas-soft 100%);
+  padding: 44rpx 32rpx 72rpx;
+  border-radius: 0 0 40rpx 40rpx;
 }
+.hero-row { display: flex; align-items: center; gap: 20rpx; }
+.avatar { width: 108rpx; height: 108rpx; border-radius: 50%; background: $primary-tint-2; border: 4rpx solid $canvas; box-shadow: $shadow-sm; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.avatar-text { font-size: 48rpx; font-weight: 800; color: $primary-deep; }
+.hero-info { flex: 1; min-width: 0; }
+.name-row { display: flex; align-items: center; gap: 12rpx; }
+.display-name { font-size: 38rpx; font-weight: 800; color: $ink; }
+.username { font-size: 22rpx; color: $ink-3; margin-top: 8rpx; display: block; }
+.logout-chip { font-size: 22rpx; color: $ink-2; background: $canvas; border: 1rpx solid $hairline; box-shadow: $shadow-sm; padding: 10rpx 22rpx; border-radius: $r-pill; }
 
-.avatar-box {
-  width: 100rpx;
-  height: 100rpx;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.18);
-  border: 4rpx solid rgba(255,255,255,0.3);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 48rpx;
-}
+.contact-card { margin-top: 28rpx; background: $canvas; border: 1rpx solid $hairline; box-shadow: $shadow-sm; border-radius: $r-lg; padding: 8rpx 24rpx; }
+.contact-item { display: flex; align-items: center; gap: 16rpx; padding: 20rpx 0; }
+.ci-icon { width: 48rpx; height: 48rpx; border-radius: $r-md; background: $primary-tint; display: flex; align-items: center; justify-content: center; font-size: 26rpx; }
+.ci-body { flex: 1; display: flex; flex-direction: column; gap: 2rpx; }
+.ci-label { font-size: 18rpx; color: $ink-3; }
+.ci-value { font-size: 26rpx; color: $ink; font-weight: 500; }
+.ci-edit { font-size: 20rpx; color: $ink-4; }
+.contact-divider { height: 1rpx; background: $hairline; }
 
-.display-name { font-size: 40rpx; font-weight: 700; color: #fff; }
-.username { font-size: 24rpx; color: rgba(255,255,255,0.7); margin-top: 4rpx; display: block; }
+.content-scroll { height: calc(100vh - 440rpx); padding: 0 24rpx; margin-top: -44rpx; }
+.section-sub { font-size: 22rpx; color: $ink-4; }
 
-.content-scroll { height: calc(100vh - 240rpx); }
+.quad-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16rpx; margin-bottom: 24rpx; }
+.quad-card { background: $canvas; border: 1rpx solid $hairline; border-radius: $r-lg; padding: 24rpx; display: flex; flex-direction: column; gap: 6rpx; box-shadow: $shadow-sm; }
+.quad-icon { width: 72rpx; height: 72rpx; border-radius: $r-md; display: flex; align-items: center; justify-content: center; font-size: 36rpx; margin-bottom: 6rpx; }
+.q-indigo { background: $primary-tint; }
+.q-purple { background: #f3f0ff; }
+.q-green { background: $success-tint; }
+.q-cyan { background: #e6f4fb; }
+.quad-label { font-size: 30rpx; font-weight: 700; color: $ink; }
+.quad-desc { font-size: 20rpx; color: $ink-3; }
 
-.section-card {
-  background: #fff;
-  margin: 24rpx;
-  border-radius: 24rpx;
-  padding: 24rpx;
-  box-shadow: var(--shadow-sm);
-}
+.group-card { background: $canvas; border: 1rpx solid $hairline; border-radius: $r-lg; padding: 24rpx 12rpx 8rpx; margin-bottom: 24rpx; box-shadow: $shadow-sm; }
+.group-title { font-size: 26rpx; font-weight: 700; color: $ink; padding: 0 16rpx; display: block; }
+.group-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8rpx; margin-top: 16rpx; }
+.g-item { display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 12rpx 0; }
+.g-icon { width: 76rpx; height: 76rpx; border-radius: $r-md; background: $canvas-soft; display: flex; align-items: center; justify-content: center; font-size: 36rpx; }
+.g-label { font-size: 20rpx; color: $ink-3; text-align: center; }
 
-.section-title {
-  font-size: 28rpx;
-  font-weight: 700;
-  color: var(--text-primary);
-  display: block;
-  margin-bottom: 16rpx;
-}
+.row { display: flex; align-items: center; gap: 14rpx; margin: 0 16rpx; padding: 24rpx 0; border-bottom: 1rpx solid $hairline; }
+.row:last-child { border-bottom: none; }
+.row-icon { font-size: 30rpx; }
+.row-label { flex: 1; font-size: 26rpx; color: $ink; }
+.row-value { font-size: 22rpx; color: $ink-3; max-width: 340rpx; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row-arrow { font-size: 30rpx; color: $ink-4; }
 
-.info-row, .action-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16rpx 0;
-  border-bottom: 1rpx solid var(--border-light);
-}
+.version-note { text-align: center; padding: 8rpx 0 24rpx; font-size: 20rpx; color: $ink-4; }
 
-.info-label { font-size: 28rpx; color: var(--text-secondary); }
-.info-value { font-size: 28rpx; color: var(--text-primary); }
-.action-row { cursor: pointer; }
-.arrow { color: var(--text-tertiary); }
-
-.logout-btn {
-  margin: 40rpx 24rpx;
-  height: 88rpx;
-  background: #fff;
-  color: var(--danger);
-  border: 1rpx solid var(--border-color);
-  border-radius: 24rpx;
-  font-size: 32rpx;
-  font-weight: 600;
-}
-
-/* Modal */
-.modal-mask {
-  position: fixed;
-  inset: 0;
-  background: rgba(0,0,0,0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 999;
-}
-
-.modal-content {
-  width: 600rpx;
-  background: #fff;
-  border-radius: 24rpx;
-  padding: 40rpx;
-}
-
-.modal-title {
-  font-size: 36rpx;
-  font-weight: 700;
-  color: var(--text-primary);
-  display: block;
-  margin-bottom: 32rpx;
-}
-
-.input-group {
-  margin-bottom: 24rpx;
-}
-
-.label {
-  display: block;
-  font-size: 24rpx;
-  color: var(--text-secondary);
-  margin-bottom: 12rpx;
-}
-
-input {
-  width: 100%;
-  height: 72rpx;
-  background: var(--bg-input);
-  border: 1rpx solid var(--border-color);
-  border-radius: 12rpx;
-  padding: 0 24rpx;
-  font-size: 28rpx;
-}
-
-.modal-actions {
-  display: flex;
-  gap: 24rpx;
-  margin-top: 32rpx;
-}
-
-.cancel-btn, .confirm-btn {
-  flex: 1;
-  height: 72rpx;
-  border-radius: 16rpx;
-  border: none;
-  font-size: 28rpx;
-}
-
-.cancel-btn {
-  background: var(--bg-input);
-  color: var(--text-secondary);
-}
-
-.confirm-btn {
-  background: var(--brand-gradient);
-  color: #fff;
-}
+.modal-mask { position: fixed; inset: 0; background: rgba(13,37,61,.45); display: flex; align-items: center; justify-content: center; z-index: 999; }
+.modal-content { width: 82%; background: $canvas; border-radius: $r-lg; padding: 36rpx; box-shadow: $shadow-md; }
+.modal-title { font-size: 32rpx; font-weight: 700; color: $ink; margin-bottom: 24rpx; display: block; }
+.input-group { margin-bottom: 20rpx; display: flex; flex-direction: column; gap: 8rpx; }
+.label { font-size: 22rpx; color: $ink-3; }
+.modal-actions { display: flex; gap: 16rpx; margin-top: 28rpx; }
+.modal-actions button { flex: 1; }
 </style>

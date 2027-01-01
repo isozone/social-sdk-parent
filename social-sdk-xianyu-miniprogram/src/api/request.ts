@@ -1,5 +1,6 @@
-import { encryptPayload, decryptResponse } from './encrypt'
-
+// 后端（manager）对小程序走明文 JSON：/api/mini/{route} 经 MiniProgramPrefixStripFilter
+// 改写为 /api/{route}，AuthController 等收明文 @RequestBody、返明文 ApiResponse。
+// 旧的端到端 AES-GCM 加密层与后端不匹配，登录/所有写操作都会 4xx，故停用加密，直发明文。
 // 服务器地址闭环：登录页「服务器」切换写入 aiyudb_server_base，所有请求/上传实时读取。
 // 默认空串 = 同源；自定义地址 = 跨域部署。配置一次后台基础 URL 即可贯通业务。
 export function readServerBase(): string {
@@ -38,18 +39,13 @@ export async function request<T = any>(cfg: ReqConfig): Promise<T> {
     let body: any = cfg.data
 
     if (isGet && body) {
-      const params = new URLSearchParams()
-      Object.entries(body).forEach(([k, v]) => {
-        if (v !== undefined && v !== null) {
-          params.append(k, String(v))
-        }
-      })
-      const q = params.toString()
+      // URLSearchParams 在小程序环境不可用，手动拼接 query
+      const entries = Object.entries(body).filter(([, v]) => v !== undefined && v !== null)
+      const q = entries.map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`).join('&')
       url += q ? `${url.includes('?') ? '&' : '?'}${q}` : ''
       body = undefined
-    } else if (!isGet && body) {
-      body = await encryptPayload(body)
     }
+    // 非 GET：body 保持明文 JSON（与后端 @RequestBody 对齐），不做加密
 
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
@@ -92,11 +88,7 @@ export async function request<T = any>(cfg: ReqConfig): Promise<T> {
       throw new Error(data?.message || '请求失败')
     }
 
-    let result = data?.data
-    if (result?.d) {
-      result = await decryptResponse(result)
-    }
-    return result as T
+    return (data?.data ?? data) as T
   } finally {
     if (cfg.loading !== false) {
       uni.hideLoading()
