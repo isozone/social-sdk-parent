@@ -79,12 +79,10 @@
               @click="reloginAccount(row)"
             >重新登录</el-button>
             <el-button
-              v-if="['COOKIE_EXPIRED','OFFLINE','FROZEN'].includes(row.status)"
               size="small" type="success" text
               @click="openChromeRelogin(row)"
             >Chrome 内扫码</el-button>
             <el-button
-              v-if="['COOKIE_EXPIRED','OFFLINE','FROZEN'].includes(row.status)"
               size="small" type="warning" text
               @click="openCaptchaControl(row)"
             >验证码接管</el-button>
