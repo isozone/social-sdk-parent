@@ -170,8 +170,8 @@ public class RenewLoginController {
         }
         // 用户正在看画面 = 扫码进行中，续期守卫，避免保活把登录页抢走
         cookieRenewService.touchReloginGuard(accountId);
-        // 每次取图前再点一次「保持」，避免弹窗在 8 秒倒计时里被自动选成「不保持」
-        cookieRenewService.clickKeepLoginConfirm(acc);
+        // 「保持」点击只在 chrome-status 里做：截图接口每 5 秒被轮询一次，
+        // 再叠加一次 CDP 往返会让单次耗时翻倍，前端表现为请求堆积与「网络错误」。
         return cookieRenewService.capturePageShot(acc)
                 .map(m -> ApiResponse.<Map<String, Object>>ok(Map.of(
                         "image", m.get("image"),

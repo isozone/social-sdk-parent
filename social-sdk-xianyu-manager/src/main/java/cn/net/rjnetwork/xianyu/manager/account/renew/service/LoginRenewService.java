@@ -235,15 +235,41 @@ continue;
     }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
+    /**
+     * A3 升级不再自己发起 SDK 扫码，改为标记待人工「Chrome 内扫码」并推通知。
+     * <p>保证全系统只有一条能拿到持久登录票据（unb/sgcookie/tracknick）的登录链路。</p>
+     */
+    RenewResult renewViaChromeHandoff(XianyuAccount account) {
+        log.warn("[A3] account {} 需要持久票据，SDK 接口扫码已下线，请通过「Chrome 内扫码」完成登录",
+                account.getId());
+        account.setStatus("COOKIE_EXPIRED");
+        account.setLastError("需通过「Chrome 内扫码」重新登录（SDK 接口扫码只能获取会话级 cookie，已下线）");
+        account.setUpdatedAt(java.time.LocalDateTime.now());
+        accountMapper.updateById(account);
+        try {
+            publishLoginFailed(account);
+        } catch (Exception e) {
+            log.debug("[A3] account {} handoff notify failed: {}", account.getId(), e.getMessage());
+        }
+        return RenewResult.FAILED;
+    }
+
     public RenewResult renewOne(XianyuAccount account, LoginRenewSchedule schedule) {
         if (!circuitBreaker.allowRequest(account.getId(), "LOGIN_RENEW")) {
             return RenewResult.SKIPPED;
         }
         String method = Optional.ofNullable(schedule.getLoginMethod()).orElse("QR");
         try {
-            RenewResult r = "PASSWORD".equalsIgnoreCase(method)
-                    ? renewViaPassword(account, schedule)
-                    : renewViaQr(account);
+            RenewResult r;
+            if ("PASSWORD".equalsIgnoreCase(method)) {
+                r = renewViaPassword(account, schedule);
+            } else {
+                // SDK 接口扫码（generate.do / query.do）已下线：实测其 CONFIRMED 响应
+                // 不含 keepLoginConfirmPayload，longestCookieMaxAgeSeconds=0，只下发会话级
+                // cookie —— 用它"续期"等于写入一个注定 24 小时内死亡的 cookie，
+                // 还会污染 A1 的保活判据。登录/换票统一走「Chrome 内扫码」。
+                r = renewViaChromeHandoff(account);
+            }
             if (r == RenewResult.SUCCESS) {
                 circuitBreaker.recordSuccess(account.getId(), "LOGIN_RENEW");
             } else if (r == RenewResult.FAILED) {

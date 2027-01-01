@@ -41,8 +41,6 @@
             <p>未提交 {{ item.waiting }} 笔 · 已发待回执 {{ item.awaitingAck }} 笔 · 需核对 {{ item.review }} 笔</p>
             <p v-if="item.review || item.awaitingAck">请先核对原始订单和发货记录。待回执及结果不明的任务不会自动重发。</p>
           </div>
-          <el-button v-if="item.state === 'REAUTH' && accountFor(item)" type="primary" plain
-            @click="reloginAccount(accountFor(item))">验证原账号</el-button>
         </div>
       </section>
       <el-table :data="accounts" stripe v-loading="loading" class="accounts-table">
@@ -73,11 +71,6 @@
           <template #default="{ row }">
             <el-button size="small" type="primary" text @click="viewDetail(row)">详情</el-button>
             <el-button size="small" type="warning" text @click="editAccount(row)">编辑</el-button>
-            <el-button
-              v-if="['COOKIE_EXPIRED','OFFLINE','FROZEN'].includes(row.status)"
-              size="small" type="danger" text
-              @click="reloginAccount(row)"
-            >重新登录</el-button>
             <el-button
               size="small" type="success" text
               @click="openChromeRelogin(row)"
@@ -864,6 +857,7 @@ const chromeShotMsg = ref('')
 const chromeShotAccId = ref(null)
 const chromeLogouting = ref(false)
 const chromeStarting = ref(false)
+const shotBusy = ref(false)
 
 async function doChromeLogout() {
   const id = chromeShotAccId.value
@@ -886,7 +880,8 @@ let shotTimer = null
 
 async function refreshChromeShot() {
   const id = chromeShotAccId.value
-  if (!id) return
+  if (!id || shotBusy) return
+  shotBusy = true
   try {
     const res = await chromeReloginShot(id)
     if (res && res.success === false) {
@@ -899,15 +894,18 @@ async function refreshChromeShot() {
       chromeShotMsg.value = d.message || '请用闲鱼 App 扫描画面中的二维码'
     }
     if (shotTimer == null && chromeShotVisible.value) {
-      shotTimer = setInterval(refreshChromeShot, 2500)
+      shotTimer = setInterval(refreshChromeShot, 5000)
     }
   } catch (e) {
     chromeShotMsg.value = '截图请求失败：' + (e?.message || e)
+  } finally {
+    shotBusy = false
   }
 }
 
 function closeChromeShot() {
   chromeShotVisible.value = false
+  stopChromePoll()
   if (shotTimer) { clearInterval(shotTimer); shotTimer = null }
 }
 

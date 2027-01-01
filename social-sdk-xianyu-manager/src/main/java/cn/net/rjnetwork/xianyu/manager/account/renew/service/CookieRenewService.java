@@ -495,7 +495,16 @@ public class CookieRenewService {
             try {
                 ApiCookieRenewService.RenewResult apiResult = apiCookieRenewService.renewViaApi(account);
                 if (apiResult == ApiCookieRenewService.RenewResult.SUCCESS) {
-                    return RenewResult.SUCCESS;
+                    // 有效性判定：HTTP 续期成功不等于续到了有效会话。只有同时持有持久票据
+                    // （unb + sgcookie/tracknick）才算真续上；否则视为假成功，继续走浏览器通道，
+                    // 避免"记为成功但 24h 后仍然掉线"。
+                    if (hasPersistentTicket(account.getCookieHeader())) {
+                        log.info("[A1] account {} A2 纯 HTTP 续期成功且持久票据齐备，本次续期有效",
+                                account.getId());
+                        return RenewResult.SUCCESS;
+                    }
+                    log.warn("[A1] account {} A2 报成功但库中无持久票据，按未续上处理，转浏览器通道",
+                            account.getId());
                 }
                 if (apiResult == ApiCookieRenewService.RenewResult.SKIPPED) {
                     return RenewResult.SKIPPED;
@@ -523,12 +532,29 @@ public class CookieRenewService {
         }
         String newCookie = newCookieOpt.get();
         if (isSessionNotRenewed(newCookie, oldSessionValues)) {
+            // 死锁修复：本判据先于第 5 步的票据收割返回 FAILED，而库里 cookie 之所以
+            // 缺少 cookie2/unb/sgcookie，正是因为过去每次都被这里拦下、从不写回
+            // （实测容器 jar 内 unb≈3天、sgcookie/tracknick≈365天 一直都在，
+            //  但库里始终没有）。因此容器已持有持久票据而库中没有时，必须收割。
+            // sgcookie/tracknick 是约 365 天的稳定票据，健康账号本来就不会每次轮换；
+            // 只要本次提取与库中都已持有持久票据，就属于健康状态，不能因"值没变"判失败，
+            // 否则健康账号会被持续记为 FAILED 并触发熔断与退避（实测连续失败已达数百次）。
+            boolean ticketsHealthy = hasPersistentTicket(newCookie)
+                    && hasPersistentTicket(account.getCookieHeader());
+            if (ticketsHealthy) {
+                log.info("[A1] account {} session 值未轮换但持久票据齐备（unb+sgcookie/tracknick），"
+                        + "视为健康续期，继续写回", account.getId());
+            } else if (hasPersistentTicket(newCookie)) {
+                log.warn("[A1] account {} session cookie 未换新，但容器已持有持久登录票据且库中缺失，"
+                        + "按票据收割回写（不再判 FAILED）", account.getId());
+            } else {
             // 导航后关键 session cookie 全部未换新：会话未被服务端续命，写回旧值只会制造
             // 「续期成功但 24h 后突然死亡」的假阳性。判 FAILED 走退避重试，连续失败由升级链兜底。
             log.warn("[A1] account {} 导航后关键 session cookie 未换新（{}），判未续上，不写回旧值",
                     account.getId(), String.join("/", SESSION_COOKIE_NAMES));
             circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "session 未续上（cookie 未换新）");
             return RenewResult.FAILED;
+            }
         }
 
         // 5. 校验新 Cookie 有效性
