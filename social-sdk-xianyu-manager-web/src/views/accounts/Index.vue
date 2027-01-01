@@ -279,6 +279,20 @@
         <el-button type="primary" :loading="reloginState.submitting" :disabled="!!reloginState.qrCodeDataUrl" @click="handleReloginQr">生成二维码</el-button>
       </template>
     </el-dialog>
+    <!-- Chrome 扫码画面（headless 无窗口，必须回显截图） -->
+    <el-dialog v-model="chromeShotVisible" title="Chrome 内扫码" width="420px"
+               :close-on-click-modal="false" @close="closeChromeShot">
+      <div class="shot-box">
+        <img v-if="chromeShotData" :src="chromeShotData" class="shot-img" alt="登录页画面" />
+        <div v-else class="shot-empty">{{ chromeShotMsg || '载入中…' }}</div>
+      </div>
+      <div class="shot-tip">{{ chromeShotMsg }}</div>
+      <template #footer>
+        <el-button @click="refreshChromeShot">刷新画面</el-button>
+        <el-button type="primary" @click="closeChromeShot">关闭</el-button>
+      </template>
+    </el-dialog>
+
 
     <!-- 账号详情抽屉 -->
     <el-drawer v-model="showDetailDrawer" :title="`账号详情 — ${detailForm.accountName || ''}`" size="560px" destroy-on-close>
@@ -352,6 +366,7 @@ import {
 import {
   chromeReloginStart,
   chromeReloginStatus,
+  chromeReloginShot,
 } from '@/api/renew'
 import api from '@/api/request'
 
@@ -825,7 +840,10 @@ function openChromeRelogin(row) {
       ElMessage.error(res.message || '打开 Chrome 登录页失败')
       return
     }
-    ElMessage.success('Chrome 登录页已打开，请用闲鱼 App 扫码确认；「保持登录」由系统自动勾选')
+    chromeShotAccId.value = row.id
+    chromeShotVisible.value = true
+    chromeShotMsg.value = '正在载入登录页画面…'
+    refreshChromeShot()
     startChromePoll(row.id)
   }).catch((e) => {
     ElMessage.error('打开失败：' + (e?.message || e))
@@ -836,7 +854,39 @@ function openCaptchaControl(row) {
   window.open(`/captcha-control?accountId=${row.id}`, '_blank')
 }
 
+const chromeShotVisible = ref(false)
+const chromeShotData = ref('')
+const chromeShotMsg = ref('')
+const chromeShotAccId = ref(null)
 let chromePoll = null
+let shotTimer = null
+
+async function refreshChromeShot() {
+  const id = chromeShotAccId.value
+  if (!id) return
+  try {
+    const res = await chromeReloginShot(id)
+    if (res && res.success === false) {
+      chromeShotMsg.value = res.message || '截图失败'
+      return
+    }
+    const d = (res && res.data) || {}
+    if (d.image) {
+      chromeShotData.value = 'data:image/jpeg;base64,' + d.image
+      chromeShotMsg.value = d.message || '请用闲鱼 App 扫描画面中的二维码'
+    }
+    if (shotTimer == null && chromeShotVisible.value) {
+      shotTimer = setInterval(refreshChromeShot, 2500)
+    }
+  } catch (e) {
+    chromeShotMsg.value = '截图请求失败：' + (e?.message || e)
+  }
+}
+
+function closeChromeShot() {
+  chromeShotVisible.value = false
+  if (shotTimer) { clearInterval(shotTimer); shotTimer = null }
+}
 
 function stopChromePoll() {
   if (chromePoll) { clearInterval(chromePoll); chromePoll = null }
@@ -951,6 +1001,7 @@ watch(showReloginDialog, open => {
 }, { flush: 'sync' })
 onUnmounted(() => {
   stopChromePoll()
+  if (shotTimer) { clearInterval(shotTimer); shotTimer = null }
   ++loadGeneration
   resetQrState()
   resetReloginState()
@@ -960,6 +1011,11 @@ onMounted(loadAccounts)
 </script>
 
 <style scoped>
+.shot-box { display: flex; justify-content: center; min-height: 300px; background: var(--bg-surface-2, #f7f8fa); border-radius: 8px; overflow: hidden; }
+.shot-img { width: 100%; object-fit: contain; }
+.shot-empty { align-self: center; color: var(--el-text-color-secondary, #909399); font-size: 14px; padding: 20px; }
+.shot-tip { margin-top: 10px; font-size: 13px; color: var(--el-text-color-secondary, #909399); text-align: center; }
+
 /* ===== 页面布局 ===== */
 .accounts-page .el-card__header { padding: 20px; }
 .accounts-table { margin-top: 16px; }

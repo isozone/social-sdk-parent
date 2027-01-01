@@ -358,6 +358,40 @@ public class CookieRenewService {
         return hasPersistentTicket(cookieHeader);
     }
 
+    /**
+     * 对外暴露：截取账号 Chrome 容器当前页面（base64 jpeg）并附带当前 URL。
+     * <p>Chrome 以 --headless=new 运行，没有可视窗口，用户「点了 Chrome 内扫码
+     * 却没有任何画面可扫」。因此必须把 CDP 截图回传给前端，让用户在后台页面里
+     * 直接看到二维码并扫码。</p>
+     *
+     * @return Map: { image: base64(jpeg), href: 当前页面 URL }；失败返回 empty
+     */
+    public java.util.Optional<java.util.Map<String, String>> capturePageShot(XianyuAccount account) {
+        if (account == null) return java.util.Optional.empty();
+        try {
+            String endpoint = resolveCdpEndpoint(account);
+            if (endpoint == null || endpoint.isBlank()) return java.util.Optional.empty();
+            String wsUrl = resolvePageWsUrl(endpoint);
+            try (CdpSession session = CdpSession.connect(wsUrl, CDP_HTTP)) {
+                ObjectNode png = JSON.createObjectNode();
+                png.put("format", "jpeg");
+                png.put("quality", 70);
+                JsonNode shot = session.send("Page.captureScreenshot", png);
+                String img = shot == null ? null : shot.path("data").asText(null);
+                if (img == null || img.isBlank()) return java.util.Optional.empty();
+                ObjectNode u = JSON.createObjectNode();
+                u.put("expression", "String(location.href || '')");
+                u.put("returnByValue", true);
+                JsonNode r = session.send("Runtime.evaluate", u);
+                String href = r == null ? "" : r.path("result").path("value").asText("");
+                return java.util.Optional.of(java.util.Map.of("image", img, "href", href == null ? "" : href));
+            }
+        } catch (Exception e) {
+            log.warn("[A1] capturePageShot 失败 account {}: {}", account.getId(), e.getMessage());
+            return java.util.Optional.empty();
+        }
+    }
+
     /** 对外暴露：经 CDP 从容器 cookie jar 提取生态 cookie（Chrome 内扫码登录回写链路用）。 */
     public Optional<String> extractCookieHeaderViaCdp(XianyuAccount account) {
         return extractCookieViaCdp(account);

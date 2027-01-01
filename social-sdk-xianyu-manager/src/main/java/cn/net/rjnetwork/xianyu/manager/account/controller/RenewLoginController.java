@@ -97,6 +97,29 @@ public class RenewLoginController {
                 "message", "登录页已打开，请用闲鱼 App 扫码并确认登录"));
     }
 
+    /** 回显容器当前画面：headless 无窗口，用户必须靠这张图扫码。 */
+    @GetMapping("/chrome-shot")
+    public ApiResponse<Map<String, Object>> chromeShot(@PathVariable Long accountId) {
+        XianyuAccount acc = accountMapper.selectById(accountId);
+        if (acc == null) {
+            return ApiResponse.fail("NOT_FOUND", "账号不存在");
+        }
+        if (sessions.get(accountId) == null) {
+            return ApiResponse.fail("NOT_STARTED", "请先点击「Chrome 内扫码」打开登录页");
+        }
+        // 每次取图前再点一次「保持」，避免弹窗在 8 秒倒计时里被自动选成「不保持」
+        cookieRenewService.clickKeepLoginConfirm(acc);
+        return cookieRenewService.capturePageShot(acc)
+                .map(m -> ApiResponse.<Map<String, Object>>ok(Map.of(
+                        "image", m.get("image"),
+                        "href", m.get("href"),
+                        "message", m.get("href") != null && m.get("href").contains("login")
+                                ? "请用闲鱼 App 扫描画面中的二维码"
+                                : "当前页面已离开登录页，可能已登录完成")))
+                .orElseGet(() -> ApiResponse.fail("SHOT_FAILED",
+                        "截图失败：容器未就绪或页面不可用（请重试或重新点击「Chrome 内扫码」）"));
+    }
+
     /** 轮询：提取容器 cookie → 校验登录态 → 自动回写账号。 */
     @GetMapping("/chrome-status")
     public ApiResponse<Map<String, Object>> chromeStatus(@PathVariable Long accountId) {
