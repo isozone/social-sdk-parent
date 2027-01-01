@@ -276,9 +276,20 @@ public class CookieRenewService {
             (() => {
               const sel = 'button.keep-login-btn, .keep-login-confirm-footer button, .keep-login button';
               const btns = Array.from(document.querySelectorAll(sel));
-              const hit = btns.find(b => (b.textContent || '').trim() === '\u4fdd\u6301');
-              if (hit) { hit.click(); return JSON.stringify({ clicked: true, total: btns.length }); }
-              return JSON.stringify({ clicked: false, total: btns.length,
+              // 关键：弹窗 DOM 在扫码前就已存在但隐藏（实测未扫码 total=4 也命中），
+              // 必须要求按钮与容器均可见，否则会提前点掉隐藏按钮，真弹窗出现时反而不点。
+              const visible = (el) => {
+                if (!el) return false;
+                const r = el.getBoundingClientRect();
+                if (r.width <= 0 || r.height <= 0) return false;
+                const st = getComputedStyle(el);
+                return st.visibility !== 'hidden' && st.display !== 'none' && st.opacity !== '0';
+              };
+              const dlg = document.querySelector('.keep-login-confirm');
+              const dlgShown = visible(dlg) && visible(dlg ? dlg.parentElement : null);
+              const hit = btns.filter(b => (b.textContent || '').trim() === '\u4fdd\u6301').find(visible);
+              if (hit && dlgShown) { hit.click(); return JSON.stringify({ clicked: true, total: btns.length, dlgShown: true }); }
+              return JSON.stringify({ clicked: false, total: btns.length, dlgShown: dlgShown, hitVisible: !!hit,
                                       texts: btns.map(b => (b.textContent || '').trim().slice(0, 12)).slice(0, 4) });
             })()
             """;
