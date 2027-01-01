@@ -265,6 +265,88 @@ public class CookieRenewService {
         }
     }
 
+    /**
+     * 「保持登录状态」弹窗点击脚本。
+     * <p>实测（CDP dump mini_login.htm DOM）：扫码确认后出现
+     * {@code div.keep-login-confirm}，footer 内两个 {@code button.keep-login-btn}，
+     * 文案分别是「不保持（8 秒后自动选择）」和「保持」。
+     * 只匹配严格等于「保持」的按钮，绝不误点「不保持」。</p>
+     */
+    private static final String KEEP_LOGIN_CLICK_JS = """
+            (() => {
+              const sel = 'button.keep-login-btn, .keep-login-confirm-footer button, .keep-login button';
+              const btns = Array.from(document.querySelectorAll(sel));
+              const hit = btns.find(b => (b.textContent || '').trim() === '\u4fdd\u6301');
+              if (hit) { hit.click(); return JSON.stringify({ clicked: true, total: btns.length }); }
+              return JSON.stringify({ clicked: false, total: btns.length,
+                                      texts: btns.map(b => (b.textContent || '').trim().slice(0, 12)).slice(0, 4) });
+            })()
+            """;
+
+    /**
+     * 经 CDP 点击扫码确认后的「保持登录」→「保持」。
+     * <p>官方页面 8 秒倒计时结束会自动选择「不保持」，服务端随即只下发会话级票据，
+     * 账号约 24h 被回收；而 Chrome 是 {@code --headless=new} 启动，弹窗不可见、
+     * 人工无法点击，因此这一步只能由代码完成。这是 cookie 24 小时过期的直接原因。</p>
+     */
+    public boolean clickKeepLoginConfirm(XianyuAccount account) {
+        if (account == null) return false;
+        try {
+            String endpoint = resolveCdpEndpoint(account);
+            if (endpoint == null || endpoint.isBlank()) return false;
+            String wsUrl = resolvePageWsUrl(endpoint);
+            try (CdpSession session = CdpSession.connect(wsUrl, CDP_HTTP)) {
+                ObjectNode script = JSON.createObjectNode();
+                script.put("expression", KEEP_LOGIN_CLICK_JS);
+                script.put("returnByValue", true);
+                JsonNode result = session.send("Runtime.evaluate", script);
+                String value = result == null ? null : result.path("result").path("value").asText(null);
+                if (value == null) return false;
+                boolean clicked = value.contains("\"clicked\":true");
+                if (clicked) {
+                    log.info("[A1] account {} 已自动点击「保持登录」，争取持久票据 unb/sgcookie", account.getId());
+                } else if (log.isDebugEnabled()) {
+                    log.debug("[A1] account {} 未见「保持」按钮: {}", account.getId(),
+                            value.length() > 200 ? value.substring(0, 200) : value);
+                }
+                return clicked;
+            }
+        } catch (Exception e) {
+            log.debug("[A1] clickKeepLoginConfirm failed for account {}: {}", account.getId(), e.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * 扫码期间守护：轮询点击「保持」，抢在 8 秒自动「不保持」之前。
+     * <p>用户何时扫完不可预知，因此在超时窗口内持续轮询；命中后再补点一次以防
+     * 弹窗重复渲染，随后退出。线程为 daemon，不阻塞 JVM 退出。</p>
+     */
+    public Thread startKeepLoginWatcher(XianyuAccount account, long timeoutMs) {
+        Thread t = new Thread(() -> {
+            long deadline = System.currentTimeMillis() + timeoutMs;
+            int hits = 0;
+            while (System.currentTimeMillis() < deadline && !Thread.currentThread().isInterrupted()) {
+                if (clickKeepLoginConfirm(account)) {
+                    hits++;
+                    try { Thread.sleep(900); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                    clickKeepLoginConfirm(account);
+                    break;
+                }
+                try { Thread.sleep(700); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            }
+            log.info("[A1] account {} 保持登录守护结束，点击命中 {} 次", account.getId(), hits);
+        }, "keep-login-watch-" + account.getId());
+        t.setDaemon(true);
+        t.start();
+        return t;
+    }
+
+    /** 对外暴露：容器 cookie 是否已含持久登录票据（unb + sgcookie/tracknick）。 */
+    public static boolean persistentTicketPresent(String cookieHeader) {
+        return hasPersistentTicket(cookieHeader);
+    }
+
     /** 对外暴露：经 CDP 从容器 cookie jar 提取生态 cookie（Chrome 内扫码登录回写链路用）。 */
     public Optional<String> extractCookieHeaderViaCdp(XianyuAccount account) {
         return extractCookieViaCdp(account);

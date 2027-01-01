@@ -86,7 +86,11 @@ public class RenewLoginController {
             return ApiResponse.fail("NAV_FAIL", "打开登录页失败，请重试或查看服务日志");
         }
         sessions.put(accountId, new RenewSession());
-        log.info("[RENEW] account {} chrome login session started", accountId);
+        // Chrome 为 headless，扫码后出现的「保持登录状态」弹窗人工看不见也点不到，
+        // 而页面 8 秒后会自动选「不保持」，导致只拿到会话级 cookie、约 24h 即失效。
+        // 因此开启守护线程，在用户扫码期间抢在倒计时前自动点「保持」。
+        cookieRenewService.startKeepLoginWatcher(acc, 180_000L);
+        log.info("[RENEW] account {} chrome login session started, keep-login watcher on", accountId);
         return ApiResponse.ok(Map.of(
                 "sessionId", accountId,
                 "status", "WAITING_SCAN",
@@ -104,6 +108,8 @@ public class RenewLoginController {
             sessions.remove(accountId);
             return ApiResponse.ok(Map.of("status", "NOT_STARTED", "message", "账号不存在"));
         }
+        // 弹窗可能在守护线程结束后才出现，轮询时再补一次点击尝试（幂等）
+        cookieRenewService.clickKeepLoginConfirm(acc);
         Optional<String> cookie = cookieRenewService.extractCookieHeaderViaCdp(acc);
         if (cookie.isEmpty()) {
             return ApiResponse.ok(Map.of("status", "WAITING_SCAN",
@@ -121,6 +127,13 @@ public class RenewLoginController {
                     "message", "已取到 Cookie 但登录态未生效，请确认已在页面完成扫码并登录"));
         }
         // 自动回写：cookie + 状态恢复 + 清错误 + 刷新登录时间
+        // 客观断言票据级别：没有 unb/sgcookie 就说明「保持」没点上，
+        // 账号仍会在约 24h 被回收，必须让运维看得见，而不是等下次保活失败才发现。
+        boolean persistent = CookieRenewService.persistentTicketPresent(cookie.get());
+        if (!persistent) {
+            log.warn("[RENEW] account {} 已登录但容器 cookie 缺少持久票据（unb+sgcookie/tracknick），"
+                    + "预计仍会在约 24h 失效", accountId);
+        }
         acc.setCookieHeader(cookie.get());
         acc.setStatus("ACTIVE");
         acc.setLastError(null);
