@@ -539,23 +539,24 @@ public class CookieRenewService {
             // sgcookie/tracknick 是约 365 天的稳定票据，健康账号本来就不会每次轮换；
             // 只要本次提取与库中都已持有持久票据，就属于健康状态，不能因"值没变"判失败，
             // 否则健康账号会被持续记为 FAILED 并触发熔断与退避（实测连续失败已达数百次）。
-            // 判定规则（修复）：
-            //   - 本次容器提取的 cookie 已含持久票据（unb + sgcookie/tracknick）→ 健康，写回；
-            //     其中库中尚无票据属于首次收割，库中已有属于正常稳定态（票据本就不每次轮换）。
-            //   - 无持久票据 → 才按「session 未续上」判 FAILED，防止把会话级旧值写回制造假阳性。
-            if (hasPersistentTicket(newCookie)) {
-                if (hasPersistentTicket(account.getCookieHeader())) {
-                    log.info("[A1] account {} session 值未轮换但持久票据齐备（unb+sgcookie/tracknick），"
-                            + "视为健康续期，继续写回", account.getId());
-                } else {
-                    log.warn("[A1] account {} 容器已持有持久登录票据但库中缺失，按票据收割回写", account.getId());
-                }
+            // 判定规则（根因修复）：
+            // 持久票据 unb/sgcookie/tracknick 是「保持在线」后由服务端下发的长期票据，
+            // 它们存在只证明账号曾经完成过一次完整登录，【不证明本次访问续上了 24h 会话 TTL】。
+            // 真正的续命标志是会话级 cookie2 被服务端换新。cookie2 未轮换时写回并刷新
+            // cookie_expires_at 是假阳性（实测 18:50 写回后 A1 每 90min 跑一圈，cookie2 始终
+            // 为扫码当时的旧值，24h 硬 TTL 照样到期死亡）。
+            //   - 库中尚无持久票据（首次收割场景）→ 允许写回，把容器里的 unb/sgcookie 收进库，
+            //     后续第 5 步 checkLoginStatus 仍做真实登录态校验兜底；
+            //   - 库中已有持久票据 → 本次未真续命，判 FAILED 走退避/A3 升级链，不再误报 SUCCESS。
+            if (hasPersistentTicket(newCookie) && !hasPersistentTicket(account.getCookieHeader())) {
+                log.warn("[A1] account {} 容器已持有持久登录票据但库中缺失，按票据收割回写", account.getId());
             } else {
-                // 两边都没有持久票据：会话未被服务端续命，写回旧值只会制造
-                // 「续期成功但 24h 后突然死亡」的假阳性。判 FAILED 走退避重试，连续失败由升级链兜底。
-                log.warn("[A1] account {} 导航后关键 session cookie 未换新（{}），判未续上，不写回旧值",
-                        account.getId(), String.join("/", SESSION_COOKIE_NAMES));
-                circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "session 未续上（cookie 未换新）");
+                // session 值未换新（cookie2 未轮换）且库中已持有持久票据：
+                // 服务端未为本次访问续命，写回旧值只会制造「续期成功但 24h 后突然死亡」的假阳性。
+                // 判 FAILED 走退避重试，连续失败由升级链兜底（A3 扫码）。
+                log.warn("[A1] account {} 导航后关键 session cookie 未换新（cookie2 未轮换），"
+                        + "服务端未续命，判未续上，不写回旧值", account.getId());
+                circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "session 未续命（cookie2 未轮换）");
                 return RenewResult.FAILED;
             }
         }
@@ -563,22 +564,18 @@ public class CookieRenewService {
         // 5. 校验新 Cookie 有效性
         XianyuLoginApiService.LoginStatusResult verify = new XianyuLoginApiService(newCookie).checkLoginStatus(newCookie);
         if (verify == null || !verify.loggedIn) {
-            // 关键补丁：MTOP 探测可能因 _m_h5_tk 抖动/限流误判未登录，但浏览器 jar 里
-            // 已拿到 unb + sgcookie/tracknick 这类持久登录票据（人工扫码「保持在线」的结果）。
-            // 此时必须收割回写，而不是累计失败把恢复路径熔断掉。
-            if (hasPersistentTicket(newCookie)) {
-                log.warn("[A1] account {} MTOP 探测判定未登录，但容器 cookie 含持久登录票据，按有效票据收割回写",
-                        account.getId());
-            } else {
-                circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "新 Cookie 校验未通过");
-                // 仅「真正登录态失效」才推送 ACCOUNT_COOKIE_EXPIRED；
-                // 可恢复签名错误（TOKEN_EXOIRED / ILLEGAL_REQUEST / TOKEN_EMPTY 等）只是 _m_h5_tk 抖动，
-                // 登录 cookie 本体仍健康，误推送会让用户以为 cookie 过期。
-                if (isRealLoginExpired(verify)) {
-                    publishLoginExpired(account);
-                }
-                return RenewResult.FAILED;
+            // MTOP 探测判定未登录 = 真实登录态失效（白名单 isRealLoginExpired 已区分可恢复抖动）。
+            // 持久票据 unb/sgcookie 只证明账号曾完成过登录，不能覆盖本次 MTOP 的未登录判定：
+            // 若在此分支强行收割回写，账号 24h 后 session 真实死亡时仍会被误判 SUCCESS，
+            // 这正是「24h 必过期」bug 的另一处假阳性来源。判 FAILED 走退避/A3 升级链。
+            circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "新 Cookie 校验未通过");
+            // 仅「真正登录态失效」才推送 ACCOUNT_COOKIE_EXPIRED；
+            // 可恢复签名错误（TOKEN_EXOIRED / ILLEGAL_REQUEST / TOKEN_EMPTY 等）只是 _m_h5_tk 抖动，
+            // 登录 cookie 本体仍健康，误推送会让用户以为 cookie 过期。
+            if (isRealLoginExpired(verify)) {
+                publishLoginExpired(account);
             }
+            return RenewResult.FAILED;
         }
 
         // 6. 写回加密 Cookie + 恢复 ACTIVE
