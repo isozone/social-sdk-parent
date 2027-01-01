@@ -478,6 +478,14 @@ public class MessageService {
                 }
                 try {
                     String normalizedCid = normalizeCid(cid);
+                    // 已知空会话在 TTL 内不再重复拉取
+                    Long emptyUntil = emptyHistoryCids.get(normalizedCid);
+                    if (emptyUntil != null) {
+                        if (emptyUntil > System.currentTimeMillis()) {
+                            continue;
+                        }
+                        emptyHistoryCids.remove(normalizedCid);
+                    }
                     JsonNode historyData = msgApi.getMessageHistory(normalizedCid, 20);
                     if (isLwpError(historyData)) {
                         log.warn("[MESSAGE] history lwp error for cid={}, resp={}", cid, truncate(String.valueOf(historyData), 1000));
@@ -929,7 +937,12 @@ public class MessageService {
         }
         List<JsonNode> messages = extractArrayNodes(historyData, "userMessageModels", "messages", "messageList", "userMessages", "list");
         if (messages.isEmpty()) {
-            log.warn("[MESSAGE] history has no messages, cid={}, keys={}, resp={}", fallbackCid, fieldNames(historyData), truncate(historyData.toString(), 2000));
+            // 服务端确实返回空 body（code=200、hasMore=0、无消息数组），属正常空会话，
+            // 不是故障：降为 DEBUG 并记 TTL，避免每轮刷日志与重复拉取
+            emptyHistoryCids.put(fallbackCid, System.currentTimeMillis() + EMPTY_HISTORY_TTL_MS);
+            if (log.isDebugEnabled()) {
+                log.debug("[MESSAGE] history has no messages, cid={}, keys={}", fallbackCid, fieldNames(historyData));
+            }
             return;
         }
         int before = messages.size();
@@ -1027,6 +1040,16 @@ public class MessageService {
         String userId = firstText(node, "userId", "peerUserId", "counterUserId", "receiverId", "buyerId");
         return userId.isEmpty() ? "" : normalizeCid(userId);
     }
+
+    /**
+     * 已知"无历史消息"的会话（cid → 到期时间）。
+     * <p>实测这些多为系统/官方会话，服务端确实返回空 body
+     * （code=200、body 内无消息数组、hasMore=0）。每轮重复拉取既无意义又刷日志
+     * （3 小时 2290 条 MESSAGE 日志），故记一个 TTL 跳过。</p>
+     */
+    private final java.util.concurrent.ConcurrentHashMap<String, Long> emptyHistoryCids =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final long EMPTY_HISTORY_TTL_MS = 30 * 60 * 1000L;
 
     private String firstText(JsonNode node, String... fields) {
         if (node == null || node.isMissingNode() || node.isNull()) return "";

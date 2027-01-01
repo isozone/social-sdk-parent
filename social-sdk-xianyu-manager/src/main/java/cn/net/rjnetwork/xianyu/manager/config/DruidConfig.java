@@ -86,7 +86,10 @@ public class DruidConfig {
 
         // ===== 连接泄漏检测 =====
         // SQLite 单连接启动初始化阶段容易被 removeAbandoned 误判，保持关闭。
-        ds.setRemoveAbandoned(!"sqlite".equalsIgnoreCase(dialect));
+        // Druid 自身告警 "removeAbandoned is true, not use in production"：该机制按时间
+        // 强制回收连接，负载高或长事务时会误杀仍在使用的连接。连接生命周期由 Spring
+        // 与 MyBatis 统一管理（try-with-resources / SqlSessionTemplate），不需要它兜底。
+        ds.setRemoveAbandoned(false);
         ds.setRemoveAbandonedTimeout(1800);
         ds.setLogAbandoned(false);
 

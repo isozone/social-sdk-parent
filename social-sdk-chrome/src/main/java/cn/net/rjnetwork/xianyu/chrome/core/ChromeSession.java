@@ -549,7 +549,7 @@ public class ChromeSession {
             try {
                 if (Files.exists(lock)) {
                     Files.deleteIfExists(lock);
-                    log.warn("[SESSION] 已清理残留 Chrome 锁文件: {}", lock);
+                    log.info("[SESSION] 已清理残留 Chrome 锁文件: {}", lock);
                 }
             } catch (Exception e) {
                 log.warn("[SESSION] 清理锁文件失败(忽略): {}, err={}", lock, e.getMessage());
