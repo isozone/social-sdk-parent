@@ -112,6 +112,20 @@ public class ChromeSession {
      * @param profile 容器描述（需提前填好 cdpPort、proxyUrl、profileDir；launch 会覆盖 cdpEndpoint / status / launchedAt）
      * @throws ChromeException 启动失败
      */
+    /**
+     * headless 场景使用的常规浏览器 UA。
+     * <p>去掉 Chrome for Testing headless 默认的 {@code HeadlessChrome} 标识，
+     * 并保留与真实 Chrome 一致的 AppleWebKit/Safari 尾巴。版本号与容器内
+     * Chrome 主版本保持一致，避免出现"UA 版本与指纹不匹配"的新破绽。</p>
+     */
+    static String headlessUserAgent() {
+        String v = System.getProperty("xianyu.chrome.ua.version", "159.0.0.0");
+        String os = System.getProperty("xianyu.chrome.ua.os", "Windows NT 10.0; Win64; x64");
+        return "Mozilla/5.0 (" + os + ") AppleWebKit/537.36 (KHTML, like Gecko) "
+                + "Chrome/" + v + " Safari/537.36";
+    }
+
+
     public void launch(ChromeProfile profile) {
         long accountId = profile.getAccountId();
         int port = profile.getCdpPort();
@@ -583,6 +597,10 @@ public class ChromeSession {
             // --metrics-recording-only / --password-store=basic 等自动化特征明显的参数，
             // 降低被 chrome://version 或进程命令行识别为自动化的概率。
             args.add("--disable-blink-features=AutomationControlled");
+        // headless 默认 UA 含 "HeadlessChrome"，闲鱼/淘宝风控据此直接判定
+        // 「非法访问 —— 请使用正常浏览器访问闲鱼」并拦截登录页（实测截图）。
+        // 仅靠 AutomationControlled 不足以掩盖，必须把 UA 伪装成常规 Chrome。
+        args.add("--user-agent=" + headlessUserAgent());
             args.add("--no-first-run");
             args.add("--no-default-browser-check");
             args.add("--force-color-profile=srgb");
