@@ -83,6 +83,11 @@
               size="small" type="success" text
               @click="openChromeRelogin(row)"
             >Chrome 内扫码</el-button>
+            <el-button
+              v-if="['COOKIE_EXPIRED','OFFLINE','FROZEN'].includes(row.status)"
+              size="small" type="warning" text
+              @click="openCaptchaControl(row)"
+            >验证码接管</el-button>
             <el-button size="small" text @click="editStatus(row)">切换状态</el-button>
             <el-button size="small" type="danger" text @click="deleteAccount(row.id)">删除</el-button>
           </template>
@@ -100,7 +105,7 @@
 
       <div v-if="loginMode === 'qr'" class="dialog-body">
         <el-alert title="扫码前请确认设备是否可信" type="info" :closable="false" show-icon style="margin-bottom:12px">
-          扫码后若闲鱼官方页面询问是否保持登录，请在倒计时结束前自行选择。仅在本人可信设备上选「保持」，共享设备请选「不保持」。有效期由闲鱼决定。
+          扫码后出现的「保持登录状态」弹窗由系统自动点击「保持」（页面 8 秒后会自动选不保持），无需人工干预。仅在本人可信设备上选「保持」，共享设备请选「不保持」。有效期由闲鱼决定。
         </el-alert>
         <el-form :model="qrForm" label-width="90px">
           <el-form-item label="账号名称">
@@ -344,6 +349,10 @@ import {
   User, Plus, Refresh, Avatar, ChatLineSquare,
   Loading, SuccessFilled, Close, UserFilled
 } from '@element-plus/icons-vue'
+import {
+  chromeReloginStart,
+  chromeReloginStatus,
+} from '@/api/renew'
 import api from '@/api/request'
 
 // ==================== 工具函数 ====================
@@ -807,7 +816,55 @@ const detailForm = ref({
 })
 
 function openChromeRelogin(row) {
+  // 走后端 chrome-start：它会拉起/复用账号绑定的 Chrome 容器、导航到闲鱼登录页，
+  // 并启动守护线程抢在 8 秒倒计时前自动点「保持登录」。
+  // （旧实现只是 window.open('/captcha-control?...')，那是验证码接管页，
+  //  与续登无关，且从未调用过带自动勾选能力的接口。）
+  chromeReloginStart(row.id).then((res) => {
+    if (res && res.success === false) {
+      ElMessage.error(res.message || '打开 Chrome 登录页失败')
+      return
+    }
+    ElMessage.success('Chrome 登录页已打开，请用闲鱼 App 扫码确认；「保持登录」由系统自动勾选')
+    startChromePoll(row.id)
+  }).catch((e) => {
+    ElMessage.error('打开失败：' + (e?.message || e))
+  })
+}
+
+function openCaptchaControl(row) {
   window.open(`/captcha-control?accountId=${row.id}`, '_blank')
+}
+
+let chromePoll = null
+
+function stopChromePoll() {
+  if (chromePoll) { clearInterval(chromePoll); chromePoll = null }
+}
+
+function startChromePoll(accountId) {
+  stopChromePoll()
+  let ticks = 0
+  chromePoll = setInterval(async () => {
+    if (++ticks > 90) {
+      stopChromePoll()
+      ElMessage.warning('等待扫码超时（3 分钟），可重新点击「Chrome 内扫码」')
+      return
+    }
+    try {
+      const res = await chromeReloginStatus(accountId)
+      const d = (res && res.data) || {}
+      if (d.status === 'SUCCESS') {
+        stopChromePoll()
+        if (d.ticketType === 'LONG_TERM') {
+          ElMessage.success('登录态已回写，并已确认持久票据（unb+sgcookie），不再是 24 小时过期')
+        } else {
+          ElMessage.warning('登录态已回写，但未检测到持久票据，可能仍会约 24h 失效')
+        }
+        loadAccounts()
+      }
+    } catch (e) { /* 单次轮询失败忽略，等下一轮 */ }
+  }, 2000)
 }
 
 async function viewDetail(row) {  detailForm.value = { ...row }
@@ -893,6 +950,7 @@ watch(showReloginDialog, open => {
   if (!open) resetReloginState()
 }, { flush: 'sync' })
 onUnmounted(() => {
+  stopChromePoll()
   ++loadGeneration
   resetQrState()
   resetReloginState()

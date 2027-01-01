@@ -26,3 +26,15 @@ export function listTokenRenewalLogs(params) {
 export function runTokenRenewal() {
   return api.post('/account/token-renewal/run')
 }
+// ===== Chrome 内扫码续登（后端 RenewLoginController，注意路径是复数 accounts + accountId） =====
+export function chromeReloginStart(accountId) {
+  return api.post(`/accounts/${accountId}/login-renew/chrome-start`)
+}
+
+export function chromeReloginStatus(accountId) {
+  return api.get(`/accounts/${accountId}/login-renew/chrome-status`)
+}
+
+export function chromeReloginCheck(accountId) {
+  return api.post(`/accounts/${accountId}/login-renew/chrome-check`)
+}

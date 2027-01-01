@@ -146,6 +146,9 @@ public class RenewLoginController {
         sessions.remove(accountId);
         log.info("[RENEW] account {} login cookie applied, account restored to ACTIVE", accountId);
         return ApiResponse.ok(Map.of("status", "SUCCESS",
-                "message", "登录态已回写，账号恢复 ACTIVE，自动续期已就绪"));
+                "message", persistent
+                        ? "登录态已回写，账号恢复 ACTIVE；已确认拿到持久登录票据（unb+sgcookie），续期链路可用"
+                        : "登录态已回写，但容器内未见持久登录票据，账号预计仍会在约 24h 失效，请重新扫码",
+                "ticketType", persistent ? "LONG_TERM" : "SESSION_ONLY"));
     }
 }
