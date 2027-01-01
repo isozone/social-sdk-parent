@@ -112,7 +112,7 @@ public final class OwnedQrAttempts {
                         XianyuAccount::getLastLoginAt, XianyuAccount::getUpdatedAt)
                 .eq(XianyuAccount::getId, id));
         if (row == null || !id.equals(row.getId()) || row.getUserId() == null || row.getUserId().isBlank()
-                || !Set.of("ACTIVE", "OFFLINE", "COOKIE_EXPIRED").contains(row.getStatus())) throw new IllegalStateException();
+                || !Set.of("ACTIVE", "OFFLINE", "RENEW_FAILED", "COOKIE_EXPIRED").contains(row.getStatus())) throw new IllegalStateException();
         return new Target(id, row.getUserId(), row.getStatus(), row.getLastLoginAt(), row.getUpdatedAt());
     }
 

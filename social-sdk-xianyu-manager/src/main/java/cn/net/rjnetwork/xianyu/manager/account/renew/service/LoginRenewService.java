@@ -242,8 +242,44 @@ continue;
     RenewResult renewViaChromeHandoff(XianyuAccount account) {
         log.warn("[A3] account {} 需要持久票据，SDK 接口扫码已下线，请通过「Chrome 内扫码」完成登录",
                 account.getId());
-        account.setStatus("COOKIE_EXPIRED");
-        account.setLastError("需通过「Chrome 内扫码」重新登录（SDK 接口扫码只能获取会话级 cookie，已下线）");
+        markRenewFailed(account);
+        return RenewResult.FAILED;
+    }
+
+    /**
+     * 标记账号"续期失败但 cookie 可能还活着"。
+     * <p>先做一次真实 {@code checkLoginStatus}：
+     * <ul>
+     *   <li>登录态仍有效 → 标软状态 RENEW_FAILED（业务任务照跑，仅提示需人工续期）；</li>
+     *   <li>平台明确"未登录"（白名单 isRealLoginExpired）→ 才标 COOKIE_EXPIRED。</li>
+     * </ul>
+     * 治"假过期"：续期管道失败（A1/A2/A3 熔断、SDK 下线）不等于账号 cookie 已死。</p>
+     */
+    private void markRenewFailed(XianyuAccount account) {
+        boolean realExpired = false;
+        try {
+            String cookie = account.getCookieHeader();
+            if (cookie != null && !cookie.isBlank()) {
+                var verify = new cn.net.rjnetwork.xianyu.api.XianyuLoginApiService(cookie).checkLoginStatus(cookie);
+                if (verify != null) {
+                    if (verify.loggedIn) {
+                        realExpired = false;
+                    } else {
+                        realExpired = CookieRenewService.isRealLoginExpiredStatic(verify);
+                    }
+                }
+            }
+        } catch (RuntimeException e) {
+            // 传输异常不算证据，保持软状态
+            log.debug("[A3] account {} checkLoginStatus error, keep RENEW_FAILED: {}", account.getId(), e.getMessage());
+        }
+        if (realExpired) {
+            account.setStatus("COOKIE_EXPIRED");
+            account.setLastError("平台确认登录态失效，需通过「Chrome 内扫码」重新登录");
+        } else {
+            account.setStatus("RENEW_FAILED");
+            account.setLastError("自动续期失败（SDK 扫码已下线），cookie 可能仍有效，请通过「Chrome 内扫码」完成续期");
+        }
         account.setUpdatedAt(java.time.LocalDateTime.now());
         accountMapper.updateById(account);
         try {
@@ -251,7 +287,6 @@ continue;
         } catch (Exception e) {
             log.debug("[A3] account {} handoff notify failed: {}", account.getId(), e.getMessage());
         }
-        return RenewResult.FAILED;
     }
 
     public RenewResult renewOne(XianyuAccount account, LoginRenewSchedule schedule) {
@@ -276,11 +311,9 @@ continue;
                 circuitBreaker.recordFailure(account.getId(), "LOGIN_RENEW", "登录续期失败");
                 if (Optional.ofNullable(schedule.getCurrentRetry()).orElse(0) + 1
                         >= Optional.ofNullable(schedule.getMaxRetry()).orElse(3)) {
-                    // 重试耗尽，标账号 COOKIE_EXPIRED + 推人工介入
-                    account.setStatus("COOKIE_EXPIRED");
-                    account.setUpdatedAt(LocalDateTime.now());
-                    accountMapper.updateById(account);
-                    publishLoginFailed(account);
+                    // 重试耗尽：走 markRenewFailed 做真实登录态复核，
+                    // 只有平台确认未登录才标 COOKIE_EXPIRED，否则标 RENEW_FAILED（软状态）
+                    markRenewFailed(account);
                 }
             }
             return r;

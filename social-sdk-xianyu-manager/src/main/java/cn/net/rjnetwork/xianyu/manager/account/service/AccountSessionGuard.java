@@ -45,9 +45,15 @@ public class AccountSessionGuard {
         }
     }
 
-    /** Only a verified active status permits scheduled work. Unknown states are held. */
+    /**
+     * 定时任务放行判据。ACTIVE 正常放行；RENEW_FAILED 是"续期管道失败但 cookie 可能仍活"的软状态，
+     * 平台未确认登录失效，业务任务（消息/订单/钱包同步）应当继续跑，不能因自动续期失败就误停业务。
+     * COOKIE_EXPIRED / FROZEN / OFFLINE / DISABLED 一律不放行。
+     */
     public static boolean allowsScheduledWork(XianyuAccount account) {
-        return account != null && "ACTIVE".equals(account.getStatus());
+        if (account == null) return false;
+        String s = account.getStatus();
+        return "ACTIVE".equals(s) || "RENEW_FAILED".equals(s);
     }
 
     /** A long queue must not dispatch an older login after a pause or account switch. */
@@ -61,7 +67,15 @@ public class AccountSessionGuard {
     }
 
     public static boolean checkable(XianyuAccount account) {
-        return account != null && ("ACTIVE".equals(account.getStatus()) || "OFFLINE".equals(account.getStatus()));
+        if (account == null) return false;
+        String s = account.getStatus();
+        // 巡检范围：ACTIVE / OFFLINE / RENEW_FAILED / COOKIE_EXPIRED。
+        // RENEW_FAILED 与 COOKIE_EXPIRED 加入巡检后，健康任务会真实复核登录态：
+        //   - VERIFIED → 自动翻回 ACTIVE（自愈假过期）
+        //   - EXPIRED  → 维持（已是 COOKIE_EXPIRED，无变化）
+        //   - UNKNOWN  → observe 里对"过期/软状态"做保持处理，不误降为 OFFLINE
+        return "ACTIVE".equals(s) || "OFFLINE".equals(s)
+                || "RENEW_FAILED".equals(s) || "COOKIE_EXPIRED".equals(s);
     }
 
     public static Result classify(String expectedUser, LoginStatusResult reply) {
@@ -91,6 +105,13 @@ public class AccountSessionGuard {
         Result result = snapshot.getCookieHeader() == null || snapshot.getCookieHeader().isBlank()
                 ? Result.MISSING : classify(snapshot.getUserId(), reply);
         if (!checkable(snapshot) || snapshot.getId() == null) return result;
+        // 自愈：RENEW_FAILED / COOKIE_EXPIRED 状态下，只有"平台确认 VERIFIED"才允许翻回 ACTIVE；
+        // 其余结果（UNKNOWN / EXPIRED）一律保持现状，避免瞬时传输异常把软状态/过期态误降为 OFFLINE，
+        // 也避免 COOKIE_EXPIRED 在平台仍认登录时自己恢复不了（假过期兜底）。
+        if ("RENEW_FAILED".equals(snapshot.getStatus()) || "COOKIE_EXPIRED".equals(snapshot.getStatus())) {
+            if (result != Result.VERIFIED) return result;
+            result = Result.VERIFIED;
+        }
         boolean changed = !result.status.equals(snapshot.getStatus());
         boolean firstIdentity = result == Result.VERIFIED &&
                 (snapshot.getUserId() == null || snapshot.getUserId().isBlank());

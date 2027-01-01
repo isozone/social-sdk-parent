@@ -65,6 +65,7 @@ function goDetail(id: number) { uni.navigateTo({ url: '/packages/accounts/detail
 
 const STATUS_LABEL: Record<string, string> = {
   ACTIVE: '运行中', ONLINE: '运行中',
+  RENEW_FAILED: '续期失败',
   COOKIE_EXPIRED: 'Cookie 过期', EXPIRED: '已过期',
   INACTIVE: '离线', OFFLINE: '离线',
   BANNED: '已封禁',
@@ -72,6 +73,7 @@ const STATUS_LABEL: Record<string, string> = {
 function statusLabel(s: any) { const v = String(s || '').toUpperCase(); return STATUS_LABEL[v] || s || '-' }
 function statusPillClass(s: any) { const v = String(s || '').toUpperCase();
   if (v === 'ACTIVE' || v === 'ONLINE') return 'pill-success'
+  if (v === 'RENEW_FAILED') return 'pill-warning'
   if (v === 'COOKIE_EXPIRED' || v === 'EXPIRED' || v === 'BANNED') return 'pill-danger'
   return 'pill-muted' }
 

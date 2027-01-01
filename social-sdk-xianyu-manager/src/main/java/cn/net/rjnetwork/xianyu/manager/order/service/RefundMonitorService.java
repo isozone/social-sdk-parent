@@ -125,7 +125,7 @@ public class RefundMonitorService {
     public int runMonitor() {
         int handled = 0;
         LambdaQueryWrapper<XianyuAccount> w = new LambdaQueryWrapper<>();
-        w.eq(XianyuAccount::getStatus, "ACTIVE");
+        w.in(XianyuAccount::getStatus, "ACTIVE", "RENEW_FAILED");
         for (XianyuAccount account : accountMapper.selectList(w)) {
             for (String status : new String[]{"1", "2", "3"}) {
                 try {

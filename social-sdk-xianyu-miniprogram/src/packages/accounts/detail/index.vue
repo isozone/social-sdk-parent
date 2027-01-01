@@ -90,6 +90,8 @@ function statusCls(a: any): string {
 }
 function statusText(a: any): string {
   if (a.status === 'ACTIVE') return '运行中'
+  if (a.status === 'RENEW_FAILED') return '续期失败'
+  if (a.status === 'COOKIE_EXPIRED') return 'Cookie 过期'
   if (a.status === 'DISABLED') return '已停用'
   return 'Cookie 异常'
 }

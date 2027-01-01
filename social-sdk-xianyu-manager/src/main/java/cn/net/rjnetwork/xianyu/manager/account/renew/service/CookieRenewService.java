@@ -1322,6 +1322,23 @@ public class CookieRenewService {
      * 其余（含 null / 空消息 / 系统错误 / 限流 / token 过期等）一律返回 false，
      * 宁可多重试也不误报过期。</p>
      */
+    /** 供 LoginRenewService 复用的白名单复核（静态版）。 */
+    public static boolean isRealLoginExpiredStatic(XianyuLoginApiService.LoginStatusResult verify) {
+        if (verify == null || verify.message == null) return false;
+        String msg = verify.message.toLowerCase();
+        if (msg.contains("token_exoired")
+                || msg.contains("illegal_request")
+                || msg.contains("token_empty")
+                || msg.contains("recoverable sign error")) {
+            return false;
+        }
+        return msg.contains("not logged in")
+                || msg.contains("login error")
+                || msg.contains("user_validate")
+                || msg.contains("session_expired")
+                || msg.contains("fail_sys_login");
+    }
+
     private boolean isRealLoginExpired(XianyuLoginApiService.LoginStatusResult verify) {
         if (verify == null || verify.message == null) return false;
         String msg = verify.message.toLowerCase();

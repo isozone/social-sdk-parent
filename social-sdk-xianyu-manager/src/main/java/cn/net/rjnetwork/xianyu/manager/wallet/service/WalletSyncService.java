@@ -62,7 +62,7 @@ public class WalletSyncService {
      */
     public Map<Long, SyncResult> syncAllAccounts() {
         List<XianyuAccount> accounts = accountMapper.selectList(new LambdaQueryWrapper<XianyuAccount>()
-                .eq(XianyuAccount::getStatus, "ACTIVE"));
+                .in(XianyuAccount::getStatus, "ACTIVE", "RENEW_FAILED"));
         Map<Long, SyncResult> results = new HashMap<>();
         for (XianyuAccount acc : accounts) {
             SyncResult r;

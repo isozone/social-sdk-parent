@@ -84,7 +84,11 @@ public class MonitorService {
 
             // 账号状态归类
             String status = acc.getStatus();
-            boolean isOnline = "ACTIVE".equals(status);
+            // RENEW_FAILED 是"续期管道失败但 cookie 可能仍活"的软状态：
+            // 业务任务照常跑（见 AccountSessionGuard.allowsScheduledWork），前端按在线计，
+            // 但单独标记 renewFailed 让运维能看到"需要人工续期"。
+            boolean isOnline = "ACTIVE".equals(status) || "RENEW_FAILED".equals(status);
+            boolean isRenewFailed = "RENEW_FAILED".equals(status);
             boolean isCookieExpired = "COOKIE_EXPIRED".equals(status);
             if (isOnline) onlineCount++;
             else if (isCookieExpired) cookieExpiredCount++;
@@ -97,6 +101,7 @@ public class MonitorService {
             row.put("avatar", acc.getAvatar());
             row.put("status", status);
             row.put("isOnline", isOnline);
+            row.put("isRenewFailed", isRenewFailed);
             row.put("cookieExpiresAt", acc.getCookieExpiresAt());
             row.put("productCount", productCount);
             row.put("onSaleCount", onSale);
@@ -176,8 +181,10 @@ public class MonitorService {
             row.put("accountName", acc.getAccountName());
             row.put("displayName", acc.getDisplayName());
             row.put("avatar", acc.getAvatar());
-            row.put("status", acc.getStatus());
-            row.put("isOnline", "ACTIVE".equals(acc.getStatus()));
+            String st = acc.getStatus();
+            row.put("status", st);
+            row.put("isOnline", "ACTIVE".equals(st) || "RENEW_FAILED".equals(st));
+            row.put("isRenewFailed", "RENEW_FAILED".equals(st));
             row.put("cookieExpiresAt", acc.getCookieExpiresAt());
             row.put("productCount", productCount);
             row.put("onSaleCount", onSale);

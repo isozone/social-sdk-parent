@@ -21,8 +21,11 @@ public class AccountHealthTask {
     }
 
     public void checkAccountHealth() {
+        // 巡检 ACTIVE / OFFLINE / RENEW_FAILED / COOKIE_EXPIRED：
+        // 前两者是常规健康检查；后两者是"续期失败软状态 / 假过期"自愈入口——
+        // 真实复核为 VERIFIED 时自动翻回 ACTIVE，否则维持现状（见 AccountSessionGuard.observe）。
         for (XianyuAccount account : accounts.selectList(new LambdaQueryWrapper<XianyuAccount>()
-                .in(XianyuAccount::getStatus, "ACTIVE", "OFFLINE"))) {
+                .in(XianyuAccount::getStatus, "ACTIVE", "OFFLINE", "RENEW_FAILED", "COOKIE_EXPIRED"))) {
             if (!AccountSessionGuard.checkable(account)) continue;
             XianyuLoginApiService.LoginStatusResult reply = null;
             try {

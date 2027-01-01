@@ -1749,19 +1749,30 @@ public class MessageService {
         if (incomingMessage == null || !"INCOMING".equals(incomingMessage.getDirection())) {
             return null;
         }
-        // 系统消息（tip/提醒，如"你已发货"/"买家已确认收货"/"快给ta一个评价吧"）不是买家真实消息，不触发自动回复。
-        // 过滤两条兜底：
+        // 系统消息（tip/提醒/订单卡片，如"你已发货"/"买家已确认收货"/订单 dxCard）不是买家真实消息，不触发自动回复。
+        // 过滤兜底：
         //   a) msgType 已标 SYSTEM：LWP 链路 parseLwpContent 把 contentType=14 的 tip 消息落库时赋的；
-        //   b) content 含「系统消息」前缀或匹配闲鱼 tip/reminder 话术：WebSocket/定时同步链路绕过了 parseLwpContent，
-        //      msgType 仍是 TEXT，靠内容特征兜住——否则 AI 会对着「买家已确认收货」连发多条感谢回复刷屏。
+        //   b) content 是 JSON 字符串（WebSocket/轮询链路直接存原始 JSON，msgType 仍为 TEXT）：
+        //      contentType=14（tip/系统提示）或 contentType=26/28（dxCard 订单卡片）均属系统消息，
+        //      直接跳过——否则 AI 会对着订单卡片连发"拍下了还没付款"等无意义回复刷屏；
+        //   c) content 含「系统消息」前缀或匹配闲鱼 tip/reminder 话术：纯文本链路的兜底。
         String content = incomingMessage.getContent();
-        boolean isSystem = "SYSTEM".equals(incomingMessage.getMsgType())
-                || (content != null && (content.startsWith("【系统消息】")
-                    || content.contains("已确认收货") || content.contains("交易成功")
-                    || content.contains("给ta一个评价") || content.contains("给个评价")
-                    || content.contains("说说这次的交易体验")
-                    || content.contains("已发货") || content.contains("已付款")
-                    || content.contains("订单提醒") || content.contains("加购提醒")));
+        boolean isSystemJson = false;
+        if ("SYSTEM".equals(incomingMessage.getMsgType())) {
+            isSystemJson = true;
+        } else if (content != null && content.trim().startsWith("{")) {
+            // JSON 消息：按 contentType 判断是否系统消息
+            isSystemJson = content.contains("\"contentType\":14")
+                    || content.contains("\"contentType\":26")
+                    || content.contains("\"contentType\":28");
+        }
+        boolean isSystemText = content != null && (content.startsWith("【系统消息】")
+                || content.contains("已确认收货") || content.contains("交易成功")
+                || content.contains("给ta一个评价") || content.contains("给个评价")
+                || content.contains("说说这次的交易体验")
+                || content.contains("已发货") || content.contains("已付款")
+                || content.contains("订单提醒") || content.contains("加购提醒"));
+        boolean isSystem = isSystemJson || isSystemText;
         if (isSystem) {
             log.info("[MESSAGE] auto reply skipped (system message): msgId={} session={} type={} contentHead={}",
                     incomingMessage.getMsgId(), incomingMessage.getSessionId(), incomingMessage.getMsgType(),

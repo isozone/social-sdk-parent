@@ -67,8 +67,10 @@ public class SessionKeepaliveTask {
      * 管理端也可手动触发。移除独立 @Scheduled 防止与 ScheduledTasks 双调度。
      */
     public void runScheduled() {
+        // ACTIVE + RENEW_FAILED：软状态（续期管道失败但 cookie 可能仍活）也要继续探活保命，
+        // 避免误停业务后 cookie 自然 24h 死亡。
         List<XianyuAccount> accounts = accountMapper.selectList(new LambdaQueryWrapper<XianyuAccount>()
-                .eq(XianyuAccount::getStatus, "ACTIVE"));
+                .in(XianyuAccount::getStatus, "ACTIVE", "RENEW_FAILED"));
         int ok = 0, fail = 0, skipped = 0;
         LocalDateTime cutoff = LocalDateTime.now().minusMinutes(MIN_INTERVAL_MINUTES);
         for (XianyuAccount acc : accounts) {
@@ -98,7 +100,7 @@ public class SessionKeepaliveTask {
                     acc.setLastKeepaliveAt(LocalDateTime.now());
                     accountMapper.update(null, new com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper<XianyuAccount>()
                             .eq(XianyuAccount::getId, acc.getId())
-                            .eq(XianyuAccount::getStatus, "ACTIVE")
+                            .in(XianyuAccount::getStatus, "ACTIVE", "RENEW_FAILED")
                             .set(XianyuAccount::getLastKeepaliveAt, acc.getLastKeepaliveAt()));
                 }
             } catch (Exception e) {

@@ -241,7 +241,7 @@ public class ScheduledTasks {
         return new LambdaQueryWrapper<XianyuAccount>()
                 .select(XianyuAccount::getId, XianyuAccount::getStatus, XianyuAccount::getUserId,
                         XianyuAccount::getLastLoginAt, XianyuAccount::getUpdatedAt)
-                .eq(XianyuAccount::getStatus, "ACTIVE");
+                .in(XianyuAccount::getStatus, "ACTIVE", "RENEW_FAILED");
     }
 
     private boolean readyAtDispatch(XianyuAccount queued) {
