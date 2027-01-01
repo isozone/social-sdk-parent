@@ -57,6 +57,8 @@ public class RenewLoginController {
     /** 会话（内存态）：记录开始时间，用于前端展示与超时提示 */
     public static class RenewSession {
         public final LocalDateTime startedAt = LocalDateTime.now();
+        /** 上一次轮询看到的 cookie 指纹；未变化就不重复打外网校验 */
+        public volatile String lastCookieFingerprint;
     }
 
     /** 预检：账号存在性检查（Chrome 可执行文件检测在启动步骤内完成并返回明确错误）。 */
@@ -138,12 +140,25 @@ public class RenewLoginController {
             return ApiResponse.ok(Map.of("status", "WAITING_SCAN",
                     "message", "尚未检测到登录 Cookie，请完成扫码并确认登录"));
         }
+        // 关键修复：轮询阶段不再每次都打外网 MTOP 校验。
+        // 该接口此前每次轮询都同步调用 goofish 校验，而服务器出网 HTTPS 抖动时
+        // 单次可挂数十秒，前端 2s 轮询会不断堆积并占满 Tomcat 线程，
+        // 表现为接口「网络错误」。只有 cookie 发生变化时才校验一次。
+        String fp = cookie.get().hashCode() + ":" + cookie.get().length();
+        RenewSession rs = sessions.get(accountId);
         boolean loggedIn;
+        if (rs != null && fp.equals(rs.lastCookieFingerprint)) {
+            return ApiResponse.ok(Map.of("status", "WAITING_SCAN",
+                    "message", "等待扫码确认中（cookie 尚未更新）"));
+        }
         try {
             loggedIn = new XianyuLoginApiService(cookie.get()).checkLoginStatus(cookie.get()).loggedIn;
         } catch (Exception e) {
             log.warn("[RENEW] account {} checkLoginStatus error: {}", accountId, e.getMessage());
             loggedIn = false;
+        }
+        if (rs != null) {
+            rs.lastCookieFingerprint = fp;
         }
         if (!loggedIn) {
             return ApiResponse.ok(Map.of("status", "WAITING_SCAN",

@@ -689,23 +689,47 @@ public class XianyuLoginApiService {
             if (url == null || url.isBlank()) continue;
             if (url.startsWith("//")) url = "https:" + url;
             try {
-                HttpRequest req = HttpRequest.newBuilder(URI.create(url))
-                        .GET()
-                        .header("User-Agent", userAgent())
-                        .header("Accept", "application/json, text/plain, */*")
-                        .header("Origin", PASSPORT_BASE)
-                        .header("Referer", MINI_LOGIN_URL)
-                        .header("Cookie", buildCookieHeader(session.cookies))
-                        .build();
-                HttpResponse<String> r = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
-                mergeSetCookies(session.cookies, r);
-                long ma = scanLongestMaxAge(r);
-                if (ma > session.longestCookieMaxAgeSeconds) {
-                    session.longestCookieMaxAgeSeconds = ma;
+                // 官方前端点「保持」的实现是 location.href = dynamicUrl[code]
+                // （已在 havana-nlogin/0.10.39/index.js 中确认 OPEN_URL_BY_REDIRECT:location.href=t），
+                // 即一次普通 GET 导航。持久票据（unb/sgcookie/tracknick）可能出现在
+                // 后续 302 的响应里，因此必须手动逐跳跟随并在每一跳合并 Set-Cookie：
+                // 交给 HttpClient 自动重定向不会把中间跳的 cookie 合并回我们的 jar。
+                String cur = url;
+                long best = 0L;
+                for (int hop = 0; hop < 8 && cur != null; hop++) {
+                    HttpRequest req = HttpRequest.newBuilder(URI.create(cur))
+                            .GET()
+                            .header("User-Agent", userAgent())
+                            .header("Accept", "text/html,application/json;q=0.9,*/*;q=0.8")
+                            .header("Origin", PASSPORT_BASE)
+                            .header("Referer", MINI_LOGIN_URL)
+                            .header("Cookie", buildCookieHeader(session.cookies))
+                            .build();
+                    HttpResponse<String> r = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+                    mergeSetCookies(session.cookies, r);
+                    long ma = scanLongestMaxAge(r);
+                    if (ma > best) {
+                        best = ma;
+                    }
+                    int sc = r.statusCode();
+                    String loc = r.headers().firstValue("location").orElse(null);
+                    System.err.println("[QR LOGIN] keepLoginConfirm code=" + code + " hop=" + hop
+                            + " status=" + sc + " maxAgeSec=" + ma
+                            + " cookieNames=" + new java.util.TreeSet<>(session.cookies.keySet())
+                            + " url=" + (cur.length() > 140 ? cur.substring(0, 140) : cur));
+                    if (sc >= 300 && sc < 400 && loc != null && !loc.isBlank()) {
+                        cur = loc.startsWith("http") ? loc : URI.create(cur).resolve(loc).toString();
+                    } else {
+                        cur = null;
+                    }
                 }
-                System.err.println("[QR LOGIN] keepLoginConfirm followed code=" + code
-                        + " status=" + r.statusCode() + " maxAgeSec=" + ma
-                        + " url=" + url.substring(0, Math.min(120, url.length())));
+                if (best > session.longestCookieMaxAgeSeconds) {
+                    session.longestCookieMaxAgeSeconds = best;
+                }
+                boolean ticket = session.cookies.containsKey("unb")
+                        && (session.cookies.containsKey("sgcookie") || session.cookies.containsKey("tracknick"));
+                System.err.println("[QR LOGIN] keepLoginConfirm code=" + code
+                        + " 最终持久票据=" + (ticket ? "LONG_TERM" : "SHORT_OR_SESSION_ONLY"));
             } catch (Exception e) {
                 System.err.println("[QR LOGIN] keepLoginConfirm follow failed code=" + code
                         + " err=" + e.getMessage());
