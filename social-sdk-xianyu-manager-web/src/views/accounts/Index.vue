@@ -286,6 +286,7 @@
       </div>
       <div class="shot-tip">{{ chromeShotMsg }}</div>
       <template #footer>
+        <el-button @click="doChromeLogout" :loading="chromeLogouting">退出登录并重新出码</el-button>
         <el-button @click="refreshChromeShot">刷新画面</el-button>
         <el-button type="primary" @click="closeChromeShot">关闭</el-button>
       </template>
@@ -365,6 +366,7 @@ import {
   chromeReloginStart,
   chromeReloginStatus,
   chromeReloginShot,
+  chromeReloginLogout,
 } from '@/api/renew'
 import api from '@/api/request'
 
@@ -856,6 +858,24 @@ const chromeShotVisible = ref(false)
 const chromeShotData = ref('')
 const chromeShotMsg = ref('')
 const chromeShotAccId = ref(null)
+const chromeLogouting = ref(false)
+
+async function doChromeLogout() {
+  const id = chromeShotAccId.value
+  if (!id) return
+  chromeLogouting.value = true
+  chromeShotMsg.value = '正在退出容器内登录态…'
+  try {
+    const res = await chromeReloginLogout(id)
+    const d = (res && res.data) || {}
+    chromeShotMsg.value = d.message || (res && res.message) || '已退出登录'
+    setTimeout(refreshChromeShot, 1500)
+  } catch (e) {
+    chromeShotMsg.value = '退出登录失败：' + (e?.message || e)
+  } finally {
+    chromeLogouting.value = false
+  }
+}
 let chromePoll = null
 let shotTimer = null
 

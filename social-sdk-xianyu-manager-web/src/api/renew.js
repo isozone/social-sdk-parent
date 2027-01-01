@@ -42,3 +42,7 @@ export function chromeReloginCheck(accountId) {
 export function chromeReloginShot(accountId) {
   return api.get(`/accounts/${accountId}/login-renew/chrome-shot`)
 }
+
+export function chromeReloginLogout(accountId) {
+  return api.post(`/accounts/${accountId}/login-renew/chrome-logout`)
+}

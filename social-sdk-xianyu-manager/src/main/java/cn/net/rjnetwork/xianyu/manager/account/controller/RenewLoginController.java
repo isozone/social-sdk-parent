@@ -45,6 +45,16 @@ public class RenewLoginController {
                     + "&fromSite=77&isMobile=false&lang=zh_CN&returnUrl=";
 
     /**
+     * 闲鱼（淘宝账号体系）退出登录地址。
+     * <p>实测 {@code login.taobao.com/member/logout.jhtml} 返回 302 跳转到
+     * {@code havanaone/login/logout.htm}，是官方退出通道。容器处于登录态时
+     * {@code mini_login.htm} 会直接回跳首页而不渲染扫码 UI，因此必须先退出。</p>
+     */
+    public static final String LOGOUT_URL =
+            "https://login.taobao.com/member/logout.jhtml?f=top"
+                    + "&redirectURL=https%3A%2F%2Fwww.goofish.com%2F";
+
+    /**
      * 续期成功后 cookieExpiresAt 的重置窗口（小时），与 {@code CookieRenewService#RENEWED_COOKIE_HORIZON_HOURS} 一致。
      * <p>保守值 20h（小于实测 ~24h 硬 TTL，留检测余量）；到期只作为「需要优先续期」信号，不直接判死。</p>
      */
@@ -97,6 +107,10 @@ public class RenewLoginController {
         cookieRenewService.setReloginGuard(accountId, true);
         // 关键 2：先清空容器 cookie。容器会注入历史 cookie，登录页检测到旧登录态
         // 就不渲染扫码 UI。
+        // 关键 3：先走官方退出通道。容器若仍是登录态，mini_login.htm 会直接回跳首页，
+        // 不渲染扫码 UI（实测容器只剩 www.goofish.com/personal，弹窗里只有空态画面）。
+        cookieRenewService.navigatePageTo(acc, LOGOUT_URL);
+        sleepQuietly(2500);
         cookieRenewService.clearContainerCookies(acc);
         boolean navigated = cookieRenewService.navigatePageTo(acc, LOGIN_URL);
         if (!navigated) {
@@ -112,6 +126,36 @@ public class RenewLoginController {
                 "sessionId", accountId,
                 "status", "WAITING_SCAN",
                 "message", "登录页已打开，请用闲鱼 App 扫码并确认登录"));
+    }
+
+    /** 退出容器内的登录态并重新打开扫码页（容器已登录时不出二维码）。 */
+    @PostMapping("/chrome-logout")
+    public ApiResponse<Map<String, Object>> chromeLogout(@PathVariable Long accountId) {
+        XianyuAccount acc = accountMapper.selectById(accountId);
+        if (acc == null) {
+            return ApiResponse.fail("NOT_FOUND", "账号不存在");
+        }
+        cookieRenewService.setReloginGuard(accountId, true);
+        boolean out = cookieRenewService.navigatePageTo(acc, LOGOUT_URL);
+        sleepQuietly(2500);
+        cookieRenewService.clearContainerCookies(acc);
+        boolean reopened = cookieRenewService.navigatePageTo(acc, LOGIN_URL);
+        sessions.putIfAbsent(accountId, new RenewSession());
+        log.info("[RENEW] account {} chrome logout out={} reopened={}", accountId, out, reopened);
+        return ApiResponse.ok(Map.of(
+                "loggedOut", out,
+                "reopened", reopened,
+                "message", out && reopened
+                        ? "已退出登录并重新打开扫码页，请点「刷新画面」查看二维码"
+                        : "退出或重开登录页失败，请重试"));
+    }
+
+    private void sleepQuietly(long ms) {
+        try {
+            Thread.sleep(ms);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     /** 回显容器当前画面：headless 无窗口，用户必须靠这张图扫码。 */
