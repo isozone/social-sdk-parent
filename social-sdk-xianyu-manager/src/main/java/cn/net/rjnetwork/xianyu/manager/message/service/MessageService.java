@@ -1012,6 +1012,18 @@ public class MessageService {
         JsonNode lastMessage = node.path("singleChatUserConversation").path("lastMessage").path("message");
         cid = firstText(lastMessage, "cid", "conversationId", "conversationID");
         if (!cid.isEmpty()) return cid;
+        // 群聊会话：此前只认单聊结构（singleChatUserConversation），导致
+        // groupChatUserConversation 全部落到「cannot find cid」，群会话及其消息整体丢失
+        // （实测 3 小时 194+ 次）。
+        JsonNode groupConv = node.path("groupChatUserConversation").path("groupChatConversation");
+        cid = firstText(groupConv, "cid", "conversationId", "conversationID", "chatId", "groupId");
+        if (!cid.isEmpty()) return cid;
+        JsonNode groupLastMsg = node.path("groupChatUserConversation").path("lastMessage").path("message");
+        cid = firstText(groupLastMsg, "cid", "conversationId", "conversationID");
+        if (!cid.isEmpty()) return cid;
+        // 兜底再试一次通用深层查找，避免结构差异导致漏取
+        cid = firstTextDeep(node, "cid", "conversationId", "conversationID");
+        if (!cid.isEmpty()) return cid;
         String userId = firstText(node, "userId", "peerUserId", "counterUserId", "receiverId", "buyerId");
         return userId.isEmpty() ? "" : normalizeCid(userId);
     }

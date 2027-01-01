@@ -263,8 +263,12 @@ public class XianyuMtopApiClient {
             JsonNode resp = send(req.url, "POST", req.postBody);
             rememberBusinessError(resp);
 
-            // 处理 token 过期：返回 ret[0]=FAIL_SYS_TOKEN_EXOIRED 时，重新预热后重试一次
-            if (isTokenExpired(resp)) {
+            // 处理 token 过期 / 会话过期：重新预热（刷新 _m_h5_tk 并回收 Set-Cookie 里的
+            // cookie2 等会话 cookie）后重试一次。
+            // FAIL_SYS_SESSION_EXPIRED 也走这里：实测 MTOP 在缺少 _m_h5_tk 或 cookie2
+            // 时会统一回该错误码，看起来像"登录过期"，但账号其实持有持久票据（sgcookie 365 天），
+            // 预热即可恢复，不应直接判定业务失败。
+            if (isTokenExpired(resp) || isSessionExpired(resp)) {
                 tokenPrimed = false;
                 // 预热失败不继续重试，否则拿旧 token 必然再次 TOKEN_EXOIRED
                 if (!primeTokenIfNeeded()) {
@@ -277,6 +281,11 @@ public class XianyuMtopApiClient {
                 XianyuMtopRequestBuilder.MtopRequest retryReq = retry.buildRequest();
                 JsonNode retryResp = send(retryReq.url, "POST", retryReq.postBody);
                 rememberBusinessError(retryResp);
+                if (isSessionExpired(retryResp)) {
+                    // 仍失败：打印本次签名实际用到的关键 cookie 是否存在，避免继续靠猜排查
+                    log.warning("[MTOP] api=" + api + " 重试后仍 SESSION_EXPIRED，"
+                            + "关键 cookie 存在性: " + keyCookiePresence());
+                }
                 return retryResp;
             }
             return resp;
@@ -284,6 +293,42 @@ public class XianyuMtopApiClient {
             lastErrorResponse = "CallMtop Error: api=" + api + ", err=" + e.getMessage();
             throw new IllegalStateException("MTOP call failed: api=" + api + ", err=" + e.getMessage(), e);
         }
+    }
+
+    /** ret 中是否含 FAIL_SYS_SESSION_EXPIRED。 */
+    static boolean isSessionExpired(JsonNode resp) {
+        if (resp == null) return false;
+        JsonNode ret = resp.path("ret");
+        if (!ret.isArray()) return false;
+        for (JsonNode r : ret) {
+            String v = r.asText("");
+            if (v.toUpperCase(java.util.Locale.ROOT).contains("SESSION_EXPIRED")) return true;
+        }
+        return false;
+    }
+
+    /** 诊断用：返回 MTOP 签名所依赖的关键 cookie 是否存在（不含取值，避免泄漏）。 */
+    String keyCookiePresence() {
+        String cookie;
+        try {
+            cookie = getMergedCookie();
+        } catch (Exception e) {
+            return "获取合并 cookie 失败: " + e.getMessage();
+        }
+        if (cookie == null || cookie.isBlank()) {
+            return "cookie 为空";
+        }
+        java.util.Set<String> names = new java.util.HashSet<>();
+        for (String part : cookie.split(";")) {
+            String p = part.trim();
+            int eq = p.indexOf('=');
+            if (eq > 0) names.add(p.substring(0, eq));
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String k : new String[]{"_m_h5_tk", "_m_h5_tk_enc", "cookie2", "unb", "sgcookie", "cna"}) {
+            sb.append(k).append('=').append(names.contains(k) ? "有" : "缺失").append(' ');
+        }
+        return sb.toString().trim();
     }
 
     private JsonNode send(String url, String method, String body) {
