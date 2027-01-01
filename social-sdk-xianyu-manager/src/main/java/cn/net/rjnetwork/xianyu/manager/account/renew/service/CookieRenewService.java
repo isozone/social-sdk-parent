@@ -358,6 +358,28 @@ public class CookieRenewService {
         return hasPersistentTicket(cookieHeader);
     }
 
+    /**
+     * 正在人工扫码续登的账号集合。
+     * <p>A1 保活会把容器标签页导航到 goofish 个人页并回注历史 cookie。若不做互斥，
+     * 用户刚打开的扫码登录页会在下一次保活时被覆盖成个人主页（实测容器只剩
+     * {@code www.goofish.com/personal}），表现为「弹窗里只有空态插画、无法扫码」。</p>
+     */
+    private final java.util.Set<Long> reloginGuarded = java.util.concurrent.ConcurrentHashMap.newKeySet();
+
+    /** 由续登入口调用：扫码期间为 true，A1 保活对该账号直接跳过。 */
+    public void setReloginGuard(Long accountId, boolean guarded) {
+        if (accountId == null) return;
+        if (guarded) {
+            reloginGuarded.add(accountId);
+        } else {
+            reloginGuarded.remove(accountId);
+        }
+    }
+
+    public boolean isReloginGuarded(Long accountId) {
+        return accountId != null && reloginGuarded.contains(accountId);
+    }
+
     /** 清空容器 cookie jar（用于打开扫码登录页前，避免旧登录态抑制扫码 UI）。 */
     public boolean clearContainerCookies(XianyuAccount account) {
         if (account == null) return false;
@@ -418,6 +440,11 @@ public class CookieRenewService {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RenewResult renewOne(XianyuAccount account) {
+        // 扫码续登期间不保活：否则会把登录页导航走并回注旧 cookie
+        if (isReloginGuarded(account.getId())) {
+            log.info("[A1] account {} 正在人工扫码续登，跳过本次保活以免覆盖登录页", account.getId());
+            return RenewResult.SKIPPED;
+        }
         // 熔断器检查：账号已在风控冷却中则跳过。
         // 例外：容器 jar 里已存在持久级登录票据（人工扫码刚完成）时必须绕过熔断强制收割，
         // 否则有效登录态躺在浏览器里却永远不写回数据库，账号会一直显示过期（实测发生过）。

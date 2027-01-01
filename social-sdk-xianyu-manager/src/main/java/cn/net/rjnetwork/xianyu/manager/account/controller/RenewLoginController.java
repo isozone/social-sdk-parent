@@ -92,8 +92,11 @@ public class RenewLoginController {
             log.warn("[RENEW] account {} chrome container launch failed", accountId);
             return ApiResponse.fail("CHROME_FAIL", "Chrome 容器启动失败，请查看服务日志（常见原因：chrome.executable-path 未配置或缺少依赖库）");
         }
-        // 关键：先清空容器 cookie。启动容器时会注入历史 cookie（日志「已注入 N 个账号 cookie」），
-        // 登录页检测到旧登录态就不渲染扫码 UI，用户只看到一个空态画面。
+        // 关键 1：挂续登守卫。A1 保活会把同一标签页导航到 goofish 个人页并回注历史 cookie，
+        // 实测导致刚打开的登录页被覆盖成空态，用户无法扫码。
+        cookieRenewService.setReloginGuard(accountId, true);
+        // 关键 2：先清空容器 cookie。容器会注入历史 cookie，登录页检测到旧登录态
+        // 就不渲染扫码 UI。
         cookieRenewService.clearContainerCookies(acc);
         boolean navigated = cookieRenewService.navigatePageTo(acc, LOGIN_URL);
         if (!navigated) {
@@ -143,6 +146,7 @@ public class RenewLoginController {
         XianyuAccount acc = accountMapper.selectById(accountId);
         if (acc == null) {
             sessions.remove(accountId);
+            cookieRenewService.setReloginGuard(accountId, false);
             return ApiResponse.ok(Map.of("status", "NOT_STARTED", "message", "账号不存在"));
         }
         // 弹窗可能在守护线程结束后才出现，轮询时再补一次点击尝试（幂等）
@@ -194,6 +198,7 @@ public class RenewLoginController {
         acc.setUpdatedAt(LocalDateTime.now());
         accountMapper.updateById(acc);
         sessions.remove(accountId);
+        cookieRenewService.setReloginGuard(accountId, false);
         log.info("[RENEW] account {} login cookie applied, account restored to ACTIVE", accountId);
         return ApiResponse.ok(Map.of("status", "SUCCESS",
                 "message", persistent
