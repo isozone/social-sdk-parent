@@ -90,6 +90,11 @@ public class MonitorTaskRunner {
 
             // 2. 搜索商品
             JsonNode searchResult = productApi.searchProducts(task.getKeyword(), "1", "30");
+            if (searchResult == null || searchResult.path("ret").isEmpty()
+                    || !searchResult.path("ret").get(0).asText("").startsWith("SUCCESS")) {
+                logger.warn("[MONITOR] 任务 {} 搜索失败，接口返回: {}", task.getId(),
+                        searchResult == null ? "null" : searchResult.path("ret").toString());
+            }
 
             List<MonitorResult> newResults = new ArrayList<>();
             MarketSnapshot snapshot = new MarketSnapshot();
