@@ -783,8 +783,8 @@ java -jar social-sdk-xianyu-manager.jar --spring.profiles.active=mysql
 
 当前开源版本适用于**个人演示与学习**。如需**商业级、生产级**的完整系统，可参考我们的商业底座：
 
-- [brick-bootkit-springboot](https://github.com/v18268185209/brick-bootkit-springboot.git) —— 商业后端框架
-- [brick-bootkit-admin](https://github.com/v18268185209/brick-bootkit-admin.git) —— 商业管理后台
+- [brick-bootkit-springboot](https://github.com/isozone/brick-bootkit-springboot.git) —— 商业后端框架
+- [brick-bootkit-admin](https://github.com/isozone/brick-bootkit-admin.git) —— 商业管理后台
 
 也欢迎进入商业专用群咨询：**第一批售价 199 元，可免费获得商业底层框架系统授权**。
 
