@@ -455,6 +455,54 @@ public class CookieRenewService {
         return extractCookieViaCdp(account);
     }
 
+    /**
+     * 只读提取容器 cookie header：不注入 DB 旧值、不导航，直接从 Chrome cookie jar 读回当前生态 cookie。
+     * <p>A3 自动 chrome 续命路径用它：passport 已把新 cookie2 种进 profile 后，
+     * 这里读回来直接写回 DB，避免 {@code extractCookieViaCdp} 的注入步骤把 DB 旧值
+     * 重新盖回容器（注入发生在导航前，会污染刚种好的新值）。</p>
+     */
+    public Optional<String> extractContainerCookiesReadOnly(XianyuAccount account) {
+        String endpoint = resolveCdpEndpoint(account);
+        if (endpoint == null || endpoint.isBlank()) {
+            return Optional.empty();
+        }
+        String wsUrl;
+        try {
+            wsUrl = resolvePageWsUrl(endpoint);
+        } catch (Exception e) {
+            log.warn("[A3] extractContainerCookiesReadOnly: 解析 CDP 页面 WS 端点失败, account {}, err={}",
+                    account.getId(), e.getMessage());
+            return Optional.empty();
+        }
+        if (wsUrl == null || wsUrl.isBlank()) {
+            return Optional.empty();
+        }
+        try (CdpSession session = CdpSession.connect(wsUrl, CDP_HTTP)) {
+            CdpCookieStore store = new CdpCookieStore(session);
+            List<CdpCookieStore.Cookie> all = store.getCookies(
+                    "https://www.goofish.com/", "https://h5api.m.goofish.com/", "https://login.taobao.com/");
+            LinkedHashMap<String, CdpCookieStore.Cookie> dedup = new LinkedHashMap<>();
+            for (CdpCookieStore.Cookie c : all) {
+                if (c == null || c.name == null || c.name.isEmpty() || c.domain == null) continue;
+                if (!isRelatedDomain(c.domain)) continue;
+                dedup.put(c.name, c);
+            }
+            if (dedup.isEmpty()) {
+                log.warn("[A3] extractContainerCookiesReadOnly: 容器无生态 cookie, account {}", account.getId());
+                return Optional.empty();
+            }
+            String header = CdpCookieStore.toHeaderValue(new ArrayList<>(dedup.values()));
+            if (header.isBlank()) return Optional.empty();
+            log.info("[A3] extractContainerCookiesReadOnly: 只读提取到 {} 个生态 cookie, account {}",
+                    dedup.size(), account.getId());
+            return Optional.of(header);
+        } catch (Exception e) {
+            log.warn("[A3] extractContainerCookiesReadOnly 异常, account {}, err={}",
+                    account.getId(), e.getMessage());
+            return Optional.empty();
+        }
+    }
+
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RenewResult renewOne(XianyuAccount account) {
         // 扫码续登期间不保活：否则会把登录页导航走并回注旧 cookie
@@ -663,8 +711,8 @@ public class CookieRenewService {
                 && (names.contains("sgcookie") || names.contains("tracknick"));
     }
 
-    /** 容器 jar 内当前是否已存在持久登录票据（用于熔断绕过判定）。 */
-    private boolean containerHasPersistentTicket(XianyuAccount account) {
+    /** 容器 jar 内当前是否已存在持久登录票据（用于熔断绕过判定 + A3 自动 chrome 续命）。 */
+    public boolean containerHasPersistentTicket(XianyuAccount account) {
         try {
             return extractCookieViaCdp(account)
                     .map(CookieRenewService::hasPersistentTicket)
@@ -1064,7 +1112,14 @@ public class CookieRenewService {
     /** 连续失败达到该次数后开始退避（此前每 10 分钟硬闯一次） */
     static final int BACKOFF_START_FAILURES = 6;
     /** 单次退避上限：6 小时 */
-    static final long BACKOFF_MAX_MINUTES = 360L;
+    /**
+     * 单次退避上限。
+     * <p>原为 360 分钟，实测会把保活彻底锁死：判据失败累计到 37 次后退避 6 小时，
+     * 期间 collectCandidates 捞不到该账号（连续三批 total_count=0），等于停止续期。
+     * 而 cookie2 实测是会轮换的（同一容器两次观测值不同），说明判据本身可满足，
+     * 只是需要持续重试的机会，故上限压到与保活间隔同量级的 90 分钟。</p>
+     */
+    static final long BACKOFF_MAX_MINUTES = 90L;
     /** 已推过人工处理通知的账号，避免每轮重复推送 */
     private final java.util.Set<Long> backoffNotified = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
