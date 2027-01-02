@@ -765,6 +765,19 @@ public class CookieRenewService {
             } catch (Exception enableErr) {
                 log.warn("[A1] Network.enable 被拒(继续): {}", enableErr.getMessage());
             }
+            // 取证：导航前先读一次容器 cookie2 基线，用于判断「A1 导航本身能否续命」
+            String cookie2Before = null;
+            try {
+                for (CdpCookieStore.Cookie c : new CdpCookieStore(session)
+                        .getCookies("https://www.goofish.com/", "https://h5api.m.goofish.com/")) {
+                    if (c != null && "cookie2".equals(c.name)) {
+                        cookie2Before = c.value;
+                        break;
+                    }
+                }
+            } catch (Exception probeErr) {
+                log.debug("[A1] cookie2 基线读取失败(忽略): {}", probeErr.getMessage());
+            }
             // 把账号当前 cookie 注入容器：会话仍有效时导航即续期，同时把登录态固化进 profile
             injectAccountCookies(session, account);
             // 导航到登录态页面：主页 + 个人页。仅导航主页可能不触发服务端会话续期，
@@ -810,6 +823,15 @@ public class CookieRenewService {
             }
             log.info("[A1] extractCookieViaCdp: 提取到 {} 个生态 cookie, account {}",
                     dedup.size(), account.getId());
+            // 关键取证：A1 导航（IM 页 + 个人页）之后 cookie2 是否被服务端换发。
+            // rotated=false 说明「逛页面」并不能续命，必须改为用 sgcookie 免登换发新会话。
+            CdpCookieStore.Cookie after = dedup.get("cookie2");
+            String cookie2After = after == null ? null : after.value;
+            log.info("[A1] account {} cookie2 续期对照 before={} after={} rotated={}",
+                    account.getId(),
+                    cookie2Before == null ? "无" : cookie2Before.substring(0, Math.min(12, cookie2Before.length())),
+                    cookie2After == null ? "无" : cookie2After.substring(0, Math.min(12, cookie2After.length())),
+                    cookie2Before != null && cookie2After != null && !cookie2After.equals(cookie2Before));
             return Optional.of(header);
         } catch (Exception e) {
             log.warn("[A1] extractCookieViaCdp: CDP 提取异常, account {}, err={}",
