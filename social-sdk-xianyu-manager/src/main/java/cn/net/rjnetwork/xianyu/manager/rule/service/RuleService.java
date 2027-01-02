@@ -1,6 +1,9 @@
 package cn.net.rjnetwork.xianyu.manager.rule.service;
 
 import cn.net.rjnetwork.xianyu.manager.ai.service.AiChatService;
+import cn.net.rjnetwork.xianyu.manager.cs.mapper.AiCsKnowledgeMapper;
+import cn.net.rjnetwork.xianyu.manager.cs.model.AiCsKnowledge;
+import cn.net.rjnetwork.xianyu.manager.message.model.XianyuMessage;
 import cn.net.rjnetwork.xianyu.manager.order.mapper.OrderMapper;
 import cn.net.rjnetwork.xianyu.manager.order.model.XianyuOrder;
 import cn.net.rjnetwork.xianyu.manager.product.mapper.ProductMapper;
@@ -41,6 +44,17 @@ public class RuleService {
     /** 商品专属回复服务（BOT-D1）：商品级固定回复优先于关键词规则；可选注入避免构造期循环依赖。 */
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private cn.net.rjnetwork.xianyu.manager.product.reply.service.ItemReplyService itemReplyService;
+    /** 知识库 Mapper（可选注入）：目录类问题先查知识库，有真实目录才交给 AI 作答。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private AiCsKnowledgeMapper knowledgeMapper;
+
+    /** 消息 Mapper（可选注入）：从会话最近消息的 biz_item_id 反查咨询商品。 */
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private cn.net.rjnetwork.xianyu.manager.message.mapper.MessageMapper messageMapper;
+
+    /** 目录类问询兜底：查不到目录资料时统一回复，禁止 AI 编造或含糊追问。 */
+    private static final String NO_CATALOG_REPLY = "当前没有目录哈，有其他想了解的随时问我~";
+
     // 内存缓存：accountId -> list of rules
     private final Map<Long, List<XianyuKeywordRule>> ruleCache = new ConcurrentHashMap<>();
     private static final Logger log = LoggerFactory.getLogger(RuleService.class);
@@ -69,7 +83,8 @@ public class RuleService {
             "上下文未提供的事实一律不得编造、不得推测、不得承诺，包括但不限于：" +
             "是否全新/未拆封、有无原包装、有无目录/章节、库存、成色、价格、发货方式、快递单号。" +
             "买家询问上述具体商品事实而上下文未提供时，只能礼貌请买家发一下商品链接或指出具体是哪一款，" +
-            "再据实核实；禁止用「有的/没有/拍下后发给你」等话术凭空承诺。";
+            "再据实核实；禁止用「有的/没有/拍下后发给你」等话术凭空承诺。" +
+            "尤其不得主动提及或承诺「目录/全部目录/章节清单」，除非上下文中明确给出了目录内容。";
 
     public RuleService(RuleMapper ruleMapper, AutoReplyConfigMapper autoReplyConfigMapper, AiChatService aiChatService, AutoReplyLogService logService, PolishService polishService, ProductMapper productMapper, OrderMapper orderMapper) {
         this.ruleMapper = ruleMapper;
@@ -245,10 +260,15 @@ public class RuleService {
             }
         }
 
+        // 1.5 目录类事实兜底：商品描述/发货模板/知识库均无目录资料时，明确回复「当前没有目录哈」
+        //     不能交给 AI 自由发挥（实测会被脑补成「全新未拆封带原包装目录」或「拍下后发给你」）
+        XianyuProduct productContext = resolveProductContext(accountId, sessionId, buyerId);
+        String catalogReply = catalogReplyIfNoData(accountId, message, productContext);
+        if (catalogReply != null) return catalogReply;
+
         // 2. AI 接管（次优先级）
         XianyuAutoReplyConfig config = getAutoReplyConfig(accountId);
         if (config != null && Boolean.TRUE.equals(config.getAiEnabled())) {
-            XianyuProduct productContext = resolveProductContext(accountId, sessionId, buyerId);
             String aiReply = callAiReply(config, message, productContext, accountId, sessionId, buyerId);
             // 防 echo：AI 原样复述买家消息（如把"好的，收到！麻烦发个快递单号给我"回显回去）视为无效，
             // 记日志后继续走兜底，避免买家收到自己消息的复读。
@@ -279,6 +299,34 @@ public class RuleService {
     }
 
     /**
+     * 目录类事实兜底：商品描述/发货模板/知识库都没有「目录」资料时，明确回复「当前没有目录哈」。
+     * 一旦运营后续在商品描述或 ai_cs_knowledge 配置了真实目录，本方法自动放行，
+     * 由 AI 基于真实上下文作答，不需要改代码。
+     */
+    private String catalogReplyIfNoData(Long accountId, String message, XianyuProduct product) {
+        if (message == null || !message.contains("目录")) return null;
+        if (product != null) {
+            String desc = product.getDescription() == null ? "" : product.getDescription();
+            String tpl = product.getDeliverContentTemplate() == null ? "" : product.getDeliverContentTemplate();
+            if (desc.contains("目录") || tpl.contains("目录")) return null;
+        }
+        if (knowledgeMapper != null) {
+            try {
+                Long count = knowledgeMapper.selectCount(new LambdaQueryWrapper<AiCsKnowledge>()
+                        .eq(AiCsKnowledge::getIsActive, true)
+                        .and(w -> w.isNull(AiCsKnowledge::getAccountId).or().eq(AiCsKnowledge::getAccountId, accountId))
+                        .and(w -> w.like(AiCsKnowledge::getQuestion, "目录")
+                                .or().like(AiCsKnowledge::getAnswer, "目录")));
+                if (count != null && count > 0) return null;
+            } catch (Exception e) {
+                log.warn("[RuleService] 目录知识库查询失败(按无目录兜底): {}", e.getMessage());
+            }
+        }
+        logService.log(accountId, null, "CATALOG_NO_DATA", "FACT", "目录", message, NO_CATALOG_REPLY, true);
+        return NO_CATALOG_REPLY;
+    }
+
+    /**
      * 多级解析当前商品上下文（修复：sessionId 是闲鱼会话 cid（9位），不是商品 itemId（12位），
      * 旧实现按 itemId 查永远落空 → AI 永远拿不到商品上下文）。
      * <ol>
@@ -304,6 +352,23 @@ public class RuleService {
         // 路径1：历史语义兜底（sessionId 前缀 = item_id）
         XianyuProduct bySession = findProductBySessionId(sessionId);
         if (bySession != null) return bySession;
+
+        // 路径1.5：会话最近消息的 biz_item_id（源自 LWP reminderUrl 的 itemId）反查商品。
+        // 这是咨询阶段（未下单）拿商品上下文的关键路径。
+        if (messageMapper != null && sessionId != null && !sessionId.isBlank()) {
+            try {
+                XianyuMessage last = messageMapper.selectLatestBySession(accountId, sessionId);
+                if (last != null && last.getBizItemId() != null && !last.getBizItemId().isBlank()) {
+                    LambdaQueryWrapper<XianyuProduct> pw = new LambdaQueryWrapper<>();
+                    pw.eq(XianyuProduct::getItemId, last.getBizItemId()).last("LIMIT 1");
+                    XianyuProduct p = productMapper.selectOne(pw);
+                    if (p != null) return p;
+                }
+            } catch (Exception e) {
+                log.warn("[RuleService] resolveProductContext by session biz_item_id failed sessionId={}: {}",
+                        sessionId, e.getMessage());
+            }
+        }
 
         // 路径2：买家最近 SOLD 订单 → 商品
         if (buyerId == null || buyerId.isBlank()) return null;

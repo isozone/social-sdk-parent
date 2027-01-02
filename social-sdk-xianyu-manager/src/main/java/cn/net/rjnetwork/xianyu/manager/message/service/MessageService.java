@@ -32,6 +32,8 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.locks.ReentrantLock;
@@ -478,6 +480,19 @@ public class MessageService {
                 }
                 try {
                     String normalizedCid = normalizeCid(cid);
+                    // 从会话列表 reminderUrl 提取 itemId，回填该会话最新消息的 biz_item_id，
+                    // 打通咨询阶段商品上下文（RuleService.resolveProductContext 路径 1.5）
+                    String convItemId = extractItemIdFromConversation(conv);
+                    if (convItemId != null) {
+                        try {
+                            XianyuMessage last = messageMapper.selectLatestBySession(acc.getId(), normalizedCid);
+                            if (last != null && (last.getBizItemId() == null || last.getBizItemId().isBlank())) {
+                                last.setBizItemId(convItemId);
+                                messageMapper.updateById(last);
+                            }
+                        } catch (Exception ignored) {
+                        }
+                    }
                     // 已知空会话在 TTL 内不再重复拉取
                     Long emptyUntil = emptyHistoryCids.get(normalizedCid);
                     if (emptyUntil != null) {
@@ -1186,6 +1201,10 @@ public class MessageService {
         entity.setSessionId(cid);
         entity.setMsgId(msgId);
         JsonNode extension = messageNode.path("extension");
+        // 从 reminderUrl（fleamarket://message_chat?itemId=...&sid=...）提取商品 ID，
+        // 打通咨询阶段商品上下文（此前 xianyu_message.biz_item_id 1063 条全为空）
+        String lwpItemId = extractItemIdFromExtension(extension);
+        if (lwpItemId != null) entity.setBizItemId(lwpItemId);
         // CDP 校验 2026-07-21：闲鱼 LWP 真实结构里发送方信息在两处：
         //   - messageNode.sender.uid = "2221026227266@goofish"（带 @goofish 后缀的完整 uid）
         //   - extension.senderUserId = "2221026227266"（裸 id）
@@ -1262,6 +1281,27 @@ public class MessageService {
         }
         log.info("[MESSAGE] pulled lwp msg {} in session {} from account {} (dir={}, type={})",
                 msgId, cid, accountId, entity.getDirection(), entity.getMsgType());
+    }
+
+    /** 从会话列表对象（含 singleChatUserConversation.lastMessage.extension.reminderUrl）提取 itemId。 */
+    private String extractItemIdFromConversation(JsonNode conv) {
+        if (conv == null) return null;
+        Matcher m = Pattern.compile("itemId=(\\d+)").matcher(conv.toString());
+        return m.find() ? m.group(1) : null;
+    }
+
+    /** 从 LWP extension 的 reminderUrl / extJson 中提取 itemId，补齐咨询阶段商品上下文。 */
+    private String extractItemIdFromExtension(JsonNode extension) {
+        if (extension == null) return null;
+        String url = firstText(extension, "reminderUrl", "detailUrl", "url");
+        if (url.isEmpty()) {
+            String extJson = extension.path("extJson").asText("");
+            int idx = extJson.indexOf("itemId=");
+            if (idx >= 0) url = extJson.substring(Math.max(0, idx - 1));
+        }
+        if (url.isEmpty()) return null;
+        Matcher m = Pattern.compile("itemId=(\\d+)").matcher(url);
+        return m.find() ? m.group(1) : null;
     }
 
     /**
