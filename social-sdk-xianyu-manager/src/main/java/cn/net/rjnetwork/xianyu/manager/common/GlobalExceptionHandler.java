@@ -97,7 +97,8 @@ public class GlobalExceptionHandler {
         if (isSpaRoute) {
             return new ModelAndView("forward:/index.html");
         }
-        logger.warn("Resource not found: {}", uri);
+        // 互联网扫描器频繁探测 /.env /info.php /cgi-bin/* 等路径，WARN 会淹没真实告警，降为 DEBUG
+        logger.debug("Resource not found: {}", uri);
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(ApiResponse.fail("NOT_FOUND", "Resource not found: " + uri));
     }

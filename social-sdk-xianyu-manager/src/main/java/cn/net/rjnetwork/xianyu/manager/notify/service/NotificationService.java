@@ -423,15 +423,36 @@ public class NotificationService {
         if (channel == null || channel.getConfigJson() == null) {
             throw new IllegalArgumentException("通道配置为空");
         }
-        ChannelAdapter adapter = adapterFor(channel.getType());
-        if (adapter == null) throw new IllegalStateException("无对应通道适配器： " + channel.getType());
         try {
+            channel.setConfigJson(decryptConfigChecked(channel));
+            ChannelAdapter adapter = adapterFor(channel.getType());
+            if (adapter == null) throw new IllegalStateException("无对应通道适配器： " + channel.getType());
             adapter.send(channel, title, body, Collections.emptyList(), Map.of("body", body, "title", title));
             writeLog(new NotifyEvent("TEST", null, null, Map.of()), channel, List.of(), "SENT", null);
         } catch (Exception e) {
             writeLog(new NotifyEvent("TEST", null, null, Map.of()), channel, List.of(), "FAILED", e.getMessage());
             throw new IllegalStateException("发送失败： " + e.getMessage(), e);
         }
+    }
+
+    /**
+     * 解密并校验通道配置为合法 JSON 对象。
+     * <p>CryptoUtil.decrypt 对无法解密的密文会原样返回，若不在此校验，下游 mapper.readTree
+     * 只会报 "Unrecognized token 'xxxx'"，无法定位到「密钥轮换后历史通道配置未重新加密」这一根因。</p>
+     */
+    private String decryptConfigChecked(NotifyChannel channel) {
+        String decrypted = cryptoUtil.decrypt(channel.getConfigJson());
+        try {
+            JsonNode cfgNode = mapper.readTree(decrypted);
+            if (cfgNode == null || !cfgNode.isObject()) {
+                throw new IllegalStateException("config_json 不是 JSON 对象");
+            }
+        } catch (Exception e) {
+            throw new IllegalStateException("通知通道 #" + channel.getId()
+                    + " 配置解密/解析失败（密钥可能已变更），请在管理端重新保存该通道配置；原始错误："
+                    + e.getMessage(), e);
+        }
+        return decrypted;
     }
 
     /**
@@ -443,9 +464,8 @@ public class NotificationService {
         if (channel == null || !Boolean.TRUE.equals(channel.getEnabled())) {
             throw new IllegalStateException("通道不存在或已禁用");
         }
-        String decrypted = cryptoUtil.decrypt(channel.getConfigJson());
-        channel.setConfigJson(decrypted);
         try {
+            channel.setConfigJson(decryptConfigChecked(channel));
             ChannelAdapter adapter = adapterFor(channel.getType());
             if (adapter == null) {
                 throw new IllegalStateException("无对应通道适配器： " + channel.getType());

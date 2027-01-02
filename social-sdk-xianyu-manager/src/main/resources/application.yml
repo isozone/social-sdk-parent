@@ -191,8 +191,10 @@ openlist:
 
 logging:
   level:
-    cn.net.rjnetwork.xianyu.manager: DEBUG
-    org.mybatis: DEBUG
+    # 生产默认 INFO：MyBatis SQL 与 WSS 帧 DEBUG 此前每天 500 万行 / 4GB journal。
+    # 排查时临时开 DEBUG：curl -X POST /actuator/loggers/cn.net.rjnetwork.xianyu.manager（或通过 JVM -D）
+    cn.net.rjnetwork.xianyu.manager: INFO
+    org.mybatis: INFO
 
 # ======================== 日志清理配置 ========================
 log-cleanup:
