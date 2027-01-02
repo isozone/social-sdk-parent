@@ -81,6 +81,15 @@ public class RenewLoginController {
         public volatile String baselineCookie2;
         /** 上一次轮询看到的 cookie 指纹；未变化就不重复打外网校验 */
         public volatile String lastCookieFingerprint;
+        /** 「保持登录」守护线程；登录成功后立即中断，避免残留 CDP 轮询占资源 */
+        public volatile Thread keepLoginWatcher;
+    }
+
+    private void interruptWatcher(RenewSession s) {
+        if (s != null && s.keepLoginWatcher != null) {
+            s.keepLoginWatcher.interrupt();
+            s.keepLoginWatcher = null;
+        }
     }
 
     /** 预检：账号存在性检查（Chrome 可执行文件检测在启动步骤内完成并返回明确错误）。 */
@@ -120,15 +129,15 @@ public class RenewLoginController {
             return ApiResponse.fail("NAV_FAIL", "打开登录页失败，请重试或查看服务日志");
         }
         RenewSession fresh = new RenewSession();
-        // 记录基线：此时容器 cookie 已清空，正常应为 null；若仍有值说明清空未生效，
+        // 记录基线：此时容器会话 cookie 已清空，正常应为 null；若仍有值说明清空未生效，
         // 后续必须看到不同值才承认是本次扫码换来的会话。
         fresh.baselineCookie2 = CookieRenewService.cookieValue(
                 cookieRenewService.extractCookieHeaderViaCdp(acc).orElse(""), "cookie2");
-        sessions.put(accountId, fresh);
+        interruptWatcher(sessions.put(accountId, fresh));
         // Chrome 为 headless，扫码后出现的「保持登录状态」弹窗人工看不见也点不到，
         // 而页面 8 秒后会自动选「不保持」，导致只拿到会话级 cookie、约 24h 即失效。
         // 因此开启守护线程，在用户扫码期间抢在倒计时前自动点「保持」。
-        cookieRenewService.startKeepLoginWatcher(acc, 180_000L);
+        fresh.keepLoginWatcher = cookieRenewService.startKeepLoginWatcher(acc, 180_000L);
         log.info("[RENEW] account {} chrome login session started, keep-login watcher on", accountId);
         return ApiResponse.ok(Map.of(
                 "sessionId", accountId,
@@ -216,6 +225,12 @@ public class RenewLoginController {
         // 表现为接口「网络错误」。只有 cookie 发生变化时才校验一次。
         String fp = cookie.get().hashCode() + ":" + cookie.get().length();
         RenewSession rs = sessions.get(accountId);
+        if (rs != null && !fp.equals(rs.lastCookieFingerprint)) {
+            // 容器 cookie 刚变化 = 用户已扫码确认，8 秒「保持登录」倒计时已启动。
+            // headless 下弹窗 getBoundingClientRect 为 0，普通可见性判定永远点不到，
+            // 这里强制 DOM click「保持」抢在自动选「不保持」之前拿到持久票据。
+            cookieRenewService.clickKeepLoginConfirm(acc, true);
+        }
         boolean loggedIn;
         if (rs != null && fp.equals(rs.lastCookieFingerprint)) {
             return ApiResponse.ok(Map.of("status", "WAITING_SCAN",
@@ -265,6 +280,7 @@ public class RenewLoginController {
         acc.setCookieExpiresAt(LocalDateTime.now().plusHours(RENEWED_COOKIE_HORIZON_HOURS));
         acc.setUpdatedAt(LocalDateTime.now());
         accountMapper.updateById(acc);
+        interruptWatcher(cur != null ? cur : rs);
         sessions.remove(accountId);
         cookieRenewService.setReloginGuard(accountId, false);
         log.info("[RENEW] account {} login cookie applied, account restored to ACTIVE", accountId);

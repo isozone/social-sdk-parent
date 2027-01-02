@@ -301,4 +301,37 @@ class CookieRenewPolicyTest {
                 List.of("cookie2", "unb", "sgcookie", "_tb_token_")),
                 "假阳性判定必须覆盖全部关键 session cookie");
     }
+
+    // ==================== 持久票据保护（fix10） ====================
+
+    @Test
+    void clearSessionCookiesPreservesPersistentTickets() {
+        double now = System.currentTimeMillis() / 1000.0;
+        assertTrue(CookieRenewService.isSessionCookieToClear("cookie2", ".goofish.com", true, null, now));
+        assertTrue(CookieRenewService.isSessionCookieToClear("_tb_token_", ".goofish.com", true, null, now));
+        assertTrue(CookieRenewService.isSessionCookieToClear("XSRF-TOKEN", "passport.goofish.com", true, null, now));
+        assertFalse(CookieRenewService.isSessionCookieToClear("unb", ".goofish.com", false, now + 3 * 86400, now),
+                "unb(3天) 是免登换票必需票据，不得删除");
+        assertFalse(CookieRenewService.isSessionCookieToClear("sgcookie", ".goofish.com", false, now + 365 * 86400, now),
+                "sgcookie(365天) 是免登换票必需票据，不得删除");
+        assertFalse(CookieRenewService.isSessionCookieToClear("tracknick", ".goofish.com", false, now + 365 * 86400, now),
+                "tracknick(365天) 是免登换票必需票据，不得删除");
+        assertFalse(CookieRenewService.isSessionCookieToClear("cookie2", ".other.com", true, null, now),
+                "非生态域不处理");
+    }
+
+    @Test
+    void replaceCookieHeaderValueRepairsUnauthenticatedSessionCookie2() {
+        String container = "unb=2215024781926; sgcookie=sg; cookie2=166ecaf8b9f7; tracknick=xy673842029150";
+        String repaired = CookieRenewService.replaceCookieHeaderValue(container, "cookie2", "1e33b9b49a40afb4");
+        assertEquals("1e33b9b49a40afb4", CookieRenewService.cookieValue(repaired, "cookie2"));
+        assertEquals("2215024781926", CookieRenewService.cookieValue(repaired, "unb"));
+        assertEquals("sg", CookieRenewService.cookieValue(repaired, "sgcookie"));
+        assertEquals("xy673842029150", CookieRenewService.cookieValue(repaired, "tracknick"));
+        assertEquals("a=1; cookie2=new", CookieRenewService.replaceCookieHeaderValue("a=1", "cookie2", "new"));
+        assertNull(CookieRenewService.cookieValue(repaired, "missing"));
+        String stripped = cn.net.rjnetwork.xianyu.api.XianyuMtopApiClient.stripMtopTokenCookies(
+                repaired + "; _m_h5_tk=dead_9999999999999; _m_h5_tk_enc=xxx; m_h5_tk=old");
+        assertEquals(repaired, stripped, "必须剔除旧 MTOP 签名 token 以强制重新预热");
+    }
 }

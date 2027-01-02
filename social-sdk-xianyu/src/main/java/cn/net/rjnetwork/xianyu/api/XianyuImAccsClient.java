@@ -556,7 +556,8 @@ public class XianyuImAccsClient {
         System.err.println("[IM-WSS] send frame lwp=" + lwp + " mid=" + mid);
 
         try {
-            return future.get(8, TimeUnit.SECONDS);
+            // 8s 在 50 会话串行拉取下偶发超时（2-4%），放宽到 12s 覆盖正常网络抖动
+            return future.get(12, TimeUnit.SECONDS);
         } catch (Exception e) {
             pending.remove(mid);
             throw new IllegalStateException("IM WSS frame timeout, lwp=" + lwp, e);

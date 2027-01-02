@@ -270,6 +270,13 @@ public class XianyuMtopApiClient {
             // 预热即可恢复，不应直接判定业务失败。
             if (isTokenExpired(resp) || isSessionExpired(resp)) {
                 tokenPrimed = false;
+                // 关键：服务端返回 TOKEN_EXOIRED / SESSION_EXPIRED 时，必须先剔除旧 _m_h5_tk，
+                // 否则 primeTokenIfNeeded() 只检查时间戳是否未过期就会直接复用旧 token，
+                // 实测浏览器中残留的 _m_h5_tk（后缀未过期但绑定旧 cookie2）会导致重试
+                // 永远用同一把错 token 签名，健康会话被误判 SESSION_EXPIRED 并推扫码。
+                // 与独立探测脚本 mtop_probe.py 的 strip_token + prime 保持一致。
+                this.cookie = stripMtopTokenCookies(this.cookie);
+                this.imCookieHeader = stripMtopTokenCookies(this.imCookieHeader);
                 // 预热失败不继续重试，否则拿旧 token 必然再次 TOKEN_EXOIRED
                 if (!primeTokenIfNeeded()) {
                     return resp;
@@ -514,7 +521,7 @@ public class XianyuMtopApiClient {
     }
 
     /** 移除过期 MTOP token cookie，让下一次预热能拿到新的 _m_h5_tk。 */
-    private String stripMtopTokenCookies(String cookieHeader) {
+    public static String stripMtopTokenCookies(String cookieHeader) {
         if (cookieHeader == null || cookieHeader.isBlank()) return cookieHeader;
         StringBuilder sb = new StringBuilder();
         for (String pair : cookieHeader.split(";")) {

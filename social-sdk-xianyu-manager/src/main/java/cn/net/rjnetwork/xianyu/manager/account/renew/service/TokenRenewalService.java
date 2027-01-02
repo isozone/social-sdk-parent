@@ -79,6 +79,9 @@ public class TokenRenewalService {
      * @return 批次日志主键
      */
     public Long runBatch(String triggerSource) {
+        // 幂等补齐缓存行：历史上没有任何代码为账号初始化 im_token_cache，
+        // 导致 A4 每 20 分钟扫描永远 0 候选，IM token / x5sec 失去独立续期兜底。
+        ensureCacheRows();
         // 收集待续期账号：nextRenewAt 已到 或 token 已过期
         List<ImTokenCache> candidates = tokenCacheMapper.selectList(
                 new LambdaQueryWrapper<ImTokenCache>()
@@ -156,6 +159,29 @@ public class TokenRenewalService {
     }
 
     // ==================== 单账号续期 ====================
+
+    /** 为 ACTIVE 且有登录 cookie 的账号补建缺失的 im_token_cache 行（幂等）。 */
+    private void ensureCacheRows() {
+        List<XianyuAccount> activeAccounts = accountMapper.selectList(
+                new LambdaQueryWrapper<XianyuAccount>().eq(XianyuAccount::getStatus, "ACTIVE"));
+        if (activeAccounts == null || activeAccounts.isEmpty()) return;
+        for (XianyuAccount acc : activeAccounts) {
+            if (acc.getCookieHeader() == null || acc.getCookieHeader().isBlank()) continue;
+            Long exists = tokenCacheMapper.selectCount(
+                    new LambdaQueryWrapper<ImTokenCache>().eq(ImTokenCache::getAccountId, acc.getId()));
+            if (exists != null && exists > 0) continue;
+            ImTokenCache row = new ImTokenCache();
+            row.setAccountId(acc.getId());
+            row.setNextRenewAt(LocalDateTime.now());
+            row.setConsecutiveFailures(0);
+            try {
+                tokenCacheMapper.insert(row);
+                log.info("[A4] account {} 补建 im_token_cache 行", acc.getId());
+            } catch (Exception e) {
+                log.warn("[A4] account {} 补建 im_token_cache 行失败: {}", acc.getId(), e.getMessage());
+            }
+        }
+    }
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public RenewOutcome renewOne(XianyuAccount account, ImTokenCache cache) {

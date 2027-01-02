@@ -837,11 +837,18 @@ function openChromeRelogin(row) {
   chromeReloginStart(row.id).then((res) => {
     if (res && res.success === false) {
       chromeShotMsg.value = res.message || '打开登录页失败'
+      stopChromePoll()
       return
     }
+    // 首次截图若被 shotBusy 挡掉或失败，定时刷新永远不会建立，弹窗会永久停在
+    // 「正在打开登录页，请稍候…」。这里先释放守卫并强制建立 5s 兜底轮询，保证自愈。
+    shotBusy = false
     refreshChromeShot()
+    ensureChromeShotTimer()
   }).catch((e) => {
     chromeShotMsg.value = '打开失败：' + (e?.message || e)
+    stopChromePoll()
+    ensureChromeShotTimer()
   }).finally(() => {
     chromeStarting.value = false
   })
@@ -878,9 +885,20 @@ async function doChromeLogout() {
 let chromePoll = null
 let shotTimer = null
 
+function ensureChromeShotTimer() {
+  if (shotTimer == null && chromeShotVisible.value) {
+    shotTimer = setInterval(refreshChromeShot, 5000)
+  }
+}
+
 async function refreshChromeShot() {
   const id = chromeShotAccId.value
-  if (!id || shotBusy) return
+  if (!id) return
+  // 上次截图尚未返回时安排短延时重试，不直接丢弃本次刷新请求
+  if (shotBusy) {
+    setTimeout(refreshChromeShot, 500)
+    return
+  }
   shotBusy = true
   try {
     const res = await chromeReloginShot(id)
@@ -893,13 +911,11 @@ async function refreshChromeShot() {
       chromeShotData.value = 'data:image/jpeg;base64,' + d.image
       chromeShotMsg.value = d.message || '请用闲鱼 App 扫描画面中的二维码'
     }
-    if (shotTimer == null && chromeShotVisible.value) {
-      shotTimer = setInterval(refreshChromeShot, 5000)
-    }
   } catch (e) {
     chromeShotMsg.value = '截图请求失败：' + (e?.message || e)
   } finally {
     shotBusy = false
+    ensureChromeShotTimer()
   }
 }
 

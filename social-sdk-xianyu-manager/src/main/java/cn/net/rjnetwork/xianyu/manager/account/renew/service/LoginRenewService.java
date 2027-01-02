@@ -3,6 +3,7 @@ package cn.net.rjnetwork.xianyu.manager.account.renew.service;
 import cn.net.rjnetwork.xianyu.api.XianyuLoginApiService;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
 import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
+import cn.net.rjnetwork.xianyu.manager.account.renew.service.CookieRenewService;
 import cn.net.rjnetwork.xianyu.manager.account.service.AccountSessionGuard;
 import cn.net.rjnetwork.xianyu.manager.account.renew.mapper.LoginRenewScheduleMapper;
 import cn.net.rjnetwork.xianyu.manager.account.renew.mapper.ScheduledLoginRenewLogMapper;
@@ -52,25 +53,34 @@ public class LoginRenewService {
      */
     private static final int RENEWED_COOKIE_HORIZON_HOURS = 20;
 
+    /** 登录页 URL：复用已实测的官方 mini_login 组件页，持久票据齐备时 passport 会自动免登重种 cookie2。 */
+    private static final String LOGIN_URL =
+            cn.net.rjnetwork.xianyu.manager.account.controller.RenewLoginController.LOGIN_URL;
+    /** 保守窗口剩余不足该时长时，主动用持久票据免登换票，把 ~24h 会话 TTL 真正重置。 */
+    private static final int PROACTIVE_RENEW_BEFORE_HOURS = 2;
+
     private final AccountMapper accountMapper;
     private final LoginRenewScheduleMapper scheduleMapper;
     private final ScheduledLoginRenewLogMapper logMapper;
     private final CircuitBreakerService circuitBreaker;
     private final BatchJobService batchJobService;
     private final ApplicationEventPublisher eventPublisher;
+    private final CookieRenewService cookieRenewService;
 
     public LoginRenewService(AccountMapper accountMapper,
                              LoginRenewScheduleMapper scheduleMapper,
                              ScheduledLoginRenewLogMapper logMapper,
                              CircuitBreakerService circuitBreaker,
                              BatchJobService batchJobService,
-                             ApplicationEventPublisher eventPublisher) {
+                             ApplicationEventPublisher eventPublisher,
+                             CookieRenewService cookieRenewService) {
         this.accountMapper = accountMapper;
         this.scheduleMapper = scheduleMapper;
         this.logMapper = logMapper;
         this.circuitBreaker = circuitBreaker;
         this.batchJobService = batchJobService;
         this.eventPublisher = eventPublisher;
+        this.cookieRenewService = cookieRenewService;
     }
 
     // ==================== 计划管理 ====================
@@ -230,7 +240,25 @@ continue;
             log.info("[A3] account {} A3 schedule disabled, skip A1 escalation", account.getId());
             return RenewResult.SKIPPED;
         }
-        log.info("[A3] account {} escalated from A1 consecutive failures, start QR login renew", account.getId());
+        log.info("[A3] account {} escalated from A1 consecutive failures", account.getId());
+
+        // 快路径：若容器 profile 已持有持久登录票据（unb+sgcookie），
+        // 直接走「清空容器 cookie → 重开登录页 → passport 自动用持久票据重种 cookie2 → 回写 DB」，
+        // 全程无需人工扫码，即可把 cookie2 续到新值，把 24h 硬 TTL 重置。
+        // 此前只走 markRenewFailed（软状态 RENEW_FAILED）等人工点「Chrome 登录」，
+        // 实测导致账号长期卡在 RENEW_FAILED 无法自愈。
+        try {
+            boolean persistent = cookieRenewService.containerHasPersistentTicket(account);
+            if (persistent) {
+                log.info("[A3] account {} 容器内已持有持久票据，走自动 chrome 续命路径（无需扫码）", account.getId());
+                autoChromeRenew(account, schedule);
+                return RenewResult.SUCCESS;
+            }
+        } catch (Exception e) {
+            log.warn("[A3] account {} 自动 chrome 续命异常，降级到 QR：{}", account.getId(), e.getMessage());
+        }
+
+        log.info("[A3] account {} start QR login renew (container lacks persistent ticket)", account.getId());
         return renewOne(account, schedule);
     }
 
@@ -244,6 +272,82 @@ continue;
                 account.getId());
         markRenewFailed(account);
         return RenewResult.FAILED;
+    }
+
+    /**
+     * 自动 chrome 续命（无需扫码）：容器已持有持久票据时，
+     * 清空容器 cookie → 重开登录页 → passport 用 unb/sgcookie 自动重新种 cookie2 → 提取回写 DB。
+     * <p>效果与人工点「Chrome 登录」完全一致，但全程自动。失败（重开登录页后仍无持久票据）时
+     * 抛 RuntimeException，由调用方降级到 QR 流程。</p>
+     */
+    private void autoChromeRenew(XianyuAccount account, LoginRenewSchedule schedule) throws Exception {
+        cookieRenewService.setReloginGuard(account.getId(), true);
+        try {
+            // 1) 只清会话级 cookie，保留 unb/sgcookie/tracknick 持久票据
+            cookieRenewService.clearContainerCookies(account);
+            // 2) 重开登录页，passport 用持久票据自动免登并重种新 cookie2
+            cookieRenewService.navigatePageTo(account, LOGIN_URL);
+            // 3) 给 passport 自动种 cookie 留时间（实测 3-8s 完成）
+            Thread.sleep(8000);
+            // 4) 只读提取新 cookie（禁止注入 DB 旧值覆盖新会话）
+            java.util.Optional<String> newCookie = cookieRenewService.extractContainerCookiesReadOnly(account);
+            boolean newPersistent = newCookie.isPresent() && CookieRenewService.persistentTicketPresent(newCookie.get());
+            if (!newPersistent) {
+                throw new IllegalStateException("重开登录页后未检测到持久票据");
+            }
+            // 5) 真实登录态校验：持久票据在但会话没种出来时不得写回
+            XianyuLoginApiService.LoginStatusResult verify =
+                    new XianyuLoginApiService(newCookie.get()).checkLoginStatus(newCookie.get());
+            if (verify == null || !verify.loggedIn) {
+                throw new IllegalStateException("免登换票后 MTOP 校验未通过: "
+                        + (verify == null ? "null" : verify.message));
+            }
+            account.setCookieHeader(newCookie.get());
+            account.setStatus("ACTIVE");
+            account.setLastError(null);
+            account.setLastLoginAt(LocalDateTime.now());
+            account.setCookieExpiresAt(LocalDateTime.now().plusHours(RENEWED_COOKIE_HORIZON_HOURS));
+            account.setUpdatedAt(LocalDateTime.now());
+            accountMapper.updateById(account);
+            if (schedule != null) {
+                updateScheduleAfterRun(schedule, RenewResult.SUCCESS);
+            }
+            circuitBreaker.recordSuccess(account.getId(), "LOGIN_RENEW");
+            circuitBreaker.recordSuccess(account.getId(), "COOKIE_RENEW");
+            log.info("[A3] account {} 自动 chrome 免登换票成功，cookie2 已换新，cookie_expires_at 重置 +{}h",
+                    account.getId(), RENEWED_COOKIE_HORIZON_HOURS);
+        } finally {
+            cookieRenewService.setReloginGuard(account.getId(), false);
+        }
+    }
+
+    /**
+     * 临期主动免登换票：A1 保活（MTOP/浏览）只证明当前会话活着，不延长服务端 ~24h 会话 TTL。
+     * 在保守窗口剩余不足 {@link #PROACTIVE_RENEW_BEFORE_HOURS} 小时且持久票据齐备时，
+     * 用 unb/sgcookie 自动重种新 cookie2，避免每次 24h 到期后才被动补救。
+     * @return 是否执行了换票；不满足条件或失败均返回 false，不影响 A1 的健康结果
+     */
+    public boolean renewBeforeExpiryIfNeeded(XianyuAccount account) {
+        if (account == null || account.getId() == null) return false;
+        LocalDateTime expiresAt = account.getCookieExpiresAt();
+        if (expiresAt != null && expiresAt.isAfter(LocalDateTime.now().plusHours(PROACTIVE_RENEW_BEFORE_HOURS))) {
+            return false;
+        }
+        if (!CookieRenewService.persistentTicketPresent(account.getCookieHeader())) {
+            return false;
+        }
+        try {
+            if (!cookieRenewService.containerHasPersistentTicket(account)) {
+                log.warn("[A3] account {} 临期但容器无持久票据，跳过免登换票", account.getId());
+                return false;
+            }
+            LoginRenewSchedule schedule = scheduleMapper.selectByAccountId(account.getId());
+            autoChromeRenew(account, schedule);
+            return true;
+        } catch (Exception e) {
+            log.warn("[A3] account {} 临期免登换票失败: {}", account.getId(), e.getMessage());
+            return false;
+        }
     }
 
     /**

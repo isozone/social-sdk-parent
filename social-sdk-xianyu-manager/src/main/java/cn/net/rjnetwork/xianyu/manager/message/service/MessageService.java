@@ -486,7 +486,19 @@ public class MessageService {
                         }
                         emptyHistoryCids.remove(normalizedCid);
                     }
-                    JsonNode historyData = msgApi.getMessageHistory(normalizedCid, 20);
+                    JsonNode historyData;
+                    try {
+                        historyData = msgApi.getMessageHistory(normalizedCid, 20);
+                    } catch (Exception first) {
+                        // 单帧超时多为 WSS 抖动，重试一次避免漏拉该会话历史；
+                        // 风控等其他异常直接抛出，交给外层统一处理
+                        String msg = first.getMessage();
+                        if (msg == null || !msg.contains("IM WSS frame timeout")) {
+                            throw first;
+                        }
+                        log.debug("[MESSAGE] retry history once after WSS frame timeout, cid={}", normalizedCid);
+                        historyData = msgApi.getMessageHistory(normalizedCid, 20);
+                    }
                     if (isLwpError(historyData)) {
                         log.warn("[MESSAGE] history lwp error for cid={}, resp={}", cid, truncate(String.valueOf(historyData), 1000));
                         historyFailure++;

@@ -1,6 +1,7 @@
 package cn.net.rjnetwork.xianyu.manager.account.renew.service;
 
 import cn.net.rjnetwork.xianyu.api.XianyuLoginApiService;
+import cn.net.rjnetwork.xianyu.api.XianyuMtopApiClient;
 import cn.net.rjnetwork.xianyu.chrome.cdp.CdpCookieStore;
 import cn.net.rjnetwork.xianyu.chrome.cdp.CdpSession;
 import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
@@ -105,6 +106,15 @@ public class CookieRenewService {
     private final ApiCookieRenewService apiCookieRenewService;
     /** A1 连续失败升级链（A3 扫码）。@Lazy 打破构造循环：LoginRenewService 与 A1 同包互调。 */
     private final cn.net.rjnetwork.xianyu.manager.account.renew.service.LoginRenewService loginRenewService;
+
+    /** 人工扫码控制页对外基址，可通过 xianyu.manager.public-base-url 覆盖；默认指向本机管理端。 */
+    @org.springframework.beans.factory.annotation.Value("${xianyu.manager.public-base-url:http://192.168.1.5:8081}")
+    private String publicBaseUrl;
+
+    /** 会话级 cookie：重开登录页/免登换票时需要删除，但绝不能删持久票据（unb/sgcookie/tracknick）。 */
+    private static final java.util.Set<String> SESSION_COOKIE_NAMES_TO_CLEAR = java.util.Set.of(
+            "cookie2", "_tb_token_", "_m_h5_tk", "_m_h5_tk_enc", "XSRF-TOKEN", "csg",
+            "_samesite_flag_", "3PcFlag", "3PcFlagTmall", "mtop_partitioned_detect");
 
     /**
      * A1 连续失败计数（accountId → 次数），进程内存态（单实例部署，与 A3 QR 会话同生命周期假设）。
@@ -274,10 +284,12 @@ public class CookieRenewService {
      */
     private static final String KEEP_LOGIN_CLICK_JS = """
             (() => {
+              const force = __FORCE__;
               const sel = 'button.keep-login-btn, .keep-login-confirm-footer button, .keep-login button';
               const btns = Array.from(document.querySelectorAll(sel));
-              // 关键：弹窗 DOM 在扫码前就已存在但隐藏（实测未扫码 total=4 也命中），
-              // 必须要求按钮与容器均可见，否则会提前点掉隐藏按钮，真弹窗出现时反而不点。
+              // 弹窗 DOM 在扫码前就已存在但隐藏（实测未扫码 total=4 也命中），
+              // 非 force 模式要求可见以防误点；force 模式用于已确认扫码后补点
+              // （headless 下 getBoundingClientRect 可能为 0，但 DOM click 仍生效）。
               const visible = (el) => {
                 if (!el) return false;
                 const r = el.getBoundingClientRect();
@@ -287,20 +299,30 @@ public class CookieRenewService {
               };
               const dlg = document.querySelector('.keep-login-confirm');
               const dlgShown = visible(dlg) && visible(dlg ? dlg.parentElement : null);
-              const hit = btns.filter(b => (b.textContent || '').trim() === '\u4fdd\u6301').find(visible);
-              if (hit && dlgShown) { hit.click(); return JSON.stringify({ clicked: true, total: btns.length, dlgShown: true }); }
+              const hit = btns.filter(b => (b.textContent || '').trim() === '\u4fdd\u6301')
+                              .find(b => force || visible(b));
+              const canClick = !!hit && (force ? !!dlg : dlgShown);
+              if (canClick) { hit.click(); return JSON.stringify({ clicked: true, total: btns.length, dlgShown: dlgShown, force: force }); }
               return JSON.stringify({ clicked: false, total: btns.length, dlgShown: dlgShown, hitVisible: !!hit,
                                       texts: btns.map(b => (b.textContent || '').trim().slice(0, 12)).slice(0, 4) });
             })()
             """;
 
     /**
+     * 经 CDP 点击扫码确认后的「保持登录」→「保持」（仅可见模式，避免未扫码前误点）。
+     */
+    public boolean clickKeepLoginConfirm(XianyuAccount account) {
+        return clickKeepLoginConfirm(account, false);
+    }
+
+    /**
      * 经 CDP 点击扫码确认后的「保持登录」→「保持」。
      * <p>官方页面 8 秒倒计时结束会自动选择「不保持」，服务端随即只下发会话级票据，
      * 账号约 24h 被回收；而 Chrome 是 {@code --headless=new} 启动，弹窗不可见、
      * 人工无法点击，因此这一步只能由代码完成。这是 cookie 24 小时过期的直接原因。</p>
+     * @param force 已确认用户扫码后为 true：headless 下弹窗不可见也强制 DOM click
      */
-    public boolean clickKeepLoginConfirm(XianyuAccount account) {
+    public boolean clickKeepLoginConfirm(XianyuAccount account, boolean force) {
         if (account == null) return false;
         try {
             String endpoint = resolveCdpEndpoint(account);
@@ -308,7 +330,7 @@ public class CookieRenewService {
             String wsUrl = resolvePageWsUrl(endpoint);
             try (CdpSession session = CdpSession.connect(wsUrl, CDP_HTTP)) {
                 ObjectNode script = JSON.createObjectNode();
-                script.put("expression", KEEP_LOGIN_CLICK_JS);
+                script.put("expression", KEEP_LOGIN_CLICK_JS.replace("__FORCE__", String.valueOf(force)));
                 script.put("returnByValue", true);
                 JsonNode result = session.send("Runtime.evaluate", script);
                 String value = result == null ? null : result.path("result").path("value").asText(null);
@@ -316,8 +338,8 @@ public class CookieRenewService {
                 boolean clicked = value.contains("\"clicked\":true");
                 if (clicked) {
                     log.info("[A1] account {} 已自动点击「保持登录」，争取持久票据 unb/sgcookie", account.getId());
-                } else if (log.isDebugEnabled()) {
-                    log.debug("[A1] account {} 未见「保持」按钮: {}", account.getId(),
+                } else if (log.isTraceEnabled()) {
+                    log.trace("[A1] account {} 未见「保持」按钮: {}", account.getId(),
                             value.length() > 200 ? value.substring(0, 200) : value);
                 }
                 return clicked;
@@ -344,7 +366,7 @@ public class CookieRenewService {
                     clickKeepLoginConfirm(account);
                     break;
                 }
-                try { Thread.sleep(700); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+                try { Thread.sleep(1200); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
             }
             log.info("[A1] account {} 保持登录守护结束，点击命中 {} 次", account.getId(), hits);
         }, "keep-login-watch-" + account.getId());
@@ -410,7 +432,33 @@ public class CookieRenewService {
         return null;
     }
 
-    /** 清空容器 cookie jar（用于打开扫码登录页前，避免旧登录态抑制扫码 UI）。 */
+    /** 替换 cookie header 中指定 name 的值；不存在则追加，保持其余 cookie 原样。 */
+    public static String replaceCookieHeaderValue(String header, String name, String value) {
+        if (header == null || header.isBlank() || name == null || value == null) return header;
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        boolean found = false;
+        for (String part : header.split(";")) {
+            String p = part.trim();
+            if (p.isEmpty()) continue;
+            int eq = p.indexOf('=');
+            String key = eq > 0 ? p.substring(0, eq).trim() : p;
+            if (name.equals(key)) {
+                parts.add(name + "=" + value);
+                found = true;
+            } else {
+                parts.add(p);
+            }
+        }
+        if (!found) parts.add(name + "=" + value);
+        return String.join("; ", parts);
+    }
+
+    /**
+     * 清空容器内的会话级 cookie，但【保留持久登录票据】unb/sgcookie/tracknick。
+     * <p>此前用 Network.clearBrowserCookies 全清，把唯一能免登换发新 cookie2 的
+     * unb/sgcookie/tracknick 一并删除，导致 A3 自动续命永久失效、账号每次 24h 到期都要人工扫码。
+     * 现在按名精确删除会话 cookie（含 cookie2/_tb_token_ 等），持久票据原样留在 profile 中。</p>
+     */
     public boolean clearContainerCookies(XianyuAccount account) {
         if (account == null) return false;
         try {
@@ -419,8 +467,28 @@ public class CookieRenewService {
             String wsUrl = resolvePageWsUrl(endpoint);
             try (CdpSession session = CdpSession.connect(wsUrl, CDP_HTTP)) {
                 session.send("Network.enable", JSON.createObjectNode());
-                session.send("Network.clearBrowserCookies", JSON.createObjectNode());
-                log.info("[A1] account {} 已清空容器 cookie，准备进入扫码登录页", account.getId());
+                CdpCookieStore store = new CdpCookieStore(session);
+                List<CdpCookieStore.Cookie> all = store.getCookies(
+                        "https://www.goofish.com/", "https://h5api.m.goofish.com/",
+                        "https://passport.goofish.com/", "https://login.taobao.com/");
+                int removed = 0;
+                int kept = 0;
+                double nowSec = System.currentTimeMillis() / 1000.0;
+                for (CdpCookieStore.Cookie c : all) {
+                    if (c == null || c.name == null) continue;
+                    if (isSessionCookieToClear(c.name, c.domain, c.session, c.expires, nowSec)) {
+                        ObjectNode params = JSON.createObjectNode();
+                        params.put("name", c.name);
+                        params.put("domain", c.domain);
+                        params.put("path", c.path == null || c.path.isBlank() ? "/" : c.path);
+                        session.send("Network.deleteCookies", params);
+                        removed++;
+                    } else {
+                        kept++;
+                    }
+                }
+                log.info("[A1] account {} 清理会话 cookie {} 个，保留持久票据 {} 个",
+                        account.getId(), removed, kept);
                 return true;
             }
         } catch (Exception e) {
@@ -463,9 +531,13 @@ public class CookieRenewService {
         }
     }
 
-    /** 对外暴露：经 CDP 从容器 cookie jar 提取生态 cookie（Chrome 内扫码登录回写链路用）。 */
+    /**
+     * 对外暴露：只读提取容器 cookie jar（Chrome 内扫码登录回写链路用）。
+     * <p>绝不可走带注入+导航的 extractCookieViaCdp：扫码期间每 2s 轮询一次，
+     * 一旦注入 DB 旧 cookie，新扫码换发的 cookie2 会被旧值盖回，表现为「刚点就提示已回写」。</p>
+     */
     public Optional<String> extractCookieHeaderViaCdp(XianyuAccount account) {
-        return extractCookieViaCdp(account);
+        return extractContainerCookiesReadOnly(account);
     }
 
     /**
@@ -491,6 +563,11 @@ public class CookieRenewService {
             return Optional.empty();
         }
         try (CdpSession session = CdpSession.connect(wsUrl, CDP_HTTP)) {
+            try {
+                session.send("Network.enable", null);
+            } catch (Exception enableErr) {
+                log.debug("[A3] Network.enable 被拒(继续只读提取): {}", enableErr.getMessage());
+            }
             CdpCookieStore store = new CdpCookieStore(session);
             List<CdpCookieStore.Cookie> all = store.getCookies(
                     "https://www.goofish.com/", "https://h5api.m.goofish.com/", "https://login.taobao.com/");
@@ -582,9 +659,11 @@ public class CookieRenewService {
             return RenewResult.FAILED;
         }
 
-        // 4. 通过 CDP Network.getCookies 提取新 Cookie（导航到 goofish.com 后）。
-        //    先记录旧 cookie 的关键 session 值作基线：导航后这些值一个都没换新 =
-        //    服务端没有为本次访问重下 session（提取到的只是注入的旧值），判「未续上」防假阳性。
+        // 4. 通过 CDP Network.getCookies 提取 Cookie（导航到 goofish.com 后）。
+        //    cookie2 是否轮换只作观测指标，【不再是失败判据】：
+        //    闲鱼正常保活浏览不会每次重发 session token，以「cookie2 未轮换」判 FAILED
+        //    会让健康账号 100% 失败并触发熔断（实测 COOKIE_RENEW 连续 48 次失败 / 0 成功，
+        //    而同期独立 MTOP 探测 213/214 次 SUCCESS）。真实存活由第 5 步 MTOP 校验给出。
         Map<String, String> oldSessionValues = extractCookieValues(account.getCookieHeader(), SESSION_COOKIE_NAMES);
         Optional<String> newCookieOpt = extractCookieViaCdp(account);
         if (newCookieOpt.isEmpty()) {
@@ -592,43 +671,64 @@ public class CookieRenewService {
             return RenewResult.FAILED;
         }
         String newCookie = newCookieOpt.get();
-        if (isSessionNotRenewed(newCookie, oldSessionValues)) {
-            // 死锁修复：本判据先于第 5 步的票据收割返回 FAILED，而库里 cookie 之所以
-            // 缺少 cookie2/unb/sgcookie，正是因为过去每次都被这里拦下、从不写回
-            // （实测容器 jar 内 unb≈3天、sgcookie/tracknick≈365天 一直都在，
-            //  但库里始终没有）。因此容器已持有持久票据而库中没有时，必须收割。
-            // sgcookie/tracknick 是约 365 天的稳定票据，健康账号本来就不会每次轮换；
-            // 只要本次提取与库中都已持有持久票据，就属于健康状态，不能因"值没变"判失败，
-            // 否则健康账号会被持续记为 FAILED 并触发熔断与退避（实测连续失败已达数百次）。
-            // 判定规则（根因修复）：
-            // 持久票据 unb/sgcookie/tracknick 是「保持在线」后由服务端下发的长期票据，
-            // 它们存在只证明账号曾经完成过一次完整登录，【不证明本次访问续上了 24h 会话 TTL】。
-            // 真正的续命标志是会话级 cookie2 被服务端换新。cookie2 未轮换时写回并刷新
-            // cookie_expires_at 是假阳性（实测 18:50 写回后 A1 每 90min 跑一圈，cookie2 始终
-            // 为扫码当时的旧值，24h 硬 TTL 照样到期死亡）。
-            //   - 库中尚无持久票据（首次收割场景）→ 允许写回，把容器里的 unb/sgcookie 收进库，
-            //     后续第 5 步 checkLoginStatus 仍做真实登录态校验兜底；
-            //   - 库中已有持久票据 → 本次未真续命，判 FAILED 走退避/A3 升级链，不再误报 SUCCESS。
-            if (hasPersistentTicket(newCookie) && !hasPersistentTicket(account.getCookieHeader())) {
-                log.warn("[A1] account {} 容器已持有持久登录票据但库中缺失，按票据收割回写", account.getId());
-            } else {
-                // session 值未换新（cookie2 未轮换）且库中已持有持久票据：
-                // 服务端未为本次访问续命，写回旧值只会制造「续期成功但 24h 后突然死亡」的假阳性。
-                // 判 FAILED 走退避重试，连续失败由升级链兜底（A3 扫码）。
-                log.warn("[A1] account {} 导航后关键 session cookie 未换新（cookie2 未轮换），"
-                        + "服务端未续命，判未续上，不写回旧值", account.getId());
-                circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "session 未续命（cookie2 未轮换）");
-                return RenewResult.FAILED;
-            }
+        boolean rotated = !isSessionNotRenewed(newCookie, oldSessionValues);
+        if (!rotated) {
+            log.info("[A1] account {} cookie2 未轮换（正常保活现象），以 MTOP 登录态校验为准", account.getId());
+        }
+        if (hasPersistentTicket(newCookie) && !hasPersistentTicket(account.getCookieHeader())) {
+            log.info("[A1] account {} 容器已持有持久登录票据但库中缺失，本次一并收割回写", account.getId());
         }
 
-        // 5. 校验新 Cookie 有效性
+        // 5. 校验新 Cookie 有效性 —— 唯一真实判据（与 mtop_probe.py 同一个 loginuser.get 接口）
         XianyuLoginApiService.LoginStatusResult verify = new XianyuLoginApiService(newCookie).checkLoginStatus(newCookie);
+        if ((verify == null || !verify.loggedIn) && !isRealLoginExpired(verify)) {
+            // 非「真失效」结果（可恢复签名错误 / 网络抖动）重试一次完整 prime，避免误杀健康会话
+            verify = new XianyuLoginApiService(newCookie).checkLoginStatus(newCookie);
+        }
         if (verify == null || !verify.loggedIn) {
-            // MTOP 探测判定未登录 = 真实登录态失效（白名单 isRealLoginExpired 已区分可恢复抖动）。
-            // 持久票据 unb/sgcookie 只证明账号曾完成过登录，不能覆盖本次 MTOP 的未登录判定：
-            // 若在此分支强行收割回写，账号 24h 后 session 真实死亡时仍会被误判 SUCCESS，
-            // 这正是「24h 必过期」bug 的另一处假阳性来源。判 FAILED 走退避/A3 升级链。
+            // 兜底修复：容器在注入之后导航期间可能自行生成未认证的会话级 cookie2
+            // （Chrome 重启、扫码页/退出页都会触发），此时 unb/sgcookie/tracknick 仍有效，
+            // 仅 cookie2 与库中已通过 MTOP 校验的会话不同。用库中 cookie2 替换后再验一次，
+            // 成功则直接走正常回写，避免把健康账号误判成 RENEW_FAILED / 强制扫码。
+            String dbCookie2 = cookieValue(account.getCookieHeader(), "cookie2");
+            String containerCookie2 = cookieValue(newCookie, "cookie2");
+            String repaired = newCookie;
+            boolean repairedCookie2 = false;
+            if (dbCookie2 != null && !dbCookie2.isBlank() && !dbCookie2.equals(containerCookie2)) {
+                repaired = replaceCookieHeaderValue(repaired, "cookie2", dbCookie2);
+                repairedCookie2 = true;
+            }
+            // 无论 cookie2 是否一致，都剔除容器内残留的 _m_h5_tk/_m_h5_tk_enc，
+            // 强制 MTOP 客户端重新预热签名 token（它原本只按过期时间戳判断，会复用错 token）
+            String stripped = XianyuMtopApiClient.stripMtopTokenCookies(repaired);
+            if (!stripped.equals(repaired) || repairedCookie2) {
+                XianyuLoginApiService.LoginStatusResult repairedVerify =
+                        new XianyuLoginApiService(stripped).checkLoginStatus(stripped);
+                if (repairedVerify != null && repairedVerify.loggedIn) {
+                    log.info("[A1] account {} 容器会话 token 未认证(cookie2修复={})，已剔除旧 _m_h5_tk 并重新预热修复",
+                            account.getId(), repairedCookie2);
+                    newCookie = stripped;
+                    verify = repairedVerify;
+                }
+            }
+        }
+        if (verify == null || !verify.loggedIn) {
+            // 会话真死了，但容器/库中还有持久票据（unb+sgcookie）时，先用免登换票救回，
+            // 不要直接推「过期需扫码」通知——24h TTL 到期正是这套自动换票该处理的场景。
+            if (containerHasPersistentTicket(account)) {
+                try {
+                    if (loginRenewService.escalateFromA1(account) == LoginRenewService.RenewResult.SUCCESS) {
+                        XianyuAccount refreshed = accountMapper.selectById(account.getId());
+                        if (refreshed != null) account.setCookieHeader(refreshed.getCookieHeader());
+                        circuitBreaker.recordSuccess(account.getId(), "COOKIE_RENEW");
+                        resetA1ConsecutiveFailures(account.getId());
+                        log.info("[A1] account {} 会话已失效，A3 持久票据免登换票救回", account.getId());
+                        return RenewResult.SUCCESS;
+                    }
+                } catch (Exception e) {
+                    log.warn("[A1] account {} 持久票据免登救回失败: {}", account.getId(), e.getMessage());
+                }
+            }
             circuitBreaker.recordFailure(account.getId(), "COOKIE_RENEW", "新 Cookie 校验未通过");
             // 仅「真正登录态失效」才推送 ACCOUNT_COOKIE_EXPIRED；
             // 可恢复签名错误（TOKEN_EXOIRED / ILLEGAL_REQUEST / TOKEN_EMPTY 等）只是 _m_h5_tk 抖动，
@@ -663,6 +763,16 @@ public class CookieRenewService {
         circuitBreaker.recordSuccess(account.getId(), "COOKIE_RENEW");
         // 续期成功：重置 A1 连续失败计数（升级链的计数基线）
         resetA1ConsecutiveFailures(account.getId());
+        // 临期主动免登换票：MTOP 保活只证明当前会话还活着，不会延长 ~24h 会话 TTL；
+        // 若保守窗口剩余不足 2h 且持有持久票据，用 unb/sgcookie 重种新 cookie2，把 TTL 真正重置。
+        if (hasPersistentTicket(newCookie)) {
+            try {
+                loginRenewService.renewBeforeExpiryIfNeeded(account);
+            } catch (Exception e) {
+                log.warn("[A1] account {} 临期免登换票异常(不影响本次健康结果): {}",
+                        account.getId(), e.getMessage());
+            }
+        }
         return RenewResult.SUCCESS;
     }
 
@@ -724,10 +834,14 @@ public class CookieRenewService {
                 && (names.contains("sgcookie") || names.contains("tracknick"));
     }
 
-    /** 容器 jar 内当前是否已存在持久登录票据（用于熔断绕过判定 + A3 自动 chrome 续命）。 */
+    /**
+     * 容器 jar 内当前是否已存在持久登录票据（用于熔断绕过判定 + A3 自动 chrome 续命）。
+     * <p>必须只读：此前调用带注入+导航副作用的 extractCookieViaCdp，把 DB 旧 cookie 回注容器，
+     * 既污染刚种好的新会话，又让「是否有持久票据」的检查自己制造结果。</p>
+     */
     public boolean containerHasPersistentTicket(XianyuAccount account) {
         try {
-            return extractCookieViaCdp(account)
+            return extractContainerCookiesReadOnly(account)
                     .map(CookieRenewService::hasPersistentTicket)
                     .orElse(false);
         } catch (Exception e) {
@@ -778,21 +892,23 @@ public class CookieRenewService {
             } catch (Exception enableErr) {
                 log.warn("[A1] Network.enable 被拒(继续): {}", enableErr.getMessage());
             }
-            // 取证：导航前先读一次容器 cookie2 基线，用于判断「A1 导航本身能否续命」
+            // 取证：导航前先读一次容器 cookie2 基线及现有 cookie 快照
             String cookie2Before = null;
+            java.util.Map<String, CdpCookieStore.Cookie> containerCookies = new java.util.LinkedHashMap<>();
             try {
                 for (CdpCookieStore.Cookie c : new CdpCookieStore(session)
                         .getCookies("https://www.goofish.com/", "https://h5api.m.goofish.com/")) {
-                    if (c != null && "cookie2".equals(c.name)) {
+                    if (c == null || c.name == null) continue;
+                    containerCookies.put(c.name, c);
+                    if ("cookie2".equals(c.name)) {
                         cookie2Before = c.value;
-                        break;
                     }
                 }
             } catch (Exception probeErr) {
                 log.debug("[A1] cookie2 基线读取失败(忽略): {}", probeErr.getMessage());
             }
-            // 把账号当前 cookie 注入容器：会话仍有效时导航即续期，同时把登录态固化进 profile
-            injectAccountCookies(session, account);
+            // 只补容器缺失的 cookie；对仍是 session 级的持久票据补 expires 固化到 profile
+            injectAccountCookies(session, account, containerCookies);
             // 导航到登录态页面：主页 + 个人页。仅导航主页可能不触发服务端会话续期，
             // 追加个人页（服务端校验 session 的登录态页面）提高"真实用户活动"信号
             try {
@@ -836,8 +952,10 @@ public class CookieRenewService {
             }
             log.info("[A1] extractCookieViaCdp: 提取到 {} 个生态 cookie, account {}",
                     dedup.size(), account.getId());
-            // 关键取证：A1 导航（IM 页 + 个人页）之后 cookie2 是否被服务端换发。
-            // rotated=false 说明「逛页面」并不能续命，必须改为用 sgcookie 免登换发新会话。
+            // 观测：A1 导航（IM 页 + 个人页）之后 cookie2 是否被服务端换发。
+            // 注意：闲鱼正常保活不会每次换发 cookie2，rotated=false 不再作为失败判据；
+            // 真实存活判据由 renewOne 第 5 步的 MTOP checkLoginStatus 给出，
+            // 而 24h 会话 TTL 的延长由 A3 免登换票（sgcookie）负责。
             CdpCookieStore.Cookie after = dedup.get("cookie2");
             String cookie2After = after == null ? null : after.value;
             log.info("[A1] account {} cookie2 续期对照 before={} after={} rotated={}",
@@ -855,10 +973,10 @@ public class CookieRenewService {
 
     /**
      * 检测导航后页面是否被重定向到登录页（session 已失效的硬信号）。
-     * <p>判定逻辑与 {@code XianyuCaptchaSolver#isLoginPage} 一致：经 CDP {@code Runtime.evaluate}
-     * 读 {@code location.href} 及登录弹窗/iframe 特征，命中 login/passport/qrlogin 等关键字
-     * 即视为登录页。检测本身失败（CDP 异常/超时）返回 false 放行——宁可多试一次，
-     * 不因检测器故障误杀正常续期。</p>
+     * <p>判定逻辑：经 CDP {@code Runtime.evaluate} 读 {@code location.href} 与扫码页标题
+     * {@code .qrcode-title}，只有真正落在 passport/login 登录页才判失效；首页常驻的登录弹窗/
+     * iframe 不作为判据（健康会话也会渲染，据此中止会误杀）。检测本身失败（CDP 异常/超时）
+     * 返回 false 放行——宁可多试一次，不因检测器故障误杀正常续期。</p>
      *
      * @return true 表示当前页面是登录页，账号登录态已失效
      */
@@ -868,19 +986,15 @@ public class CookieRenewService {
             script.put("expression", """
                     (() => {
                       const href = String(location.href || '').toLowerCase();
-                      const loginIframe = Array.from(document.querySelectorAll('iframe'))
-                        .map(i => String(i.src || '').toLowerCase())
-                        .find(src => src.includes('passport') || src.includes('mini_login') || src.includes('login')) || '';
-                      const hasLoginModal = !!document.querySelector(
-                        '#xy-login-iframe, #alibaba-login-box, .login-modal-wrap--Tb8DyHnb, [class*=login-modal], [class*=loginCon]'
-                      );
-                      const isLogin = href.includes('login')
-                        || href.includes('passport')
+                      // 只认真正跳到登录页的 URL 或扫码页标题；闲鱼首页常驻登录组件/iframe
+                      // 会在健康会话下命中 [class*=login-modal]，据此中止提取会误杀正常账号。
+                      const isLoginHref = href.includes('passport.goofish.com')
+                        || href.includes('login.taobao.com')
                         || href.includes('/login.htm')
                         || href.includes('qrlogin')
-                        || hasLoginModal
-                        || !!loginIframe;
-                      return JSON.stringify({ isLogin });
+                        || href.includes('mini_login');
+                      const hasQrTitle = !!document.querySelector('.qrcode-title');
+                      return JSON.stringify({ isLogin: isLoginHref || hasQrTitle, href: href.slice(0, 120) });
                     })()
                     """);
             script.put("returnByValue", true);
@@ -937,32 +1051,74 @@ public class CookieRenewService {
         }
     }
 
-    /** 把账号当前 cookie 注入 Chrome 容器（host 域 www.goofish.com），用于浏览器侧会话激活/续期。 */
-    private void injectAccountCookies(CdpSession session, XianyuAccount account) {
+    /**
+     * 把账号当前 cookie 补注入 / 固化到 Chrome 容器。
+     * <p>规则：</p>
+     * <ol>
+     *   <li>容器缺失的 cookie 才从 DB 补种，绝不覆盖服务端已换发的新会话 cookie；</li>
+     *   <li>会话级 cookie2 是例外：Chrome 重启或打开/放弃扫码页都会生成全新但【未认证】的
+     *       cookie2，容器内仍留着持久票据 unb/sgcookie/tracknick，若只补缺失就会放过它，
+     *       导致 A1 提取后 MTOP 报 SESSION_EXPIRED、误把健康账号标成 RENEW_FAILED。
+     *       因此当容器内 cookie2 为 session 级且与库中已认证值不同时，用库中值对齐；
+     *       本步骤发生在导航之前，若导航期间服务端真换发了新 cookie2，Set-Cookie 会覆盖它。</li>
+     *   <li>持久票据（unb/sgcookie/tracknick 等）若仍是 session 级，用 DB 值 + expires 重新
+     *       {@code Network.setCookie} 固化落盘，否则 Chrome 重启即丢，A3 免登换票永远失效。</li>
+     * </ol>
+     */
+    private void injectAccountCookies(CdpSession session, XianyuAccount account,
+                                      java.util.Map<String, CdpCookieStore.Cookie> containerCookies) {
         String header = account.getCookieHeader();
         if (header == null || header.isBlank()) return;
         int injected = 0;
+        int pinned = 0;
+        int aligned = 0;
+        double nowSec = System.currentTimeMillis() / 1000.0;
         for (String pair : header.split(";")) {
             String p = pair.trim();
             int eq = p.indexOf('=');
             if (eq <= 0) continue;
+            String name = p.substring(0, eq).trim();
+            String value = p.substring(eq + 1).trim();
+            if (value.isBlank()) continue;
+            Long ttlDays = persistentTicketTtlDays(name);
+            CdpCookieStore.Cookie existing = containerCookies.get(name);
+            boolean missing = existing == null;
+            boolean needsPin = ttlDays != null && existing != null
+                    && (existing.session || existing.expires == null || existing.expires <= nowSec + 86400);
+            boolean staleSessionCookie2 = "cookie2".equals(name) && existing != null
+                    && (existing.session || existing.expires == null || existing.expires <= nowSec + 86400)
+                    && !java.util.Objects.equals(existing.value, value);
+            if (!missing && !needsPin && !staleSessionCookie2) continue;
             try {
                 ObjectNode params = JSON.createObjectNode();
-                params.put("name", p.substring(0, eq).trim());
-                params.put("value", p.substring(eq + 1).trim());
+                params.put("name", name);
+                params.put("value", value);
                 // 用 .goofish.com 域注入：host-only 的 www.goofish.com 不会被 h5api.m.goofish.com
                 // 的 MTOP 请求携带，导致注入后提取/续期取不到关键登录 cookie
                 params.put("domain", ".goofish.com");
                 params.put("path", "/");
+                if (ttlDays != null) {
+                    params.put("expires", nowSec + ttlDays * 86400.0);
+                }
                 session.send("Network.setCookie", params);
-                injected++;
+                if (missing) injected++; else if (staleSessionCookie2) aligned++; else pinned++;
             } catch (Exception ignored) {
                 // 单条注入失败不影响整体
             }
         }
-        if (injected > 0) {
-            log.info("[A1] 已注入 {} 个账号 cookie 到 Chrome 容器, account {}", injected, account.getId());
+        if (injected > 0 || pinned > 0 || aligned > 0) {
+            log.info("[A1] account {} 补注入缺失 cookie {} 个，固化 session 级持久票据 {} 个，对齐未认证会话 cookie2 {} 个",
+                    account.getId(), injected, pinned, aligned);
         }
+    }
+
+    /** 持久票据落盘有效期（天）；返回 null 表示会话级 cookie 不设 expires。 */
+    private static Long persistentTicketTtlDays(String name) {
+        if ("sgcookie".equals(name) || "tracknick".equals(name)) return 365L;
+        if ("unb".equals(name)) return 3L;
+        if ("cna".equals(name) || "t".equals(name) || "tfstk".equals(name)
+                || "xlly_s".equals(name) || "arms_uid".equals(name)) return 180L;
+        return null;
     }
 
     /**
@@ -1016,6 +1172,20 @@ public class CookieRenewService {
                 return ws;
             }
         }
+    }
+
+    /**
+     * 判断某个 cookie 是否应在「打开登录页 / 免登换票」前删除。
+     * <p>规则：只删会话级与短期 cookie；unb(3天)/sgcookie(365天)/tracknick(365天) 等
+     * 持久票据一律保留，否则 A3 免登换票链路会被自己清掉。</p>
+     */
+    static boolean isSessionCookieToClear(String name, String domain, boolean session,
+                                          Double expires, double nowSec) {
+        if (name == null || !isRelatedDomain(domain)) return false;
+        boolean persistent = !session && expires != null && expires > nowSec + 86400;
+        if (persistent) return false;
+        return session || SESSION_COOKIE_NAMES_TO_CLEAR.contains(name)
+                || (expires != null && expires <= nowSec + 86400);
     }
 
     /** 判断域名是否属于 goofish/taobao 生态（含子域）。 */
@@ -1177,8 +1347,8 @@ public class CookieRenewService {
         boolean cooling = last.plusMinutes(wait).isAfter(java.time.LocalDateTime.now());
         if (cooling) {
             if (backoffNotified.add(account.getId())) {
-                log.warn("[A1] account {} 连续失败 {} 次且容器内无持久票据，进入退避 {} 分钟；"
-                        + "需要人工在 Chrome 内扫码并确认「保持登录」", account.getId(), f, wait);
+                log.warn("[A1] account {} 连续失败 {} 次，进入退避 {} 分钟；"
+                        + "如持久票据也已失效，需人工在 Chrome 内扫码并确认「保持登录」", account.getId(), f, wait);
                 try {
                     publishLoginExpired(account);
                 } catch (Exception e) {
@@ -1391,7 +1561,9 @@ public class CookieRenewService {
             log.warn("[A1] auto-navigate to login page failed: {}", e.getMessage());
         }
         String name = Optional.ofNullable(account.getDisplayName()).orElse(account.getAccountName());
-        String controlUrl = "http://192.168.1.252:40000/captcha-control?accountId=" + account.getId();
+        String base = (publicBaseUrl == null || publicBaseUrl.isBlank())
+                ? "http://192.168.1.5:8081" : publicBaseUrl.replaceAll("/+$", "");
+        String controlUrl = base + "/captcha-control?accountId=" + account.getId();
         eventPublisher.publishEvent(new NotifyEvent("ACCOUNT_COOKIE_EXPIRED", account.getId(), name,
                 Map.of("accountName", name, "reason", "cookie_renew_failed", "controlUrl", controlUrl)));
     }
