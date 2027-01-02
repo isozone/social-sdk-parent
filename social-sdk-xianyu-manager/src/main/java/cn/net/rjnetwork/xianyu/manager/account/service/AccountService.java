@@ -419,7 +419,10 @@ public class AccountService {
         }
 
         account.setStatus(request.getStatus());
-        account.setRemark(request.getRemark());
+        // 前端停用/启用只传 status，不传 remark 时保留原备注
+        if (request.getRemark() != null) {
+            account.setRemark(request.getRemark());
+        }
         account.setUpdatedAt(LocalDateTime.now());
         accountMapper.updateById(account);
 

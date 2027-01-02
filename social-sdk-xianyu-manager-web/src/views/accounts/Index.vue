@@ -75,7 +75,11 @@
               size="small" type="success" text
               @click="openChromeRelogin(row)"
             >Chrome 内扫码</el-button>
-            <el-button size="small" text @click="editStatus(row)">切换状态</el-button>
+            <el-button
+              v-if="row.status !== 'COOKIE_EXPIRED'"
+              size="small" :type="isAccountPaused(row.status) ? 'success' : 'warning'" text
+              @click="toggleAccountStatus(row)"
+            >{{ isAccountPaused(row.status) ? '启用' : '停用' }}</el-button>
             <el-button size="small" type="danger" text @click="deleteAccount(row.id)">删除</el-button>
           </template>
         </el-table-column>
@@ -164,39 +168,11 @@
       </template>
     </el-dialog>
 
-    <!-- 切换状态对话框 -->
-    <el-dialog v-model="showStatusDialog" title="切换状态" width="360px" center>
-      <el-form :model="statusForm" label-width="90px">
-        <el-form-item label="状态">
-          <el-select v-model="statusForm.status" style="width:100%;">
-            <el-option label="活跃" value="ACTIVE" />
-            <el-option label="禁用" value="DISABLED" />
-            <el-option label="冻结" value="FROZEN" />
-          </el-select>
-        </el-form-item>
-        <el-form-item label="备注">
-          <el-input v-model="statusForm.remark" clearable />
-        </el-form-item>
-      </el-form>
-      <template #footer>
-        <el-button @click="showStatusDialog = false">取消</el-button>
-        <el-button type="primary" @click="handleStatusUpdate">确定</el-button>
-      </template>
-    </el-dialog>
-
     <!-- 编辑账号对话框 -->
     <el-dialog v-model="showEditDialog" title="编辑账号" width="520px" center>
       <el-form :model="editForm" label-width="90px">
         <el-form-item label="账号名称">
           <el-input v-model="editForm.accountName" placeholder="账号名称" />
-        </el-form-item>
-        <el-form-item label="状态">
-          <el-select v-model="editForm.status" style="width: 100%;">
-            <el-option label="活跃" value="ACTIVE" />
-            <el-option label="禁用" value="DISABLED" />
-            <el-option label="冻结" value="FROZEN" />
-            <el-option label="Cookie 过期" value="COOKIE_EXPIRED" />
-          </el-select>
         </el-form-item>
         <el-form-item label="Cookie">
           <el-input v-model="editForm.cookieHeader" type="textarea" :rows="6" placeholder="粘贴新的 Cookie 字符串以更换；留空则保持原 Cookie 不变" />
@@ -414,24 +390,27 @@ async function loadAccounts() {
   } finally { if (current === loadGeneration) loading.value = false }
 }
 
-// ==================== 状态切换 ====================
-const showStatusDialog = ref(false)
-const statusForm = ref({ id: null, status: 'ACTIVE', remark: '' })
-
-function editStatus(row) {
-  statusForm.value = { id: row.id, status: row.status, remark: row.remark || '' }
-  showStatusDialog.value = true
+// ==================== 停用 / 启用 ====================
+// 状态由系统自动判定；人工只做「停用/启用」两态切换，避免手填 FROZEN / COOKIE_EXPIRED
+function isAccountPaused(s) {
+  return s === 'DISABLED' || s === 'FROZEN'
 }
 
-async function handleStatusUpdate() {
+async function toggleAccountStatus(row) {
+  const enable = isAccountPaused(row.status)
+  const next = enable ? 'ACTIVE' : 'DISABLED'
   try {
-    const res = await api.put(`/accounts/${statusForm.value.id}/status`, {
-      status: statusForm.value.status,
-      remark: statusForm.value.remark
-    })
+    await ElMessageBox.confirm(
+      enable
+        ? `确认启用账号「${row.accountName}」？`
+        : `确认停用账号「${row.accountName}」？停用后所有自动任务将跳过该账号。`,
+      '提示', { type: 'warning' }
+    )
+  } catch { return }
+  try {
+    const res = await api.put(`/accounts/${row.id}/status`, { status: next })
     if (res.success) {
-      ElMessage.success('状态已更新')
-      showStatusDialog.value = false
+      ElMessage.success(enable ? '已启用' : '已停用')
       await loadAccounts()
     } else {
       ElMessage.error(res.message || '状态更新失败')
@@ -455,13 +434,12 @@ async function deleteAccount(id) {
 // ==================== 编辑账号 ====================
 const showEditDialog = ref(false)
 const editSubmitting = ref(false)
-const editForm = ref({ id: null, accountName: '', status: 'ACTIVE', cookieHeader: '', remark: '' })
+const editForm = ref({ id: null, accountName: '', cookieHeader: '', remark: '' })
 
 function editAccount(row) {
   editForm.value = {
     id: row.id,
     accountName: row.accountName || '',
-    status: row.status || 'ACTIVE',
     cookieHeader: '',
     remark: row.remark || ''
   }
@@ -478,7 +456,6 @@ async function handleEdit() {
   try {
     const payload = {
       accountName: editForm.value.accountName,
-      status: editForm.value.status,
       remark: editForm.value.remark
     }
     if (editForm.value.cookieHeader && editForm.value.cookieHeader.trim()) {
