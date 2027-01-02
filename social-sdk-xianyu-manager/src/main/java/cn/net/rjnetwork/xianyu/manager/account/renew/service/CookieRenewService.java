@@ -1554,7 +1554,7 @@ public class CookieRenewService {
             return;
         }
         // 自动化恢复准备：Chrome 已常驻，直接导航到登录页待扫——
-        // 用户点开邮件里的控制页直链就能扫码，无需任何服务器操作
+        // 用户在账号管理页点「Chrome 内扫码」即可完成恢复
         try {
             navigatePageTo(account, cn.net.rjnetwork.xianyu.manager.account.controller.RenewLoginController.LOGIN_URL);
         } catch (Exception e) {
@@ -1563,7 +1563,7 @@ public class CookieRenewService {
         String name = Optional.ofNullable(account.getDisplayName()).orElse(account.getAccountName());
         String base = (publicBaseUrl == null || publicBaseUrl.isBlank())
                 ? "http://192.168.1.5:8081" : publicBaseUrl.replaceAll("/+$", "");
-        String controlUrl = base + "/captcha-control?accountId=" + account.getId();
+        String controlUrl = base + "/accounts?accountId=" + account.getId();
         eventPublisher.publishEvent(new NotifyEvent("ACCOUNT_COOKIE_EXPIRED", account.getId(), name,
                 Map.of("accountName", name, "reason", "cookie_renew_failed", "controlUrl", controlUrl)));
     }

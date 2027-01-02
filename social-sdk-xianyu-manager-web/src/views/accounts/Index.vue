@@ -75,10 +75,6 @@
               size="small" type="success" text
               @click="openChromeRelogin(row)"
             >Chrome 内扫码</el-button>
-            <el-button
-              size="small" type="warning" text
-              @click="openCaptchaControl(row)"
-            >验证码接管</el-button>
             <el-button size="small" text @click="editStatus(row)">切换状态</el-button>
             <el-button size="small" type="danger" text @click="deleteAccount(row.id)">删除</el-button>
           </template>
@@ -852,10 +848,6 @@ function openChromeRelogin(row) {
   }).finally(() => {
     chromeStarting.value = false
   })
-}
-
-function openCaptchaControl(row) {
-  window.open(`/captcha-control?accountId=${row.id}`, '_blank')
 }
 
 const chromeShotVisible = ref(false)
