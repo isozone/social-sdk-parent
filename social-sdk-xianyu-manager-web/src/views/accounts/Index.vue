@@ -838,7 +838,7 @@ function openChromeRelogin(row) {
     }
     // 首次截图若被 shotBusy 挡掉或失败，定时刷新永远不会建立，弹窗会永久停在
     // 「正在打开登录页，请稍候…」。这里先释放守卫并强制建立 5s 兜底轮询，保证自愈。
-    shotBusy = false
+    shotBusy.value = false
     refreshChromeShot()
     ensureChromeShotTimer()
   }).catch((e) => {
@@ -887,11 +887,11 @@ async function refreshChromeShot() {
   const id = chromeShotAccId.value
   if (!id) return
   // 上次截图尚未返回时安排短延时重试，不直接丢弃本次刷新请求
-  if (shotBusy) {
+  if (shotBusy.value) {
     setTimeout(refreshChromeShot, 500)
     return
   }
-  shotBusy = true
+  shotBusy.value = true
   try {
     const res = await chromeReloginShot(id)
     if (res && res.success === false) {
@@ -906,7 +906,7 @@ async function refreshChromeShot() {
   } catch (e) {
     chromeShotMsg.value = '截图请求失败：' + (e?.message || e)
   } finally {
-    shotBusy = false
+    shotBusy.value = false
     ensureChromeShotTimer()
   }
 }
