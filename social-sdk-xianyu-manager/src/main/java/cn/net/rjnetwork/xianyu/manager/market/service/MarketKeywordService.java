@@ -186,8 +186,9 @@ public class MarketKeywordService {
                     totalResults = items.size();
                     snapshot.setTotalResults(totalResults);
 
-                    for (JsonNode item : items) {
+                    for (JsonNode rawItem : items) {
                         try {
+                            JsonNode item = cn.net.rjnetwork.xianyu.manager.monitor.service.MonitorTaskRunner.unwrapSearchItem(rawItem);
                             String itemId = getText(item, "itemId", "id", "item_id");
                             String title = getText(item, "title", "name", "itemTitle");
                             if (itemId == null && title == null) continue;
@@ -195,7 +196,8 @@ public class MarketKeywordService {
                             PriceHistory ph = new PriceHistory();
                             ph.setKeyword(keyword.getKeyword());
                             ph.setItemId(itemId != null ? itemId : java.util.UUID.randomUUID().toString());
-                            ph.setItemTitle(title != null ? title : "未知商品");
+                            String safeTitle = title != null ? title : "未知商品";
+                            ph.setItemTitle(safeTitle.length() > 250 ? safeTitle.substring(0, 250) : safeTitle);
                             ph.setPrice(parseDouble(item, "price", "currentPrice", "salePrice"));
                             ph.setSellerNickname(getText(item, "sellerNickname", "sellerName", "nickname"));
                             ph.setSellerCreditScore(parseInt(item, "sellerCreditScore", "creditScore"));

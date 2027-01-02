@@ -18,6 +18,7 @@ import cn.net.rjnetwork.xianyu.manager.notify.NotifyEvent;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.context.ApplicationEventPublisher;
@@ -182,7 +183,60 @@ public class MonitorTaskRunner {
         }
     }
 
-    private MonitorResult parseItem(JsonNode item, MonitorTask task) {
+    /**
+     * 将 mtop.taobao.idlemtopsearch.pc.search 的 resultList 卡片包装节点归一化为平铺商品节点。
+     * <p>实测结构（2027-01-02）：{@code resultList[] = {data:{item:{main:{exContent:{...},
+     * clickParam:{args:{price,id,item_id}}, targetUrl:"fleamarket://item?id=..."}}}}}。
+     * 此前直接按平铺字段读取，导致 parseItem 对每条商品都返回 null、monitor_result 永远为空。</p>
+     * 兼容旧的平铺结构：找不到 main 节点时原样返回。
+     */
+    public static JsonNode unwrapSearchItem(JsonNode wrapper) {
+        if (wrapper == null || !wrapper.isObject()) return wrapper;
+        JsonNode main = wrapper.path("data").path("item").path("main");
+        if (main == null || !main.isObject()) return wrapper;
+        JsonNode ex = main.path("exContent");
+        JsonNode args = main.path("clickParam").path("args");
+        ObjectNode flat = MAPPER.createObjectNode();
+        copyText(flat, "itemId", ex.path("itemId"));
+        copyText(flat, "title", ex.path("title"));
+        copyText(flat, "imageUrl", ex.path("picUrl"));
+        copyText(flat, "sellerNickname", ex.path("userNickName"));
+        if (args.isObject()) {
+            if (!flat.has("itemId")) {
+                copyText(flat, "itemId", args.has("item_id") ? args.get("item_id") : args.get("id"));
+            }
+            copyText(flat, "price", args.get("price"));
+        }
+        if (!flat.has("price")) {
+            copyText(flat, "price", ex.path("detailParams").path("soldPrice"));
+        }
+        if (!flat.has("price") && ex.path("price").isArray()) {
+            StringBuilder sb = new StringBuilder();
+            for (JsonNode seg : ex.path("price")) {
+                String t = seg.path("text").asText("");
+                if (!t.isBlank()) sb.append(t);
+            }
+            if (sb.length() > 0) flat.put("price", sb.toString());
+        }
+        if (!flat.has("sellerNickname")) {
+            copyText(flat, "sellerNickname", ex.path("detailParams").path("userNick"));
+        }
+        String itemId = flat.path("itemId").asText("");
+        if (!itemId.isBlank()) {
+            flat.put("itemUrl", "https://www.goofish.com/item?id=" + itemId);
+        }
+        return flat;
+    }
+
+    private static void copyText(ObjectNode target, String field, JsonNode src) {
+        if (src == null || src.isMissingNode() || src.isNull()) return;
+        if (src.isTextual() || src.isNumber() || src.isBoolean()) {
+            target.put(field, src.asText());
+        }
+    }
+
+    private MonitorResult parseItem(JsonNode rawItem, MonitorTask task) {
+        JsonNode item = unwrapSearchItem(rawItem);
         String itemId = getText(item, "itemId", "id", "item_id");
         String title = getText(item, "title", "name", "itemTitle");
         if (itemId == null && title == null) return null;
@@ -197,7 +251,9 @@ public class MonitorTaskRunner {
             r.setItemId(task.getId() + "-" + Integer.toHexString(
                     ((title == null ? "" : title) + "|" + getText(item, "sellerNickname", "sellerName", "nickname")).hashCode()));
         }
-        r.setItemTitle(title != null ? title : "未知商品");
+        // monitor_result.item_title 为 VARCHAR(256)，超长标题需截断，否则 MySQL 报 Data too long 被静默跳过
+        String safeTitle = title != null ? title : "未知商品";
+        r.setItemTitle(safeTitle.length() > 250 ? safeTitle.substring(0, 250) : safeTitle);
         r.setPrice(parseDouble(item, "price", "currentPrice", "salePrice"));
         r.setImageUrl(getText(item, "imageUrl", "pic", "imgUrl", "cover"));
         r.setSellerNickname(getText(item, "sellerNickname", "sellerName", "nickname"));
