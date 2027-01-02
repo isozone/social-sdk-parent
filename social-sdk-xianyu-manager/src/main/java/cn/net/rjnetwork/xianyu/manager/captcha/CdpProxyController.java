@@ -1,9 +1,13 @@
 package cn.net.rjnetwork.xianyu.manager.captcha;
 
 import cn.net.rjnetwork.xianyu.captcha.config.CdpCaptchaConfig;
+import cn.net.rjnetwork.xianyu.manager.account.mapper.AccountMapper;
+import cn.net.rjnetwork.xianyu.manager.account.model.XianyuAccount;
+import cn.net.rjnetwork.xianyu.manager.account.service.AccountService;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.*;
 import org.springframework.stereotype.Controller;
 import org.springframework.web.bind.annotation.*;
@@ -26,10 +30,46 @@ public class CdpProxyController {
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private final CdpCaptchaConfig config;
+    private final CdpWebSocketProxyHandler wsProxyHandler;
     private final RestTemplate restTemplate = new RestTemplate();
 
-    public CdpProxyController(CdpCaptchaConfig config) {
+    @Autowired(required = false)
+    private AccountService accountService;
+
+    @Autowired(required = false)
+    private AccountMapper accountMapper;
+
+    public CdpProxyController(CdpCaptchaConfig config, CdpWebSocketProxyHandler wsProxyHandler) {
         this.config = config;
+        this.wsProxyHandler = wsProxyHandler;
+    }
+
+    /**
+     * 按 accountId 解析该账号独占 Chrome 容器的 CDP HTTP 端点；
+     * 未传 accountId 或容器未就绪时回落到全局 cdp.host:cdp.port 配置。
+     */
+    private String resolveEndpoint(Long accountId) {
+        if (accountId == null) return config.getCdpEndpoint();
+        if (accountService != null) {
+            try {
+                var cpm = accountService.getChromeProfileManager();
+                if (cpm != null) {
+                    var ep = cpm.getCdpEndpoint(accountId);
+                    if (ep.isPresent() && !ep.get().isBlank()) {
+                        return ep.get().trim().replaceAll("/+$", "");
+                    }
+                }
+            } catch (Exception ignored) {
+                // 容器未就绪，回落到库里的 cdp_port
+            }
+        }
+        if (accountMapper != null) {
+            XianyuAccount acc = accountMapper.selectById(accountId);
+            if (acc != null && acc.getCdpPort() != null && acc.getCdpPort() > 0) {
+                return "http://127.0.0.1:" + acc.getCdpPort();
+            }
+        }
+        return config.getCdpEndpoint();
     }
 
     /**
@@ -39,12 +79,15 @@ public class CdpProxyController {
     public RedirectView open(HttpServletRequest request,
                              @RequestParam(required = false) Long accountId,
                              @RequestParam(defaultValue = "true") boolean im) throws Exception {
-        JsonNode target = findOrCreateTarget(im ? "https://www.goofish.com/im" : "about:blank");
+        String endpoint = resolveEndpoint(accountId);
+        JsonNode target = findOrCreateTarget(endpoint, im ? "https://www.goofish.com/im" : "about:blank");
         String wsPath = target.path("webSocketDebuggerUrl").asText("");
         String pageId = target.path("id").asText("");
         if (pageId.isBlank() || wsPath.isBlank()) {
             throw new IllegalStateException("无法获取 CDP 页面 target/webSocketDebuggerUrl");
         }
+        // 登记 pageId → 账号容器端点，供 /cdp-ws/devtools/page/{pageId} 路由到正确浏览器
+        wsProxyHandler.registerPageEndpoint(pageId, endpoint);
 
         String wsProxy = externalHost(request) + "/cdp-ws/devtools/page/" + pageId;
         String frontend = target.path("devtoolsFrontendUrl").asText("");
@@ -65,10 +108,12 @@ public class CdpProxyController {
     /** 代理 CDP /json/version、/json/list 等 HTTP 接口，便于诊断。 */
     @RequestMapping(value = {"/json", "/json/**"}, method = {RequestMethod.GET, RequestMethod.PUT, RequestMethod.POST})
     @ResponseBody
-    public ResponseEntity<byte[]> proxyJson(HttpServletRequest request, @RequestBody(required = false) byte[] body) {
+    public ResponseEntity<byte[]> proxyJson(HttpServletRequest request,
+                                            @RequestParam(required = false) Long accountId,
+                                            @RequestBody(required = false) byte[] body) {
         String path = request.getRequestURI().replaceFirst("^/cdp-proxy", "");
         String query = request.getQueryString();
-        String targetUrl = config.getCdpEndpoint() + path + (query != null && !query.isBlank() ? "?" + query : "");
+        String targetUrl = resolveEndpoint(accountId) + path + (query != null && !query.isBlank() ? "?" + query : "");
         HttpHeaders headers = new HttpHeaders();
         headers.setAccept(java.util.List.of(MediaType.ALL));
         HttpEntity<byte[]> entity = new HttpEntity<>(body, headers);
@@ -79,8 +124,8 @@ public class CdpProxyController {
         return new ResponseEntity<>(resp.getBody(), out, resp.getStatusCode());
     }
 
-    private JsonNode findOrCreateTarget(String desiredUrl) throws Exception {
-        JsonNode list = restTemplate.getForObject(config.getCdpEndpoint() + "/json/list", JsonNode.class);
+    private JsonNode findOrCreateTarget(String endpoint, String desiredUrl) throws Exception {
+        JsonNode list = restTemplate.getForObject(endpoint + "/json/list", JsonNode.class);
         JsonNode fallback = null;
         if (list != null && list.isArray()) {
             for (JsonNode t : list) {
@@ -95,7 +140,7 @@ public class CdpProxyController {
         }
         if (fallback != null) return fallback;
         String encoded = URLEncoder.encode(desiredUrl, StandardCharsets.UTF_8);
-        return restTemplate.exchange(URI.create(config.getCdpEndpoint() + "/json/new?" + encoded), HttpMethod.PUT,
+        return restTemplate.exchange(URI.create(endpoint + "/json/new?" + encoded), HttpMethod.PUT,
                 HttpEntity.EMPTY, JsonNode.class).getBody();
     }
 

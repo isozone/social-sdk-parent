@@ -1,5 +1,6 @@
 package cn.net.rjnetwork.xianyu.chrome.model;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import lombok.Builder;
 import lombok.Data;
 import lombok.Getter;
@@ -37,7 +38,8 @@ public class ChromeProfile {
     /** CDP HTTP 端点，如 http://127.0.0.1:9222 */
     private String cdpEndpoint;
 
-    /** Chrome 进程 PID（未启动时为 null） */
+    /** Chrome 进程句柄（内部运行时对象，不参与 JSON 序列化） */
+    @JsonIgnore
     private Process chromeProcess;
 
     /**

@@ -31,8 +31,20 @@ public class CdpWebSocketProxyHandler extends TextWebSocketHandler {
             .build();
     private final Map<String, WebSocket> remotes = new ConcurrentHashMap<>();
 
+    /** pageId → 所属账号 Chrome 容器的 CDP HTTP 端点；多账号下不能全部连全局单点 */
+    private final Map<String, String> pageEndpoints = new ConcurrentHashMap<>();
+
     public CdpWebSocketProxyHandler(CdpCaptchaConfig config) {
         this.config = config;
+    }
+
+    /** 由 /cdp-proxy/open 在打开目标页时登记该 pageId 对应的账号容器端点。 */
+    public void registerPageEndpoint(String pageId, String cdpEndpoint) {
+        if (pageId == null || pageId.isBlank() || cdpEndpoint == null || cdpEndpoint.isBlank()) return;
+        String wsBase = cdpEndpoint.trim().replaceAll("/+$", "")
+                .replaceFirst("^http://", "ws://")
+                .replaceFirst("^https://", "wss://");
+        pageEndpoints.put(pageId, wsBase);
     }
 
     @Override
@@ -43,7 +55,11 @@ public class CdpWebSocketProxyHandler extends TextWebSocketHandler {
             session.close(CloseStatus.BAD_DATA.withReason("invalid cdp ws path"));
             return;
         }
-        String remoteUrl = "ws://" + config.getHost() + ":" + config.getPort() + cdpPath;
+        String pageId = cdpPath.startsWith("/devtools/page/")
+                ? cdpPath.substring("/devtools/page/".length()) : "";
+        String wsBase = pageEndpoints.getOrDefault(pageId,
+                "ws://" + config.getHost() + ":" + config.getPort());
+        String remoteUrl = wsBase + cdpPath;
         log.info("[CDP-PROXY] websocket proxy open: {} -> {}", session.getId(), remoteUrl);
         WebSocket remote = httpClient.newWebSocketBuilder()
                 .connectTimeout(Duration.ofSeconds(10))
