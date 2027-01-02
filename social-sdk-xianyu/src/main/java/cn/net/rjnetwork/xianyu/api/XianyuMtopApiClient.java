@@ -12,6 +12,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 闲鱼 MTOP API 客户端
@@ -624,6 +625,16 @@ public class XianyuMtopApiClient {
     }
 
     /**
+     * 登录态权威 cookie：只能由 cookie_header 提供。
+     * im_cookie_header 存在的意义是补充 x5sec 等风控 cookie；A1/A3 扫码续期只会更新
+     * cookie_header，若允许 im_cookie_header 覆盖这些字段，旧的 cookie2 会让所有请求
+     * 持续 FAIL_SYS_SESSION_EXPIRED（2027-01-02 扫码后实测复现）。
+     */
+    private static final Set<String> LOGIN_AUTHORITATIVE_COOKIES = Set.of(
+            "cookie2", "unb", "sgcookie", "tracknick", "_tb_token_",
+            "_m_h5_tk", "_m_h5_tk_enc", "m_h5_tk");
+
+    /**
      * 获取合并后的 cookie：登录 cookie + IM/滑块验证 cookie（x5sec 等）。
      * 用于 WebSocket Upgrade 请求的 Cookie 头，确保风控 cookie 一并发送。
      */
@@ -634,7 +645,7 @@ public class XianyuMtopApiClient {
         if (cookie == null || cookie.isBlank()) {
             return imCookieHeader;
         }
-        // 合并：imCookieHeader 中的字段覆盖同名字段
+        // 合并：imCookieHeader 覆盖普通字段（x5sec 等），但登录态权威字段始终以 cookie 为准
         Map<String, String> merged = new HashMap<>();
         for (String pair : cookie.split(";")) {
             int eq = pair.indexOf('=');
@@ -642,7 +653,12 @@ public class XianyuMtopApiClient {
         }
         for (String pair : imCookieHeader.split(";")) {
             int eq = pair.indexOf('=');
-            if (eq > 0) merged.put(pair.substring(0, eq).trim(), pair.substring(eq + 1).trim());
+            if (eq > 0) {
+                String name = pair.substring(0, eq).trim();
+                if (!LOGIN_AUTHORITATIVE_COOKIES.contains(name)) {
+                    merged.put(name, pair.substring(eq + 1).trim());
+                }
+            }
         }
         StringBuilder sb = new StringBuilder();
         for (Map.Entry<String, String> e : merged.entrySet()) {
