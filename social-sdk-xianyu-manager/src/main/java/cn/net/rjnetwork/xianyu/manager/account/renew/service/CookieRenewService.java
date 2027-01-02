@@ -397,6 +397,19 @@ public class CookieRenewService {
         return false;
     }
 
+    /** 按名从 cookie header 取单值（用于会话换发比对，避免整串比较受顺序影响）。 */
+    public static String cookieValue(String header, String name) {
+        if (header == null || header.isBlank() || name == null) return null;
+        for (String part : header.split(";")) {
+            String p = part.trim();
+            int eq = p.indexOf('=');
+            if (eq > 0 && p.substring(0, eq).trim().equals(name)) {
+                return p.substring(eq + 1).trim();
+            }
+        }
+        return null;
+    }
+
     /** 清空容器 cookie jar（用于打开扫码登录页前，避免旧登录态抑制扫码 UI）。 */
     public boolean clearContainerCookies(XianyuAccount account) {
         if (account == null) return false;

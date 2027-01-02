@@ -76,6 +76,9 @@ public class RenewLoginController {
     /** 会话（内存态）：记录开始时间，用于前端展示与超时提示 */
     public static class RenewSession {
         public final LocalDateTime startedAt = LocalDateTime.now();
+        /** 打开登录页时的 cookie2 基线（清空后通常为空）。
+         *  只有与它不同才说明本次扫码真的换发了新会话。 */
+        public volatile String baselineCookie2;
         /** 上一次轮询看到的 cookie 指纹；未变化就不重复打外网校验 */
         public volatile String lastCookieFingerprint;
     }
@@ -116,7 +119,12 @@ public class RenewLoginController {
         if (!navigated) {
             return ApiResponse.fail("NAV_FAIL", "打开登录页失败，请重试或查看服务日志");
         }
-        sessions.put(accountId, new RenewSession());
+        RenewSession fresh = new RenewSession();
+        // 记录基线：此时容器 cookie 已清空，正常应为 null；若仍有值说明清空未生效，
+        // 后续必须看到不同值才承认是本次扫码换来的会话。
+        fresh.baselineCookie2 = CookieRenewService.cookieValue(
+                cookieRenewService.extractCookieHeaderViaCdp(acc).orElse(""), "cookie2");
+        sessions.put(accountId, fresh);
         // Chrome 为 headless，扫码后出现的「保持登录状态」弹窗人工看不见也点不到，
         // 而页面 8 秒后会自动选「不保持」，导致只拿到会话级 cookie、约 24h 即失效。
         // 因此开启守护线程，在用户扫码期间抢在倒计时前自动点「保持」。
@@ -233,6 +241,20 @@ public class RenewLoginController {
         if (!persistent) {
             log.warn("[RENEW] account {} 已登录但容器 cookie 缺少持久票据（unb+sgcookie/tracknick），"
                     + "预计仍会在约 24h 失效", accountId);
+        }
+        // 关键修复：必须证明本次扫码换发了新会话才回写。
+        // 此前只要容器能取到 cookie 且 MTOP 说已登录就回写，而容器常残留上一次旧会话，
+        // 表现为「刚点 Chrome 内扫码就提示已回写」——用户根本没扫码却被记成登录成功。
+        String nowCookie2 = CookieRenewService.cookieValue(cookie.get(), "cookie2");
+        RenewSession cur = sessions.get(accountId);
+        String baseline = cur == null ? null : cur.baselineCookie2;
+        if (nowCookie2 == null || nowCookie2.isBlank()) {
+            return ApiResponse.ok(Map.of("status", "WAITING_SCAN",
+                    "message", "尚未检测到会话 cookie（cookie2），请在手机上完成扫码确认"));
+        }
+        if (baseline != null && !baseline.isBlank() && baseline.equals(nowCookie2)) {
+            return ApiResponse.ok(Map.of("status", "WAITING_SCAN",
+                    "message", "容器内仍是打开登录页之前的旧会话，请完成扫码确认（未检测到新会话）"));
         }
         acc.setCookieHeader(cookie.get());
         acc.setStatus("ACTIVE");
